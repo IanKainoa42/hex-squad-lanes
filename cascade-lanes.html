@@ -254,11 +254,10 @@
     backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
   .tip-art{display:block;width:100%;height:110px}
   .tip-card .home-tip{margin:8px 0 0;max-width:none;padding:0}   /* the DEMONSTRATION surface -- a sparse outline diagram of whatever the current tip describes, animated. Drawn from the existing loop()'s onHome branch, never its own rAF (see the one-rAF-per-frame rule). CSS size only; the backing store is set in drawTipArt at devicePixelRatio. */
-  /* THE IN-MATCH TIP IS ITS OWN BAR, not a third line inside the toast pill (fixed 2026-07-31). It used to live inside .regroup-toast-text, which is a narrow content-sized flex column -- a full sentence in there took the toast from 105px to 287px tall inside a 210px-wide column on a 393px phone. So it had been given `@media (max-width:430px){display:none}`, which meant Ian saw NO in-match tips at all on his iPhone across builds 135-139. Now it is absolutely positioned under the banner with real width, so it reads on a phone and the toast keeps its shape. */
-  #regroupTip{position:absolute;top:calc(10px + var(--sat) + 62px);left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;
-    width:min(420px,calc(100vw - 24px - var(--sal) - var(--sar)));padding:7px 10px;
-    background:rgba(6,10,20,.82);border:1px solid rgba(94,224,240,.28);border-radius:11px;
-    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  /* THE IN-MATCH TIP (fixed 2026-07-31). It had been `@media (max-width:430px){display:none}`, so Ian saw NO in-match tips at all on his iPhone across builds 135-139. The original reason for hiding it was real: .regroup-toast is CONTENT-SIZED, so a full sentence took it to 210px wide x 287px tall on a 393px phone. The fix is to give the toast a real width and let the sentence wrap as a third line -- NOT to hide it, and NOT to position it absolutely from JS. An absolute version anchored to `regroupBanner.offsetTop + offsetHeight` was tried and reverted: the banner's own `top` is set later by the measured-chrome layout pass, so that read a stale value and parked the tip ABOVE the toast. Flowing inside the toast cannot be mispositioned. */
+  #regroupBanner{width:min(430px,calc(100vw - 24px - var(--sal) - var(--sar)))}
+  #regroupBanner .regroup-toast-text{flex:1;min-width:0}
+  #regroupTip{margin-top:5px;padding-top:5px;border-top:1px solid rgba(94,224,240,.16)}
   #regroupTip:empty{display:none}   /* the ONLY visibility gate -- updatePhaseUI writes the tip on entering regroup and clears it on every other phase. There is no body data-phase attribute in this file (checked), so do not reach for one. */
   #setupBanner{top:calc(76px + var(--sat));bottom:auto;flex-direction:column;text-align:center;gap:8px;border-radius:16px;border-color:rgba(94,224,240,.45);padding:12px 22px;max-width:min(92%,360px)}
   #setupBanner.anchor-bottom{top:auto;bottom:calc(86px + var(--sab))}
@@ -634,8 +633,7 @@
   <div id="dock"></div>
 
   <div class="countdown-pod" id="countdownPod"><span id="countdownNum">3</span></div>
-  <div class="regroup-toast" id="regroupBanner"><div class="regroup-toast-text"><h2 id="regroupTitle">Wave complete</h2><p id="regroupSub"></p></div><button class="btn" id="regroupReadyBtn">Ready</button></div>
-  <div class="tipline" id="regroupTip"></div>
+  <div class="regroup-toast" id="regroupBanner"><div class="regroup-toast-text"><h2 id="regroupTitle">Wave complete</h2><p id="regroupSub"></p><p class="tipline" id="regroupTip"></p></div><button class="btn" id="regroupReadyBtn">Ready</button></div>
   <div class="regroup-toast" id="setupBanner"><div class="regroup-toast-text"><h2 id="setupTitle">Set your formation</h2><p id="setupSub">Place every trooper inside your glowing corner zone.</p></div><button class="btn" id="setupStartBtn">START BATTLE</button></div>
 
   <div class="banner" id="banner">
@@ -3237,7 +3235,7 @@ const TIP_ART={
     _tTrooper(g,cx,cy,r,TIP_ALLY);_tTrooper(g,cx+d*34,cy,r,TIP_ALLY,.85);
     g.save();g.setLineDash([3,4]);g.strokeStyle=d<=3?TIP_HOT:TIP_DIM;g.lineWidth=1.2;g.beginPath();g.moveTo(cx+r*.7,cy);g.lineTo(cx+d*34-r*.7,cy);g.stroke();g.restore();
     _tBar(g,w/2-34,h-15,68,7,d<=3?[0,.3,.2,.1][d]/.3:0,d<=3?TIP_HOT:TIP_DIM);},
-  cone(g,w,h,t){const cx=50,cy=h/2,sw=Math.sin(t*1.05)*.40,half=.30,len=Math.min(w-140,88);   /* len + sweep are bounded so the wedge cannot spill out of the card: max vertical reach is len*sin(sweep+half) and the card is 110px tall */   /* the watcher SWEEPS; the intruder only lights up while it is genuinely inside the wedge */
+  cone(g,w,h,t){const cx=50,cy=h/2-4,sw=Math.sin(t*1.05)*.38,half=.29,len=Math.min(w-140,78);   /* len + sweep are bounded so the wedge cannot spill out of the card: max vertical reach is len*sin(sweep+half) and the card is 110px tall */   /* the watcher SWEEPS; the intruder only lights up while it is genuinely inside the wedge */
     const fx=cx+len*.92,fy=cy+Math.sin(t*.62)*26,ea=Math.atan2(fy-cy,fx-cx),inside=Math.abs(ea-sw)<half;
     g.save();g.globalAlpha=inside?.13:.07;g.fillStyle=inside?TIP_HOT:TIP_ALLY;   /* a whisper of fill only -- the outline carries it, per the sparse-outline board language */g.beginPath();g.moveTo(cx,cy);g.arc(cx,cy,len,sw-half,sw+half);g.closePath();g.fill();g.restore();
     g.save();g.globalAlpha=inside?.9:.5;g.strokeStyle=inside?TIP_HOT:TIP_ALLY;g.lineWidth=1.5;g.beginPath();g.moveTo(cx,cy);g.arc(cx,cy,len,sw-half,sw+half);g.closePath();g.stroke();g.restore();
