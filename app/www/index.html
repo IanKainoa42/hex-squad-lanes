@@ -2357,6 +2357,7 @@ function selectUnit(idx, fromUserClick=false){
   }
   if(rtWatchPick!=null&&rtWatchPick!==idx)rtWatchPick=null;
   if(rtSuppressPick!=null&&rtSuppressPick!==idx)rtSuppressPick=null;
+  if(S.selGroup&&S.selGroup.length&&!(S.selGroup.length===1&&S.selGroup[0]===idx))S.selGroup=[];   /* SINGLING OUT ONE TROOPER COLLAPSES THE GROUP (Ian 2026-08-01: "I try to move one trooper far away, and then he gets yanked back ... it seems like an unprocessed command"). The board-tap path and the 1-9 keys already cleared selGroup inline; ⟩⟩ NEXT and the dock card did not -- so ALL SQUAD then ⟩⟩ NEXT left a stale group, and the next board tap hit the groupMove branch instead of the single-unit one. groupMove leads on selGroup[0], NOT the trooper you singled out, and sends everyone else to a FORMATION OFFSET from the lead's destination -- which routinely lands behind the hex you tapped. That is the yank: not the follow rule, a selection that never collapsed. Fixed here so all four selection paths agree. */
   S.sel=idx;S.current=units[idx].team;refreshReach();
 }
 function toggleMultiSelect(idx){
@@ -2400,7 +2401,9 @@ function cycleTrooper(dir=1){if(!S||S.over)return;
 function selectBox(a,b){if(!S)return;const x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),y0=Math.min(a.y,b.y),y1=Math.max(a.y,b.y),g=[];   /* BOX SELECT (Ian): drag a box over empty board to grab several of your troopers at once */
   for(let i=0;i<units.length;i++){const u=units[i];if(!u.alive||!isMyTeam(u.team)||u.horde)continue;const c=centers[u.hex];if(c&&c.x>=x0&&c.x<=x1&&c.y>=y0&&c.y<=y1)g.push(i);}
   if(g.length){S.selGroup=g;S.sel=g[0];S.current=units[g[0]].team;refreshReach();lastEvent=g.length>1?`${g.length} troopers selected — tap the board to move them together.`:`1 trooper selected.`;}else{S.selGroup=[];}}
-function groupMove(th){if(!S||!S.selGroup)return;const g=S.selGroup.filter(i=>units[i]&&units[i].alive&&isMyTeam(units[i].team)&&!units[i].horde);if(!g.length)return;const lead=units[g[0]],leadReach=pathReach(g[0],rtMoveRange(g[0]));let leadDest=th,bd=1e9;
+function groupMove(th){if(!S||!S.selGroup)return;const g=S.selGroup.filter(i=>units[i]&&units[i].alive&&isMyTeam(units[i].team)&&!units[i].horde);if(!g.length)return;
+  {const _s=g.indexOf(S.sel);if(_s>0){g.splice(_s,1);g.unshift(S.sel);}}   /* THE SELECTED TROOPER LEADS. It used to be whichever index sorted first, so the trooper you were looking at got a formation slot while a different one walked to your tap -- the same "it didn't go where I tapped" complaint from the other end. Everyone else still forms up on the lead's destination. */
+  const lead=units[g[0]],leadReach=pathReach(g[0],rtMoveRange(g[0]));let leadDest=th,bd=1e9;
   for(const[h]of leadReach){if(cells[h].wall||fallenRing(h))continue;const d=hexDistance(h,th);if(d<bd){bd=d;leadDest=h;}}
   const gid=performance.now()+Math.random(),used=new Set([leadDest]),boundId=(!teleportOn())&&g.length>=2&&hexDistance(lead.hex,leadDest)>3?gid:null,targetPt=centers[th]||centers[leadDest];   /* squad-bounding (leapfrog overwatch) is a MARCHING mechanic -- in Teleport mode it left half the squad on overwatch and warped the rest only partway, so select-all moves felt broken (Ian). Teleport: every selected trooper just warps to its formation slot at once. */
   let moved=0;if(leadDest!==lead.hex){if(boundId){lead.boundId=boundId;lead.boundRole='A';lead.boundPath=leadReach.get(leadDest);lead.boundTargetPt=targetPt;setMoveOrder(g[0],lead.boundPath.slice(0,3),true);}else{orderMove(g[0],leadReach.get(leadDest));}lead.groupId=gid;lead.groupStartDist=0;moved++;}
