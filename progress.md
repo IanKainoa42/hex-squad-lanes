@@ -1684,3 +1684,20 @@ Dials replaced rather than renamed — `followDist`/`followChance`/`followWaitS`
 **Noted, not fixed:** `checkSquadBounding` has a real `slice`/`splice` mismatch that would teleport an A-role trooper backward two hexes, and `boundId`/`boundRole` are never cleared — but it arms only when `!teleportOn()`, and `'realtime'` is commented out of the Mode options, so it is unreachable in shipped play.
 
 71 dials render with no blank/NaN values; 2-minute 4-team FFA Raid clean, `draw()` 1.24ms, sim 0.051ms/tick, zero console errors.
+
+## 2026-08-01 — Ian's 8-item punch list (build 154)
+
+One batch commit (`82b3a44`), trio + lanes synced, web build published to cascadeian and md5-verified live.
+
+- **Box selector REMOVED** (Ian: "useless and it gets in the way of aiming"). All 7 sites (`boxSel`/`boxCur` state, pointermove arm, pointerup dispatch, pointercancel reset, `selectBox()`, draw block). Multi-select survives via Select-All (E), dock chips, 1-9.
+- **Zomboids wave HUD**: pod reads `Wave N · X left`, clock slot shows `+Y out there` (amber) while `rt.zBudget` still owes spawns, `all in` once everything spawned. X = `zLive()+zBudget` — every kill still owed this wave.
+- **Trooper stat bars** in How-to-play, under the 3-step grid: Range / Damage (max per round) / Fire rate (rounds/sec, pellets folded in) / Accuracy (HIT_TABLE average). Generated from the live tables at boot (`renderWeapChart`), never hand-maintained.
+- **MP battle-start notice for guests**: the lobby→live *edge* in `mpApplySnapshot` now fires banner + chat line + shatter cue + `navigator.vibrate`, wherever the guest is parked. Previously a silent screen swap, and a guest on home learned nothing.
+- **CTF race to 6** (Ian: capture = 2 pts, deathmatch round win = 1 pt, first to 6). Round end resets Red-Rover-style: `rrRespawnUnit` for every trooper (it's objective-agnostic), `rebuildWalls()`, flag re-centered, TB restarts its engine (pending `resolveTimer` defused first — stale timer's guard passes against the NEW tb object). `ctf={round,score[]}` rides `mpSnap`/`mpApply`; banner + ESPN read points; **CTF no longer shrinks** (same rationale as Raid: fixed corners for respawn, the points race is the clock). `TUNE.ctfTarget` dial (2–12). Verified: full headless AI-vs-AI RT match — 6 rounds, wipe-win and capture paths both scored, clean 5–6 finish; TB reset verified by driving `ctfAward` live.
+- **Desktop web MAP toggle fixed**: `viewZoom()`'s crop-to-fill COVER boost put full-map at z 2.075 vs team 2.2 on 1280×720 — the toggle was a visible no-op and the board permanently cropped (Ian: "zoom doesn't work at all"). Explicit full-map on `_deskFill()` viewports now returns `tbFitCam()` — the same measured-frame CONTAIN fit TB already ships. Touch devices untouched.
+- **Phone-landscape HUD stack** (≤520px tall + landscape): ESPN bar drops to row two, `.tb-log` to row three. The centered ESPN bar's left edge was overlapping the Round/seat/clock pod by ~22px at 812×375 — worst in TB, which is Ian's "can't see the actions top-left".
+- **Shard core de-glitched**: inner body pieces each got a 1.6px dark stroke; at game zoom the strokes out-weigh the sliver triangles and the core read as stroke noise (A/B/C rendered side-by-side to confirm). Surviving inner pieces now batch into one `Path2D`, filled once, no internal seams. Broken-piece gaps + ghosts unchanged; outer plates keep strokes. With live armor on this is the entire body silhouette.
+
+**Zomboids wave-6 "bullets stop / weird team state" — NOT reproduced.** Headless virtual-clock run to wave 9: units[] recycles corpses (≤20), tracers fire throughout, no draw errors, no team-state corruption. Live FF soak also clean through wave 6+. Needs Ian's repro (solo? multiplayer co-op? device?) — flagged in the ship summary.
+
+**Split off as its own task:** invite deep-link → open the installed app (needs associated-domains entitlement + hosted AASA + device verification).
