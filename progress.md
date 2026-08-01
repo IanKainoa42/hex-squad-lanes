@@ -1701,3 +1701,13 @@ One batch commit (`82b3a44`), trio + lanes synced, web build published to cascad
 **Zomboids wave-6 "bullets stop / weird team state" — NOT reproduced.** Headless virtual-clock run to wave 9: units[] recycles corpses (≤20), tracers fire throughout, no draw errors, no team-state corruption. Live FF soak also clean through wave 6+. Needs Ian's repro (solo? multiplayer co-op? device?) — flagged in the ship summary.
 
 **Split off as its own task:** invite deep-link → open the installed app (needs associated-domains entitlement + hosted AASA + device verification).
+
+## 2026-08-01 (later) — Zomboids co-op guest root cause: team-vs-alliance fog (build 155)
+
+Ian's repro context ("co-op, joining on the web") cracked the wave-6 report. Two exact-team checks that should have been ALLIANCE checks, plus a silent state change:
+
+1. `viewerOwnsTeamFx` was `isMyTeam(team)` — on a co-op guest the HOST PARTNER's bolts were classed as enemy fire and fog-gated. Now alliance-aware; opponents are never in your alliance, so versus privacy is byte-identical (verified: 1v1 guest still sees 0 opponent bolts/hexes).
+2. Real-time `visibleHexSet` built vision from `isMyTeam` units only — the partner's sightlines never lit the guest's board (TB has had alliance group vision since its fog slice; RT now matches). Wave 6 is when it bites: `zWaveSpec` doubles bite damage there, the guest squad gets cornered, and the partner's whole fight is suddenly out of the guest's own vision → "bullets stopped drawing".
+3. When the guest squad then wipes, fog lifts into spectator silently — that was the "glitched into a weird one-team state". New squad-down edge notice in `updatePhaseUI` (banner + chat + cue), flag on S, re-arms after CTF-round revives.
+
+Verified live with a mocked guest: partner bolts owned, horde bolts still gated, partner hexes lit 3/3, banner fires and clears, versus unchanged.
