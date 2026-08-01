@@ -1658,3 +1658,29 @@ Verified: 70 FEEL DIALS sliders render with no blank/NaN values, a 2-minute 4-te
 Also verified follow running against the *whole* game rather than a stubbed sim — human seat 0 vs AI in a 4-team FFA Raid, 2 minutes, with suppression, pins and reaction fire live: stand-down stamped at 12000 ms, patience counter genuinely exercised (peak lag 9), trooper survived, zero console errors.
 
 **12 s / 2 s / 0.5 are starting points, not harvested numbers** — these dial keys are new, so nothing in Ian's saved `hsl_tune` covers them and he gets the defaults on first load. The 2-hex drift is fixed in code rather than dialed. Red Rover's TB respawn is still on a wall clock, left deliberately since only Raid got a number.
+
+## 2026-08-01 — The yank was a stale selection, and follow becomes situational regroup (build 153)
+
+**Ian: "sometimes it works and sometimes it doesn't ... that doesn't seem like a follow command; it seems like an unprocessed command, a glitch, or a bug."** I had read that same sentence a build earlier as a design request and shipped a `followChance` dice roll. It was a bug report. Both halves are fixed here.
+
+### The bug: singling out one trooper didn't collapse the squad selection
+
+Board-tap dispatch prefers a group move (`if(S.selGroup&&S.selGroup.length>1){groupMove(h);return;}`) and sits *above* the single-unit branch. Four ways to select one trooper disagreed about clearing the group: the board tap and the 1–9 keys cleared it inline, **`⟩⟩ NEXT` and the dock trooper card did not**. So `ALL SQUAD` → `⟩⟩ NEXT` → tap a hex ran `groupMove`, led on `selGroup[0]` rather than the trooper you singled out, and sent everyone else to a *formation offset* from the lead's destination.
+
+Measured before the fix: all three troopers moved, the one the player picked ended **3 hexes from the tapped hex**, and *nobody* landed on the tap. After: one trooper moves, lands exactly on it. `groupMove` now also leads on `S.sel` when it's a member, so a deliberate group move honours which trooper you're looking at.
+
+### The mechanic: nucleus regroup, no dice
+
+Every gate is now a fact about the board — three runs on the same seeded map produce byte-identical position traces.
+
+**The nucleus is what inverts the anchor**, and it's the part a naive implementation gets backwards. If any trooper is under a player order or its stand-down, the nucleus is the centre of *those* troopers, not of the squad — so the hexes Ian chose become the squad's centre of gravity and the idle troopers come to *him*. Measured: commanding the lone trooper puts the nucleus **on its hex (0)** and 8 hexes off the pack. A plain centroid fails his own example (two troopers five apart are each only 2.5 from the midpoint, so nobody ever moves), and "distance to my nearest squadmate" never notices a squad splitting in two at all (two troopers standing together are each 1 hex from a mate).
+
+Verified: commanded trooper holds while teammates close 4→2 in 1–2 hex steps · a trooper 7 out drifts home in 3 marched steps, **zero warps**, first step at 3.65s · under fire / watching an enemy / suppressing / pinned / per-trooper HOLD each veto it and hold the quiet clock at zero · drift resumes once contact ends · gives up past `regroupMaxDist`, moves when inside it.
+
+Regrouping **marches, never warps** — `setMoveOrder` gained a `forceMarch` flag because it silently forks to `performWarp` in Teleport mode — and ambles at `TUNE.regroupPace`. New per-trooper **HOLD** button (amber when armed, appended to `_dockSig` or it would never repaint) with the usual host-authoritative MP route.
+
+Dials replaced rather than renamed — `followDist`/`followChance`/`followWaitS`/`followGraceS` out; `regroupBand`/`regroupIdleS`/`regroupGraceS`/`regroupMaxDist`/`regroupPace` in. New keys deliberately: a key whose *meaning* changes silently keeps the old saved value.
+
+**Noted, not fixed:** `checkSquadBounding` has a real `slice`/`splice` mismatch that would teleport an A-role trooper backward two hexes, and `boundId`/`boundRole` are never cleared — but it arms only when `!teleportOn()`, and `'realtime'` is commented out of the Mode options, so it is unreachable in shipped play.
+
+71 dials render with no blank/NaN values; 2-minute 4-team FFA Raid clean, `draw()` 1.24ms, sim 0.051ms/tick, zero console errors.
