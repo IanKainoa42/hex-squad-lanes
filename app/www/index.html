@@ -2489,9 +2489,9 @@ function tbShotClockMs(){const v=settings.shotclock;return v==='off'?0:(parseInt
 /* ---- notification tone: a short WebAudio chime when it becomes YOUR turn. iOS WKWebView needs the context resumed on a user gesture, so we lazily create + unlock it on first pointerdown ---- */
 let _actx=null,_toneOnCd=0,_sfxLoad=null;
 const TROOPER_SFX={
-  rifle:['pistol-a.mp3','pistol-b.mp3'],shield:['pistol-lock-a.mp3','pistol-lock-b.mp3'],
+  rifle:['pistol-a.mp3','pistol-b.mp3','standard-shot.mp3','standard-shot-2.mp3'],shield:['pistol-lock-a.mp3','pistol-lock-b.mp3'],
   burst:['plasma-stutter-a.mp3','plasma-stutter-b.mp3'],shotgun:['plasma-close-a.mp3','plasma-close-b.mp3'],
-  sniper:['plasma-heavy-a.mp3','plasma-heavy-b.mp3']
+  sniper:['plasma-heavy-a.mp3','plasma-heavy-b.mp3','strong-cannon.mp3']
 },IMPACT_SFX={hit:['impact-hit-a.mp3','impact-hit-b.mp3'],shatter:['impact-shatter.mp3'],miss:['impact-miss.mp3'],wall:['impact-hit-b.mp3']},_sfxBuffers={};
 /* VOICE BARKS (Ian's robot-voice clips in app/www/sfx/voice/): hurt = a trooper taking a hit and surviving; hit = the shooter's playful taunt on landing a shot; kill = the killer's one-liner. Picked at random, gated by a global cooldown + per-call probability + the voiceVol dial. Edit these arrays to recategorize / cut lines. */
 const VOICE={
