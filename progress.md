@@ -1798,3 +1798,7 @@ Simultaneous replay now always uses Teleport's continuous physical ray and first
 
 - Focused Playwright validation passed Simultaneous wait-for-all exhaustion, shared timeout, missing-online-peer timeout, old-command rejection/new-plan acceptance, stale snapshot migration, six identical repeat shots, true clear-after-target-move, and physical plate/body/core damage. `render_game_to_text` reports the permanent rules and the HUD shows `Round 1 · 3/3 actions`, `20s`, and the all-players-out condition. The required develop-web-game client and screenshot/console inspection completed with zero page or console errors.
 - Ring Plate Toughness remains a visible saved FEEL DIAL at default/value 4. No Capacitor sync, build, archive, upload, deploy, or submission was performed.
+
+## 2026-08-02 — TestFlight build 162
+
+The verified Simultaneous-only turn and deterministic physical-shot source at `054d4f5` was packaged with Capacitor and uploaded as TestFlight build 162. The archive's bundled `public/index.html` MD5 (`197c9a86c63a3efb71575b221ca145c8`) matches the committed App Store source exactly. App Store Connect reported build 162 `VALID` at 06:22 PDT. No App Review submission was made.
