@@ -85,3 +85,15 @@ Add focused manual notes to `progress.md` only when they explain a meaningful be
 Recent commits use short, imperative messages with a scoped prefix, for example `App: fix TB shoot-after-move`. Follow that style: `<Area>: <specific change>`. `App:` covers `app/www` work plus the synced root `index.html`/`cascade-lanes.html`; `Lanes:` covers the standalone `lanes.html` web snapshot.
 
 Pull requests should include a brief behavior summary, manual test notes, linked issue if applicable, and screenshots or screen recordings for visible UI/gameplay changes.
+
+## Another agent is probably editing this repo right now
+
+Several coding agents run against this repo at once, sharing one working copy and one `.git`. **Assume a concurrent writer.** Each rule below exists because it was violated and cost something. (Mirrored from `CLAUDE.md` — keep the two in sync.)
+
+- **Stage explicit paths; never `git add -A`.** It stages the whole worktree, not your changes. On 2026-07-30 it swept a concurrent session's in-progress work into an unrelated commit, and that shipped in TestFlight builds 135 and 136 under the wrong message. Read `git status --porcelain` and `git diff --stat` before every commit and confirm each file is yours. If you must include another agent's changes, say so in the commit subject.
+- **`.learnings/` is gitignored.** A commit "to log learnings" is always empty of them — write the file, skip the commit.
+- **A "file has been modified on disk since you last read it" warning is a hard stop.** Run `git diff` and find the other writer before continuing.
+- **Never build a scripted edit from a character-range slice of `app/www/index.html`.** A `s[s.index(A):s.index(B)]` replace once spanned `<style>` into `<script>` and deleted 3086 lines — the whole game — while the syntax check still said "parses OK". Use exact anchored strings with `assert old in s`, prefer the editor tool, and after any scripted edit assert `wc -l` (~4000, not ~900) plus a `grep -c` census of known symbols (`updateSim`, `draw`, `TIP_ART`, `aimJitter`). Parsing proves nothing about whether half the file is gone.
+- **Report repo/build state from the authority, not local refs.** Remote-tracking refs move under you, and `git fetch | head` can SIGPIPE into a half-updated ref. Use `gh api repos/OWNER/REPO/commits/main --jq .sha`, `curl` the live URL and md5 it, and `gh api repos/OWNER/REPO/pages` to check a repo even serves Pages. A false "web build is 124 commits behind" alarm came from trusting a local ref for a repo that hosts nothing.
+- **Verify what shipped, not what you committed.** The archive is built from the working tree, not `HEAD`. Compare the archived `App.app/public/index.html` md5 against `git show HEAD:app/www/index.html | md5 -q`, and check `fastlane ios asc_build_status` for the real max build number before bumping.
+- **Check your work is wired, not merely present.** Grep the call site (`braceReloadMul(s)` in the `s.cooldown=` composition), not the definition.

@@ -44,6 +44,41 @@ TestFlight ships run through fastlane in `app/ios/App` (`ship_upload`). Because 
 
 Smoke test after any change: load the local URL, start a match, move units, fire, enter regroup. If networking changed, test host + a second joiner tab. For Capacitor-facing changes, `ios:sync` then launch in Xcode. Simulator installs verify *your* work only — Ian tests on TestFlight on real devices, so every "done" summary must state plainly what is on TestFlight vs. what is local-only.
 
+## Another agent is probably editing this repo right now
+
+Ian runs several coding agents against this repo at once (Claude Code sessions, Codex, historically ChatGPT). They share one working copy and one `.git`. **Assume a concurrent writer at all times.** Every rule below is here because it was violated and cost something real.
+
+**Stage explicit paths. Never `git add -A`.**
+```
+git add app/www/index.html index.html cascade-lanes.html lanes.html progress.md
+```
+`-A` stages the whole worktree, not your changes. On 2026-07-30 it swept four lines of a concurrent session's in-progress work into a commit messaged "log the buff/debuff pass learnings" (which contained no learnings at all — `.learnings/` is gitignored, so a commit "to log learnings" is *always* empty of them). Those lines shipped in TestFlight builds 135 and 136 under the wrong message. Before every commit, read `git status --porcelain` and `git diff --stat` and confirm each file is one you actually touched. If you must include someone else's changes, **say so in the commit subject** — the parallel session did exactly that in `052313c` ("+ concurrent regroup-tip work") and it made the history readable.
+
+**An Edit tool "file has been modified on disk since you last read it" warning is a hard stop.** Run `git diff` and find out who else is writing before continuing. Ignoring it once is how the above happened.
+
+**Never build a scripted edit from a character-range slice of `app/www/index.html`.** On 2026-07-31 a `s[s.index(A):s.index(B)]` replacement spanned from the `<style>` block into the `<script>` and **deleted 3086 lines — the entire game.** `new Function()` still reported "parses OK", because what remained was valid JavaScript. Use exact anchored strings with `assert old in s`, one edit at a time, and prefer the Edit tool. **After ANY scripted edit, assert the line count and run a feature census** — "it parses" proves nothing about whether half the file is gone:
+```
+wc -l app/www/index.html          # ~4000, not ~900
+for k in updateSim draw TIP_ART aimJitter 'const TIPS='; do echo "$k $(grep -c "$k" app/www/index.html)"; done
+```
+Syncing the trio early and often doubles as a backup — `index.html` is the only reason that incident was recoverable.
+
+**Report repo/build state from the authority, never from local state.** Remote-tracking refs move under you when another session fetches or pushes, and a `git fetch` piped through `head` can SIGPIPE and leave a ref half-updated, so a stale read looks authoritative. This produced a false "the web build is 124 commits behind" alarm on 2026-07-30 that sent Ian chasing a deploy that was already current — and against `cascadelanes`, which serves nothing (see the deploy note above). Before telling Ian anything is out of sync:
+```
+gh api repos/IanKainoa42/hex-squad-lanes/commits/main --jq .sha     # origin truth
+curl -s https://iankainoa42.github.io/cascadeian/lanes/ | md5 -q    # live web truth
+gh api repos/IanKainoa42/<repo>/pages --jq .html_url                # is this repo even a Pages site?
+```
+
+**Verify what SHIPPED, not what you committed.** With a second writer, "I committed X" does not imply "build N contains X" — the archive is built from the WORKING TREE, not `HEAD`. After every `ship_upload`:
+```
+md5 -q "$(ls -dt ~/Library/Developer/Xcode/Archives/*/*.xcarchive | head -1)/Products/Applications/App.app/public/index.html"
+git show HEAD:app/www/index.html | md5 -q
+```
+Equal means the build is exactly that commit. Also check `fastlane ios asc_build_status` for the real max build number before bumping — another session may have shipped while you worked.
+
+**Before claiming your own work is still live, check it is WIRED, not just present.** `grep -c` finding a function proves nothing if a merge dropped its call site. Grep the call, not the definition (e.g. `braceReloadMul(s)` inside the `s.cooldown=` composition, not `function braceReloadMul`).
+
 ## Architecture (app/www/index.html)
 
 **Everything is global module scope inside one `<script>`.** Read top-to-bottom: constants/tables → hex math → sim → input → rendering → multiplayer.
