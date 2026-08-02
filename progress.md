@@ -1767,3 +1767,12 @@ Ian made Plasma bolts permanent and reported two movement leaks: a trooper could
 - **Movement freezes:** `playerMoveFrozen()` covers opening countdown and Regroup. It gates both local `orderMove` and authoritative `setMoveOrder`, so an online guest cannot bypass the host. Movement destinations disappear while frozen and return exactly on FIGHT / next-wave start. Aiming remains available during Regroup.
 - **Regroup copy:** now says “Aim and plan — movement resumes next wave” instead of claiming moves can be planned on the live board.
 - Verified in Chromium: countdown and Regroup rejected direct and normal move orders with no hex change and zero reachable movement cells; aiming still changed focus during Regroup; movement succeeded after FIGHT; removed plasma toggle stayed absent even with a stale saved-off value; permanent plasma and countdown captures visually inspected; zero page errors. Trio synced and all three inline scripts parse.
+
+## 2026-08-02 — Team Wreckmatch first to 21
+
+Ian set the permanent match rule: finish the current round, award one point per survivor, and play another complete round if no alliance has reached 21.
+
+- **Scoring separated:** takedowns remain literal `kills` for records/results and also add one Wreck `score` point; survivor bonuses add only to Wreck points.
+- **Complete-round threshold:** a wipe or sudden-death resolution awards survivors first, then checks 21. A sub-21 result restores the full arena, original bases and barricades, revives every squad, and starts the next Wreck round with the official 3-2-1 (or a fresh turn engine). The opening tutorial remains a one-round lesson.
+- **HUD + multiplayer:** the ESPN strip shows Wreck points plus `Rd N · to 21`; results report points; snapshots carry cumulative points and Wreck round; rules/setup summary state the complete-round first-to-21 rule.
+- Verified in Chromium: forced 16 + 3 survivors → 19 started round 2 with a full reset; forced 18 + 3 survivors → 21 ended only after the round; takedowns incremented kills and points separately; turn-based reset and tutorial exception passed; multiplayer snapshot carried points/round. A deterministic AI-vs-AI Duo played 11 complete rounds to a natural 24–20 finish in 9,541 sim ticks with zero page errors. Standard develop-web-game client passed and the round-2 scoreboard/countdown was visually inspected.
