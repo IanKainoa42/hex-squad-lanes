@@ -1844,3 +1844,10 @@ Regroup is now a movement-only command window instead of a formation freeze. Hum
 ## 2026-08-02 — TestFlight build 164
 
 The complete source on `main` at `048ae03`—including detailed mode results, Red Rover corner zones, the frozen-board Simultaneous playbook, deterministic physical shots, Zomboid specialist hunters, and movement-enabled Regroup—was synced with Capacitor and uploaded as TestFlight build 164. The committed source, synced `App/public/index.html`, signed archive, and exported IPA all share MD5 `f059167032bd329d08770bae96ee685c`. The archive used stable Xcode 26.6 with both generated build-number locations set to 164. App Store Connect confirmed delivery `0a9d4d30-d762-4385-9201-0808032f6a3c` as `VALID`, `APP_STORE_ELIGIBLE`, and present on App Store Connect at 10:45 PDT. No App Review submission was made.
+
+## 2026-08-02 — Dependabot tooling remediation (source only)
+
+Resolved all four open dependency alerts in `app/package-lock.json`: the three vulnerable `brace-expansion` major lines now resolve to patched 1.1.18, 2.1.4, and 5.0.9 releases; `tar` is constrained to patched 7.5.22; and Capacitor Assets' pinned image processor is safely overridden from `sharp` 0.32.6 to 0.35.3. These are development-only tools and do not change shipped gameplay code.
+
+- Verified from a clean `npm ci`: full `npm audit` reports zero vulnerabilities, the resolved dependency tree contains only patched versions, Capacitor Assets successfully regenerated all iOS icon/splash variants, and `npm run ios:sync` completed with RevenueCat intact. The required web-game Playwright client produced two live tutorial-state captures, `render_game_to_text` remained populated, the gameplay canvas screenshot was visually inspected, and no console/page error artifact was emitted. The three shipped HTML surfaces remain byte-identical. No archive, TestFlight upload, deployment, or App Review submission was performed.
+- TODO: no gameplay TODOs from this dependency-only change.
