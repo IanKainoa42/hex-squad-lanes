@@ -1851,3 +1851,12 @@ Resolved all four open dependency alerts in `app/package-lock.json`: the three v
 
 - Verified from a clean `npm ci`: full `npm audit` reports zero vulnerabilities, the resolved dependency tree contains only patched versions, Capacitor Assets successfully regenerated all iOS icon/splash variants, and `npm run ios:sync` completed with RevenueCat intact. The required web-game Playwright client produced two live tutorial-state captures, `render_game_to_text` remained populated, the gameplay canvas screenshot was visually inspected, and no console/page error artifact was emitted. The three shipped HTML surfaces remain byte-identical. No archive, TestFlight upload, deployment, or App Review submission was performed.
 - TODO: no gameplay TODOs from this dependency-only change.
+
+## 2026-08-02 — First play is Zomboids training (source only)
+
+The first press of Play now opens a real Zomboids Wave 1 instead of the retired scripted Wreck lesson. Three Cyan troopers face the normal seven-enemy opening wave, paused for planning, while a compact First Contact card and board clues teach the live controls in order: drag a short warp, aim a sight line, press Play, pause/re-plan, use crossfire and cover, then regroup after the actual wave clear. The lesson never replaces or blocks legal gameplay input, and a rejected cooldown move cannot advance its coaching step.
+
+Completion is saved only after the real wave is cleared (or Skip is chosen), so later Play presses open normal setup. Existing players receive the new Zomboids lesson once through its new versioned key. Free players can finish Wave 1 and then see a named Zomboids unlock; Pro players keep the same match and continue into Wave 2. Tutorial matches remain excluded from service records, and all prior settings are restored when a free player exits to setup.
+
+- Verified with the required develop-web-game client plus focused Playwright on desktop and 390×844 phone: real pointer move and aim, rejected-move guard, Play/Pause, live hunter navigation, wave-clear Regroup, free unlock, Pro Wave 2 continuation, and completion persistence all passed. `render_game_to_text` reported Zomboids/Teleport, three friendly troopers, seven Wave-1 enemies, full tutorial state, and a paused simulation. Full-page move/Play/Regroup/mobile captures were visually inspected; no console or page errors were emitted.
+- TODO: no gameplay TODOs from this change. Source only; no Capacitor sync, build, archive, upload, deployment, or submission was performed.
