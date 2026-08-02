@@ -1758,3 +1758,12 @@ Two bugs, one round-reset path:
 - **No official start:** `ctfNextRound`'s RT branch went straight to `rt.running=true`. It now arms the same `armBattleCountdown()` 3-2-1 the match opener uses (running stays false until FIGHT).
 
 Verified headless (virtual clock, full AI-vs-AI CTF to completion): round 2 arms a 3.0s countdown; 6/6 respawned units protected at round start, 0 protected after the grace window; rounds 2+ produced 239 shots and 22 kills across a 7-round match ending 6–1 at first-to-6; zero errors. Sim rebuilt + relaunched.
+
+## 2026-08-02 — Permanent plasma bolts + formation freeze
+
+Ian made Plasma bolts permanent and reported two movement leaks: a trooper could dash during the opening 3-2-1 and could take a move during Regroup.
+
+- **Plasma graduated:** removed `plasmaArt` from defaults and the Experiments panel. The renderer now always uses the thicker energy streak, stronger 24px glow, larger tapered head, and mint-white hit core; saved device flags are inert.
+- **Movement freezes:** `playerMoveFrozen()` covers opening countdown and Regroup. It gates both local `orderMove` and authoritative `setMoveOrder`, so an online guest cannot bypass the host. Movement destinations disappear while frozen and return exactly on FIGHT / next-wave start. Aiming remains available during Regroup.
+- **Regroup copy:** now says “Aim and plan — movement resumes next wave” instead of claiming moves can be planned on the live board.
+- Verified in Chromium: countdown and Regroup rejected direct and normal move orders with no hex change and zero reachable movement cells; aiming still changed focus during Regroup; movement succeeded after FIGHT; removed plasma toggle stayed absent even with a stale saved-off value; permanent plasma and countdown captures visually inspected; zero page errors. Trio synced and all three inline scripts parse.
