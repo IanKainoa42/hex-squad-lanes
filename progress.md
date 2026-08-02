@@ -1809,3 +1809,7 @@ The Wreck match threshold already used total alliance points and ended after a c
 
 - Focused Playwright verification ended an actual Wreck round from 19 takedowns + 3 survivors at 22–20 and confirmed the visible `19 KILLS · 3 SURVIVORS · 22 TOTAL POINTS` result sheet plus matching `render_game_to_text`. A blind wall ram preserved the advanced wall, left the defender hidden/unfocused, and set both stun/move lock to exactly 2,000ms. A real pointer tap punted a target whose rendered body was 33px from its logical destination, while the same eligible target behind a wall produced no marker or tappable hit. The required develop-web-game client passed with the permanent 21-point Wreck rule, Simultaneous 3-action/20-second state, and zero console/page errors. Screenshots for the result sheet, hidden wall ram, and punt were visually inspected. Trio synced and all inline scripts parse.
 - TODO: no gameplay TODOs from this change. Source only; no Capacitor sync, archive, upload, deployment, or submission was performed.
+
+## 2026-08-02 — TestFlight build 163
+
+The Wreck result breakdown, 2,000ms wall-ram stun, hidden-contact privacy, and reliable rendered-position punt fixes at source commit `97e5361` were synced with Capacitor and uploaded as TestFlight build 163. The archive's bundled `public/index.html` MD5 (`a197902450a0682306257441df61a27d`) matches the committed App Store source exactly. App Store Connect reported build 163 `VALID` at 07:13 PDT. No App Review submission was made.
