@@ -1711,3 +1711,17 @@ Ian's repro context ("co-op, joining on the web") cracked the wave-6 report. Two
 3. When the guest squad then wipes, fog lifts into spectator silently — that was the "glitched into a weird one-team state". New squad-down edge notice in `updatePhaseUI` (banner + chat + cue), flag on S, re-arms after CTF-round revives.
 
 Verified live with a mocked guest: partner bolts owned, horde bolts still gated, partner hexes lit 3/3, banner fires and clears, versus unchanged.
+
+## 2026-08-01 (later still) — Sheet audit + HINGED ARMOR experiment (build 156)
+
+Ian asked what the three design surfaces still do under the live armor ring, and to build a testable "each shard hinges from the body to protect its open gaps" alternative.
+
+**Audit findings (shipped config: shardArmor+liveArmor+lineFire):**
+- **Shape sheet INNER (●) pieces + muzzle ports: fully live.** Inner shards are the armor layer behind the ring (ring plate → body shard → core, `damageUnit` ray model); ports/fire-mode drive every shot.
+- **Shape sheet OUTER (○) pieces: dead as armor, alive as a LIABILITY.** With the ring on they aren't rendered and never defend (only `p.inner` is consulted), but they still fatten exposure sampling at the easiest-to-clip radius (r=.72, weight .55). Only the legacy welded-plate path (Live armor toggled off) uses them.
+- **Shard sheet: effectively dead.** `damageUnit` never reads `litM`; `shardGraze` (its one real consumer) early-outs whenever shardArmor is on; `shotLitM()` still walks the pattern on every landed shot and the result is discarded (dead computation, left in place — separate cleanup candidate). `shardRays` beam fan is hardcoded.
+- **Ring is design-blind by construction:** `armorInit` gives every trooper the same 12 plates; "holes only ever come from destroyed plates, never from the layout." Confirms Ian's observation exactly.
+
+**New EXP `hingeArmor` (default OFF, needs Shard combat + Live armor ring):** plates exist ONLY where the drawing put outer shards (`hingeMask`, BODYPAT device edits honored), bolted to the body (facet-snapping with the silhouette, eased by Plate follow), idle = the designed shape exactly. Under fire, after the shared Ring snap delay, a plate whose ADJACENT slot is open (designed-open or shot open) and more threat-side than its own seat swings toward it, capped at new dial **Hinge reach** (`TUNE.hingeLean`, default 1 shard). Both neighbors can close on one gap and the half-shard floor splits the doorway. Rides the whole ring pipeline (r.hp/r.pa, `ringPlateAt` collision incl. the no-free-kills-through-walls fallback, MP `rg` payload, TB freeze/settle) — mask-gated in `ringPlateAt`/`ringLeft`/draw so `armorInit`'s full-hp seed stays toggle-safe mid-match. This makes the shape sheet's outer ring MATTER again when the flag is on.
+
+**Verified headless (virtual clock):** hinge-ON AI battle to completion — 0 errors, mask never violated, kills flow; isolated unit test — idle deviation 0°, leans cap at exactly 30°, full return home after threat; hinge-OFF control battle — ring mode byte-identical behavior (12 plates, bearing spins, 0 errors). MP caveat: EXP flags are per-device — both devices should toggle it on when testing hinge in multiplayer (same precedent as Live armor's own toggle).
