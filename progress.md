@@ -1923,3 +1923,12 @@ The simultaneous replay repair and Set Sight removal on `main` at `5beb950` were
 
 - Final shipping validation: `npm audit` reported zero vulnerabilities; the focused simultaneous-turn suite passed three consecutive runs across manual ready, auto-ready, timeout, two-round replay, host/guest protocol, deterministic aim, and retired Set Sight state; the required develop-web-game client produced populated Zomboids tutorial state with no console/page-error artifact; planning and tutorial screenshots were visually inspected.
 - No App Review submission was made.
+
+## 2026-08-03 — Zomboids joins the free package (source only)
+
+Zomboids is now fully free because it is both the first-play training and the complete solo survival mode. It was removed from the shared objective Pro gate, which keeps normal setup and multiplayer host/join validation on the same rule. CTF, Raid, Red Rover, larger formats, and custom squads remain paid. The paywall and how-to copy now describe the actual split.
+
+First Contact no longer ejects a free player into setup and opens the paywall after Wave 1. Clearing the real opening horde dismisses the coaching layer in place, preserves the live arena, and lets every player ready directly into Wave 2 and the endless match.
+
+- Focused Playwright verification passed free setup selection, truthful paywall copy, retained CTF gating, free online-content validation, real Wave-1 tutorial graduation, Wave-2 continuation, and an ordinary free Wave-1 → Wave-2 match. The simultaneous-turn regression also remained green, and `npm audit` reported zero vulnerabilities. The required develop-web-game client produced two populated Zomboids training state captures. Setup and Wave-2 screenshots were visually inspected; console and page errors were empty.
+- Source only: no Capacitor sync, archive, TestFlight upload, deployment, or App Review submission was performed.
