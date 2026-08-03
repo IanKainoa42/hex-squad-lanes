@@ -1916,3 +1916,10 @@ The verified source on `main` at `8a0542d` was synced into the generated Capacit
 
 - The retained simultaneous-turn Playwright regression passed manual READY with 0/1 orders, three-order auto-ready, local and host timeouts, two complete rounds, host/guest plan exchange, deterministic aim replay, and removal of legacy Set Sight state. The required develop-web-game client produced two populated Zomboids tutorial state captures; planning and tutorial screenshots were visually inspected; no console or page-error artifact was emitted.
 - TODO: no gameplay TODOs from this build. This was a local simulator compile only: no archive, upload, deployment, or App Review submission was performed.
+
+## 2026-08-03 — TestFlight build 167
+
+The simultaneous replay repair and Set Sight removal on `main` at `5beb950` were synced with Capacitor, archived using stable Xcode 26.6, and uploaded as TestFlight build 167. The committed App Store source trio, synced `App/public/index.html`, signed archive, and exported IPA all share MD5 `77e8a751d42bb09551c3935799a3e2f9`; both generated iOS build-number locations, the archive, and the IPA report version 1.0 build 167. App Store Connect confirmed delivery `71d89c63-ed0b-481a-9899-c22bdef31b09` as `VALID`, `APP_STORE_ELIGIBLE`, import valid, and present on App Store Connect at 09:41 PDT.
+
+- Final shipping validation: `npm audit` reported zero vulnerabilities; the focused simultaneous-turn suite passed three consecutive runs across manual ready, auto-ready, timeout, two-round replay, host/guest protocol, deterministic aim, and retired Set Sight state; the required develop-web-game client produced populated Zomboids tutorial state with no console/page-error artifact; planning and tutorial screenshots were visually inspected.
+- No App Review submission was made.
