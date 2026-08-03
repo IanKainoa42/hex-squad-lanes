@@ -1860,3 +1860,9 @@ Completion is saved only after the real wave is cleared (or Skip is chosen), so 
 
 - Verified with the required develop-web-game client plus focused Playwright on desktop and 390×844 phone: real pointer move and aim, rejected-move guard, Play/Pause, live hunter navigation, wave-clear Regroup, free unlock, Pro Wave 2 continuation, and completion persistence all passed. `render_game_to_text` reported Zomboids/Teleport, three friendly troopers, seven Wave-1 enemies, full tutorial state, and a paused simulation. Full-page move/Play/Regroup/mobile captures were visually inspected; no console or page errors were emitted.
 - TODO: no gameplay TODOs from this change. Source only; no Capacitor sync, build, archive, upload, deployment, or submission was performed.
+
+## 2026-08-02 — TestFlight build 165
+
+The first-play Zomboids training source on `main` at `5caa504` was synced with Capacitor, archived using stable Xcode 26.6, and uploaded as TestFlight build 165. The committed App Store source, synced web payload, signed archive, and exported IPA all share MD5 `4fc6fc16d9c08af3ea2461fe8c8aecd5`; both generated iOS build-number locations were set to 165. App Store Connect confirmed delivery `d7a168e4-18c7-47cf-9c9c-5637dba93c48` as `VALID` and `APP_STORE_ELIGIBLE` at 17:20 PDT.
+
+A reported uniform-black launch frame did not reproduce with this exact payload: two native iOS 26.5 simulator launches reached the full home screen, and Capacitor logged a completed WebView load. No speculative source change was made. No App Review submission was made.
