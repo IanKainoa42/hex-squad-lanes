@@ -1891,3 +1891,11 @@ Two screenshots covered the same rows with different numbers (cohesion reach 3 t
 
 - Verified headless in Chromium on both builds: zero console/page errors; full real-time matches under all five objectives (TDM, CTF, Raid, Zomboids, Red Rover), a turn-based match to 25k frames with settle at 0, a forced regroup cascade into wave 2, and `ringSettleTurn()` called directly to confirm the guard. Panel now renders 7 dials (App) / 16 (web, which still carries its own older legacy dials).
 - Source only. Still no Capacitor sync, archive, TestFlight upload, or `cascadeian` publish from this session.
+
+## 2026-08-03 — Third pass: the top of the panel, two dials left
+
+The head of the FEEL DIALS list arrived and graduated with the rest: TB free warp 2→3 and punt distance 5→7 baked off their shipped numbers; TB grounding band 2, neutral zone 1 and punt stun 2000 baked at the number he left them on. `TUNE_META` is now **two rows** — `aiIdleMaxTurns` and `spawnProtTurns`, the only dials below the captured range, still carrying their shipped values because no screenshot set them.
+
+The panel above the dials is unchanged: the experiment TOGGLES (`EXP_META`) were never in the screenshots and none of them moved.
+
+- Verified headless on both builds after the change: zero console/page errors, all five real-time objectives, turn-based to 25k frames, regroup cascade, and the panel rendering 2 dials (App) / 11 (web legacy extras).
