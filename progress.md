@@ -1878,3 +1878,16 @@ Two dials were sitting on their no-op value and were deleted outright rather tha
 - Verified headless in Chromium on the App source and the web build: both load with zero console/page errors, run a full real-time match plus a forced regroup cascade into wave 2, run turn-based, and render. The panel now lists exactly 30 dials (App) / 39 (web, which still carries its own older legacy dials) with no graduated row left. A regrouping trooper and a normal trooper now march at an identical 17ms-resolution step time, confirming the retired multiplier. Board screenshot inspected: darker background reads, walls pale, armor rings and reactor glow intact.
 - The volume sliders (music / SFX / robot voices) went with the rest — the in-game control left is the SOUND/MUTED button. Say the word and they come back as player settings rather than dials.
 - Source only. No Capacitor sync, archive, TestFlight upload, or publish to `cascadeian` was performed (no macOS toolchain and no access to that repo from this session), so `lanes.html` here is updated but the live web build is unchanged.
+
+## 2026-08-03 — Second pass: the rest of the panel graduates too
+
+Ian sent the earlier half of the FEEL DIALS panel under the same instruction, so everything above Post-order stand-down was harvested and pulled out as well. `TUNE_META` is down to **seven** live dials — the four neutral-zone / TB-warp rows above the fold and the two AI-idle / respawn-protection rows below the captured range, none of which he sent a value for.
+
+Baked: path-cross patience 650→1000, TB march reach 6→8, RT warp base .06→.3 with per-hex .3→.1 (short dashes cost more, long ones scale flatter), raid token offset 3→4, bolt length .55→1.4, bullet thickness .2→.35, launch pace 205→260 with finish 60→95, camera zoom cap 2.2→1.5, trooper pace .75→.9, AI command gap 550→400, wall fire-rate .5→.7, aim spread 4→7°, cohesion .5 at 1 hex out to reach 4, round length 2→1.5, settle-before-regrouping 3→5. RT free warp 3, warp accel .1, knee 2 and sudden death 90 baked at the shipped number.
+
+Two screenshots covered the same rows with different numbers (cohesion reach 3 then 4, settle 3 then 5, launch/finish 230/145 then 260/95). The later capture wins — ordered by the battery percentage in the status bar, which runs 41% down to 32% across the ten shots.
+
+`tbSettleMs` went to **0**, which makes turn-based armour pure static chess. The dial is gone; `ringSettleTurn()` already early-returns on 0, so the settle code is left in place guarded and dead rather than deleted — it carries the MP-determinism rationale and is one number away from coming back if he wants it.
+
+- Verified headless in Chromium on both builds: zero console/page errors; full real-time matches under all five objectives (TDM, CTF, Raid, Zomboids, Red Rover), a turn-based match to 25k frames with settle at 0, a forced regroup cascade into wave 2, and `ringSettleTurn()` called directly to confirm the guard. Panel now renders 7 dials (App) / 16 (web, which still carries its own older legacy dials).
+- Source only. Still no Capacitor sync, archive, TestFlight upload, or `cascadeian` publish from this session.
