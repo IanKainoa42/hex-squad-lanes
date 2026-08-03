@@ -67,7 +67,7 @@
 /* Snapshot harvested live from app/www/index.html on 2026-07-16 (build 80). */
 const CLASS_ORDER=['sniper','rifle','shotgun','shield','burst','mortar','zomboid'];
 const SHELVED=new Set(['mortar','zomboid']);
-const WEAP_FIELDS=['label','range','cone','baseHit','falloff','reload','pellets','move','splash'];
+const WEAP_FIELDS=['label','range','cone','baseHit','falloff','reload','pellets','move','splash','bite']   /* 'bite' added 2026-08-03 with the sniper armour-bite pass. This list is what the Copy button REGENERATES the WEAP table from, so any stat missing here is silently deleted from app/www/index.html the moment someone pastes this tool's output -- which would have quietly reverted the sniper to bite 1 and undone the fix with no diff anyone would question. Rule: every new WEAP key must be added here in the same commit. */;
 const DEFAULTS={
   WEAP:{
     sniper:{label:'Sniper',range:8,cone:30,baseHit:0.92,falloff:0.095,reload:2000,move:3},
