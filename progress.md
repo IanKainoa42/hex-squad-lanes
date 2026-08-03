@@ -1866,3 +1866,36 @@ Completion is saved only after the real wave is cleared (or Skip is chosen), so 
 The first-play Zomboids training source on `main` at `5caa504` was synced with Capacitor, archived using stable Xcode 26.6, and uploaded as TestFlight build 165. The committed App Store source, synced web payload, signed archive, and exported IPA all share MD5 `4fc6fc16d9c08af3ea2461fe8c8aecd5`; both generated iOS build-number locations were set to 165. App Store Connect confirmed delivery `d7a168e4-18c7-47cf-9c9c-5637dba93c48` as `VALID` and `APP_STORE_ELIGIBLE` at 17:20 PDT.
 
 A reported uniform-black launch frame did not reproduce with this exact payload: two native iOS 26.5 simulator launches reached the full home screen, and Capacitor logged a completed WebView load. No speculative source change was made. No App Review submission was made.
+
+## 2026-08-03 — Feel dials graduated: Ian's harvested values are the game now
+
+Ian sent his live iPad FEEL DIALS panel and asked to "make these changes permanent and remove from experiments. If irrelevant, remove entirely." Every dial in that range — Post-order stand-down down to AI max idle — was harvested into `TUNE_DEFAULTS` and its slider removed from `TUNE_META`. 34 rows left the panel (30 remain, mostly warp/turn-based economy and bullet flight); the graduated behavior is no longer tunable.
+
+Baked off their old shipped numbers: give-up distance 8→9, TB Raid respawn 4→3, music .05→.1, robot voices .1→.15, ring turn rate 220→230, ring sway 3→5, ripple wavelength .7→.95, bearing spring 6.5→11, bearing damping 2.7→4.9, movement whip 28.5→23.5, ring snap delay 190→280, impact stagger 210→190, hinge reach 1→1.5, verdict opacity .35→.45, TB cinematic fade 700→900, TB replay march pace .55→.65, and the whole light pass off its no-op defaults — reactor glow 1.56 size / 1.92 brightness, bolt halo 2.55 width / 2.3 brightness, wall impact light .86, background darkness .74. The dials he left on the shipped number (vision grace, SFX volume, plate toughness, ripple period, plate follow, TB replay floor/settle, TB warp grounding, AI max idle) baked at those values — leaving one alone is its own answer.
+
+Two dials were sitting on their no-op value and were deleted outright rather than baked: `regroupPace` (1 = the same pace as any other march, so the regroup amble multiplier is gone from `stepUnit` and regrouping simply marches) and `wallDark` (0, so pale slate is just what a wall looks like — the blend is out of `draw()`). Both are stripped from device saves by the existing retire block. A one-time `TUNE._grad1` migration re-seeds every graduated key from the baked defaults, because a value saved on a device would otherwise be frozen forever with no slider left to fix it.
+
+- Verified headless in Chromium on the App source and the web build: both load with zero console/page errors, run a full real-time match plus a forced regroup cascade into wave 2, run turn-based, and render. The panel now lists exactly 30 dials (App) / 39 (web, which still carries its own older legacy dials) with no graduated row left. A regrouping trooper and a normal trooper now march at an identical 17ms-resolution step time, confirming the retired multiplier. Board screenshot inspected: darker background reads, walls pale, armor rings and reactor glow intact.
+- The volume sliders (music / SFX / robot voices) went with the rest — the in-game control left is the SOUND/MUTED button. Say the word and they come back as player settings rather than dials.
+- Source only. No Capacitor sync, archive, TestFlight upload, or publish to `cascadeian` was performed (no macOS toolchain and no access to that repo from this session), so `lanes.html` here is updated but the live web build is unchanged.
+
+## 2026-08-03 — Second pass: the rest of the panel graduates too
+
+Ian sent the earlier half of the FEEL DIALS panel under the same instruction, so everything above Post-order stand-down was harvested and pulled out as well. `TUNE_META` is down to **seven** live dials — the four neutral-zone / TB-warp rows above the fold and the two AI-idle / respawn-protection rows below the captured range, none of which he sent a value for.
+
+Baked: path-cross patience 650→1000, TB march reach 6→8, RT warp base .06→.3 with per-hex .3→.1 (short dashes cost more, long ones scale flatter), raid token offset 3→4, bolt length .55→1.4, bullet thickness .2→.35, launch pace 205→260 with finish 60→95, camera zoom cap 2.2→1.5, trooper pace .75→.9, AI command gap 550→400, wall fire-rate .5→.7, aim spread 4→7°, cohesion .5 at 1 hex out to reach 4, round length 2→1.5, settle-before-regrouping 3→5. RT free warp 3, warp accel .1, knee 2 and sudden death 90 baked at the shipped number.
+
+Two screenshots covered the same rows with different numbers (cohesion reach 3 then 4, settle 3 then 5, launch/finish 230/145 then 260/95). The later capture wins — ordered by the battery percentage in the status bar, which runs 41% down to 32% across the ten shots.
+
+`tbSettleMs` went to **0**, which makes turn-based armour pure static chess. The dial is gone; `ringSettleTurn()` already early-returns on 0, so the settle code is left in place guarded and dead rather than deleted — it carries the MP-determinism rationale and is one number away from coming back if he wants it.
+
+- Verified headless in Chromium on both builds: zero console/page errors; full real-time matches under all five objectives (TDM, CTF, Raid, Zomboids, Red Rover), a turn-based match to 25k frames with settle at 0, a forced regroup cascade into wave 2, and `ringSettleTurn()` called directly to confirm the guard. Panel now renders 7 dials (App) / 16 (web, which still carries its own older legacy dials).
+- Source only. Still no Capacitor sync, archive, TestFlight upload, or `cascadeian` publish from this session.
+
+## 2026-08-03 — Third pass: the top of the panel, two dials left
+
+The head of the FEEL DIALS list arrived and graduated with the rest: TB free warp 2→3 and punt distance 5→7 baked off their shipped numbers; TB grounding band 2, neutral zone 1 and punt stun 2000 baked at the number he left them on. `TUNE_META` is now **two rows** — `aiIdleMaxTurns` and `spawnProtTurns`, the only dials below the captured range, still carrying their shipped values because no screenshot set them.
+
+The panel above the dials is unchanged: the experiment TOGGLES (`EXP_META`) were never in the screenshots and none of them moved.
+
+- Verified headless on both builds after the change: zero console/page errors, all five real-time objectives, turn-based to 25k frames, regroup cascade, and the panel rendering 2 dials (App) / 11 (web legacy extras).
