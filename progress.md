@@ -1932,3 +1932,9 @@ First Contact no longer ejects a free player into setup and opens the paywall af
 
 - Focused Playwright verification passed free setup selection, truthful paywall copy, retained CTF gating, free online-content validation, real Wave-1 tutorial graduation, Wave-2 continuation, and an ordinary free Wave-1 → Wave-2 match. The simultaneous-turn regression also remained green, and `npm audit` reported zero vulnerabilities. The required develop-web-game client produced two populated Zomboids training state captures. Setup and Wave-2 screenshots were visually inspected; console and page errors were empty.
 - Source only: no Capacitor sync, archive, TestFlight upload, deployment, or App Review submission was performed.
+
+## 2026-08-03 — TestFlight build 169
+
+The free-Zomboids source on `main` at `bf419a2` was synced with Capacitor, archived using stable Xcode 26.6, and uploaded as TestFlight build 169. Build 168 had reached App Store Connect seconds before the free-Zomboids merge, but its archived web payload did not match current `main`, so it was not treated as this release. The committed App Store source, synced `App/public/index.html`, signed archive, and exported IPA all share MD5 `a9017edb7a21a23baef896c64e5159d6`; both generated iOS build-number locations, the archive, and the IPA report build 169.
+
+App Store Connect confirmed delivery `4b6e8da6-86e0-4815-87d8-b63a9943a023` as `VALID`, `APP_STORE_ELIGIBLE`, import valid, and present on App Store Connect at 11:01 PDT. Preflight passed the focused free-Zomboids setup/tutorial/ordinary-wave/online checks, the complete simultaneous-turn regression, byte-identical source trio, release-gate audit, and `npm audit` with zero vulnerabilities. No App Review submission was made.
