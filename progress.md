@@ -1996,3 +1996,10 @@ Ian, across builds 186/187/188: *"a weird, very strange Zoom bug that glitches o
 - **Verified:** with a throw injected after an inner `save()` on *every* frame, base scale stayed pinned at 1 across 14 samples; the board kept rendering with only the failing element missing. Pre-fix that same scenario reached 7.59× in five frames.
 
 `BUILD_ID` was stale at `'186'` — builds 187 and 188 both shipped claiming to be 186, silently disarming the multiplayer mismatch warning. Fixed here along with `CURRENT_PROJECT_VERSION` ×2 and `CFBundleVersion`.
+
+## 2026-08-04 — build 190: cleanup after the zoom fix — drop LAYER 3, correct the attribution
+
+Follow-up to 189, no gameplay change.
+
+- **Removed the `visualViewport` 'resize' handler** that build 188 added as "LAYER 3" of the pinch-to-zoom kill. It rewrote the viewport meta tag whenever `visualViewport.scale` drifted from 1 — but that event also fires on rotation and on the keyboard, and rewriting the meta forces a full relayout, which moves `cv.getBoundingClientRect()` and therefore every camera measurement in `cameraFrame()`. It was a live cause of camera jumps in exchange for defending against a bug that turned out not to exist. Layers 1 and 2 (`gesturestart`/`gesturechange`/`gestureend` and multi-touch `touchmove`) are kept — cheap, side-effect-free, and the page genuinely doesn't want a native pinch.
+- **Corrected the attribution.** That block shipped carrying Ian's "zooms in way too far into the map" quote as though native WKWebView pinch-to-zoom caused it. It did not — the cause was the leaked canvas transform fixed in 189, and the quote now lives at the real fix site in `draw()`. The comment left behind states the disproof (reproduces in desktop Chrome with a mouse) and leads with the question that actually splits these cases: **does the HUD scale too, or only the board?** HUD is DOM, board is canvas — if the HUD stays put, nothing at the viewport/gesture level can be responsible. Two sessions chased the wrong layer before anyone asked.
