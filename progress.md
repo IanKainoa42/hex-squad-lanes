@@ -2033,3 +2033,52 @@ All 14 other `mp.myTeam` readers degrade safely, several strictly better: `mpSen
 
 ### Why this only ever bit Mac Catalyst
 Catalyst's WKWebView has no WebRTC, so pressing MULTIPLAYER there hands the player to the **web build**. And `lanes.html` was **not** updated by build 187 (`f46942d`) or 188 (`a4e769c`) — both touched only `app/www/index.html`, `cascade-lanes.html` and `index.html`. So while iPhone and iPad ran 188, Catalyst multiplayer was still executing **build-186 code**, and when `lanes.html` was finally synced for 189 it jumped over two builds at once. Ian: *"its only on mac catalyst. on iphone and ipad the multiplayer version both are not flickering and both not zooming or disappearing."* That is not a platform difference — it was a different codebase. The standing "web ships with every TestFlight" policy exists precisely to stop this, and it was silently skipped twice in one day.
+
+## 2026-08-04 — build 193: turn-based aiming, plan undo, TB camera, ally visibility
+
+Ian, multiplayer turn-based on iPhone (build 192): "the aiming is all messed up. It's
+not free, and it gets stuck after a while. There's no live preview." Plus: "you can't
+edit your misdrawn path", "the map and team button to zoom in doesn't work in
+turn-based", and hosting real-time MP: "when I can't see my other teammates, then they
+disappear, instead of me being able to see everything my teammates see."
+
+- **Aim-drag arming restored (RT + TB).** Build 190's "aim drag buffer" added two radii
+  in one commit — a HEXR*1.45 trooper-grab fallback and a HEXR*1.5 arming cap — leaving
+  the annulus between them, ~2 device pixels on a phone, as the only place a one-finger
+  aim sweep could arm. Measured live in-browser: armed at r=1.46/1.48, dead at 1.40 and
+  1.55. That is what removed analog aim and left turn-based with nothing but tap-to-aim.
+  The cap is gone; the grab buffer is untouched.
+- **Turn-based aim is free aim.** The whole TB plan carried only `dir` (1 of 12 lanes),
+  so planning quantised every aim to 30° while real time had been analog since freeAim
+  graduated. A continuous `a` now runs plan → scratch state → snapshot/rewind → the MP
+  wire → sanitize → resolve, and the replay sets `u.aimA` so the shot FIRES down the
+  planned angle instead of snapping to the nearest facet.
+- **Live preview.** The sweep used to re-plan only when the snapped lane changed (29° of
+  every 30 moved nothing) via tbSimPlanAim, which rebuilds the whole scratch board. It
+  now writes one preview angle per pointermove and draws explicitly (planning runs at
+  ~10fps, so the redraw has to be asked for); the real plan is committed once on release,
+  as exactly the angle that was previewed.
+- **Sweep base + pivot.** `_aimBaseA` read the real trooper, which holds round-start
+  truth all through planning — so every new drag re-based to the round-start facing and
+  rotation could not accumulate ("gets stuck"). Now reads the planned aim. `_aimAnchorA`
+  now measures from the ghost's hex, which is what pointermove already pivoted on.
+- **A misdrawn path can be undone.** A second route drag appended a second move act; the
+  only thing resembling undo was `tb.undoStack`, referenced once in the dock signature
+  and pushed to nowhere (removed). `tbUndoUnitPlan` throws one trooper's plan away and
+  rebuilds the team scratch by replaying everyone else's orders, refunding from `tbAp0`.
+  Dock button, planning only. Verified: shot 3→2→3 pool, 2→1→2 AP, other plans intact.
+- **MAP/TEAM works in turn-based.** `viewCamera` opened with an unconditional
+  `if(tbOn())return tbFitCam()`, hard-overriding cameraMode — the same bug fixed for
+  desktop real time on 2026-08-01 and not here. TEAM 1.50 vs MAP 1.05 zoom now.
+- **Allies are alliance-visible, not exact-team.** `tbMineView` ("always draw, never
+  fog-gate") asked isMyTeam in real time — a CONTROL test. A co-op partner on another
+  team index was treated as a stranger: gone outside your own cones, and gone wholesale
+  during the 5s round-start vision grace. Now viewerOwnsTeamFx, the same alliance test
+  the fx path was switched to on 2026-08-01 for the identical co-op bug.
+- Also: a `pointercancel` handler. iOS fires it INSTEAD of pointerup when the system
+  steals a touch, and that path never tore the drag down — an interrupted sweep left its
+  preview lane on the board and the next press inherited a half-live gesture.
+
+OPEN: "as soon as an enemy sees me, I can't see me" (host, RT MP) has no proven
+mechanism yet — own-team troopers pass the draw gate unconditionally in both the old and
+new code. Needs a repro or a clarification of which units vanish.
