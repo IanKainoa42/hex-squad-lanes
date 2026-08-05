@@ -2003,3 +2003,18 @@ Follow-up to 189, no gameplay change.
 
 - **Removed the `visualViewport` 'resize' handler** that build 188 added as "LAYER 3" of the pinch-to-zoom kill. It rewrote the viewport meta tag whenever `visualViewport.scale` drifted from 1 — but that event also fires on rotation and on the keyboard, and rewriting the meta forces a full relayout, which moves `cv.getBoundingClientRect()` and therefore every camera measurement in `cameraFrame()`. It was a live cause of camera jumps in exchange for defending against a bug that turned out not to exist. Layers 1 and 2 (`gesturestart`/`gesturechange`/`gestureend` and multi-touch `touchmove`) are kept — cheap, side-effect-free, and the page genuinely doesn't want a native pinch.
 - **Corrected the attribution.** That block shipped carrying Ian's "zooms in way too far into the map" quote as though native WKWebView pinch-to-zoom caused it. It did not — the cause was the leaked canvas transform fixed in 189, and the quote now lives at the real fix site in `draw()`. The comment left behind states the disproof (reproduces in desktop Chrome with a mouse) and leads with the question that actually splits these cases: **does the HUD scale too, or only the board?** HUD is DOM, board is canvas — if the HUD stays put, nothing at the viewport/gesture level can be responsible. Two sessions chased the wrong layer before anyone asked.
+
+## 2026-08-04 — build 191: one bad draw stage must not blank the troopers
+
+Ian on 190: *"NOW I CANT SEE MY TROOPERS AT ALL, BUT THE ZOOM BUG IS FIXED"* — then *"after one teammate dies, it goes away"* and *"now they pop in and out every two seconds or so."* Red Rover, 4-FFA.
+
+189 stopped a render throw from wrecking the **camera**. It did not stop it from costing the **frame**: the whole world draw was still one `try` block, so the first throw skipped everything after it. The CTF/Red-Rover end-zone overlay sits ~40 lines into `drawWorld()`, well *before* the unit loop — so a throw there silently costs every trooper on the board while hexes, end zones and tracers keep drawing. Deaths and respawns flip the offending state in and out, which is exactly the two-second flicker.
+
+- **Six independent stages.** `drawWorld / drawPickups / drawBooms / drawHitFx / drawPlateFx / drawRing` each run in their own `_guard()`. A failure in one costs that one.
+- **The objective overlay is guarded inside `drawWorld`** too, since it is decoration that runs before the units.
+- **`_guard` restores the transform BY VALUE** (`getTransform`/`setTransform`), never `restore()` — a blind restore there would pop `draw()`'s own camera save and leave every later stage drawing in screen space. Leaked stack depth is unwound at the top of the next frame instead.
+- **The label is surfaced in the event feed**, not just the console: `RENDER FAULT · objective-overlay · …`. On an iPad there is no console to read, and the stage label alone narrows it to a few lines.
+
+**Verified:** with the overlay throwing, the frame loses exactly 14 strokes / 14 fills (the end zones) out of 434/366 — every trooper still renders and nothing escapes. With `drawWorld` itself throwing after a `save()+scale(3,3)` on every frame, scale holds at 1.5 instead of compounding to 4.5, and a full 434-stroke frame returns the moment the fault clears.
+
+**Still not root-caused:** the thrower is `COLORS[team].c` on a team index that is `undefined` or out of range (`COLORS` has exactly 6 entries, 0–5). It would not reproduce on a clean Red Rover 4-FFA match — `settings.players` 4, `homes` 4 entries, unit teams 0–3, all valid — so it needs the death/respawn state that only shows up in a real game. The event-feed label is the instrument for catching it next time.
