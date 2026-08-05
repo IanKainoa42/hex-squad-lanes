@@ -2018,3 +2018,18 @@ Ian on 190: *"NOW I CANT SEE MY TROOPERS AT ALL, BUT THE ZOOM BUG IS FIXED"* —
 **Verified:** with the overlay throwing, the frame loses exactly 14 strokes / 14 fills (the end zones) out of 434/366 — every trooper still renders and nothing escapes. With `drawWorld` itself throwing after a `save()+scale(3,3)` on every frame, scale holds at 1.5 instead of compounding to 4.5, and a full 434-stroke frame returns the moment the fault clears.
 
 **Still not root-caused:** the thrower is `COLORS[team].c` on a team index that is `undefined` or out of range (`COLORS` has exactly 6 entries, 0–5). It would not reproduce on a clean Red Rover 4-FFA match — `settings.players` 4, `homes` 4 entries, unit teams 0–3, all valid — so it needs the death/respawn state that only shows up in a real game. The event-feed label is the instrument for catching it next time.
+
+## 2026-08-04 — build 192: a multiplayer guest was seated in the HOST's chair until told otherwise
+
+Ian, as an MP guest: *"I was able to see the enemy's green hexagons and then teleport to them."* Unprompted — no tap involved.
+
+`mp` defaults to `myTeam:0`, and `mpLeave()` resets it to `0`. But **0 is a real seat: the host's.** `mpJoinCode()` set `mp.active=true` and left `myTeam` sitting at 0, while the actual seat arrives a network round-trip later in the `assign` handler — the status line right below it literally reads *"Connected — waiting for your seat…"*. For that entire window `isMyTeam(0)` answered **true** on the guest, so `ensureSelection()` adopted the first living team-0 trooper (the host's), `refreshReach()` painted its green move range, and an order would route through `mpSendInput` for a unit this device does not own.
+
+Fix is one assignment: `mp.myTeam=null` on the guest join path. **null is not a seat**, so `isMyTeam` is false for every team until `assign` lands.
+
+**Verified:** with `mp.active=true, myTeam=0` pre-seat, `isMyTeam(0)` is `true` and `ensureSelection()` auto-selects a **team-0** unit. With `myTeam=null`, `isMyTeam` is false for all four teams and selection stays `null`.
+
+All 14 other `mp.myTeam` readers degrade safely, several strictly better: `mpSendInput` now carries `team:null` (a no-op at the host) instead of impersonating seat 0; `cameraUnits()` falls back to the whole-map view; `tbLocalSeats()` returns `[]`. The `mp` initializer and `mpLeave` keep `0` on purpose — `isMyTeam` only consults `myTeam` when `mp.active`, and the host path sets it explicitly.
+
+### Why this only ever bit Mac Catalyst
+Catalyst's WKWebView has no WebRTC, so pressing MULTIPLAYER there hands the player to the **web build**. And `lanes.html` was **not** updated by build 187 (`f46942d`) or 188 (`a4e769c`) — both touched only `app/www/index.html`, `cascade-lanes.html` and `index.html`. So while iPhone and iPad ran 188, Catalyst multiplayer was still executing **build-186 code**, and when `lanes.html` was finally synced for 189 it jumped over two builds at once. Ian: *"its only on mac catalyst. on iphone and ipad the multiplayer version both are not flickering and both not zooming or disappearing."* That is not a platform difference — it was a different codebase. The standing "web ships with every TestFlight" policy exists precisely to stop this, and it was silently skipped twice in one day.
