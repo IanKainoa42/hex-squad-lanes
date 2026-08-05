@@ -37,7 +37,7 @@ Balance and config tables live near the top of `app/www/index.html` and are the 
 
 - `RELEASE_HIDE_MP` is currently **`false`, intentionally: multiplayer ships in v1.** The flag still hides every MP entry point when true, but notes calling MP "deferred to 1.1" or "solo-only v1" are stale.
 - `DEV_IAP_STUB`, `PRO`, `PRO_GATES` control monetization via `isPro()`/`proLocked()`. `DEV_IAP_STUB` **must be `false` before any App Store submission** or Pro is free. It is currently `false`; if you flip it true for local testing, flip it back.
-- `TUNE`/`TUNE_DEFAULTS` back the live FEEL DIALS panel. Ian tunes feel himself via these sliders — build a dial, never ship a guessed number. His values persist to device `localStorage` (`hsl_tune`, `hsl_bodypat`, `hsl_shardpat`, `hsl_exp`, `hsl_muted`); harvest his live values before baking new defaults rather than overwriting with your own.
+- `TUNE`/`TUNE_DEFAULTS` back the live FEEL DIALS panel. Ian tunes feel himself via these sliders — build a dial, never ship a guessed number. His values persist to device `localStorage` (`hsl_tune`, `hsl_bodypat`, `hsl_exp`, `hsl_muted` — `hsl_shardpat` is gone; the shard sheet was removed 2026-08-05 and the key is evicted on load); harvest his live values before baking new defaults rather than overwriting with your own.
 - `EXP_DEFAULTS`/`EXP_BAKED`/`EXP` drive the experiments panel; flags in `EXP_BAKED` are graduated and forced on.
 
 When changing a feature flag or gameplay constant, decide deliberately whether it belongs in the App Store trio, the web build, or both.

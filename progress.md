@@ -2170,3 +2170,45 @@ and — the double-scaling check — `tempoMs`/`warp1`/`warp6` all ×1.3333, not
 moved 12.8s → 15.7s.
 
 **Ian: set the game-speed dial back to 1.** 0.75 on top of a 0.75 baseline is 0.5625.
+
+## 2026-08-05 — shard sheet removed entirely (build 197)
+
+Ian: "Remove the shard sheet entirely, as well as anything that's connected to that."
+
+Answering his prior question first: the sheet edited `SHARDPAT`, which had exactly one
+gameplay consumer — `shardGraze` — and that opened with `if(!EXP.shardFire||EXP.shardArmor)
+return;`. `shardArmor` ships **on**, so under every shipped flag combination the whole path
+was already dead. All 7 `litM` references lived inside `shardGraze` itself.
+
+**Removed** (~10.1k chars): the editor (`drawShardSheet`, `sheetTap`, `_sheetHit`,
+`SHEET_H`), its saved data (`SHARDPAT`, `hsl_shardpat`, the v3 migration, `saveShardPat`),
+the pattern machinery only it fed (`shardPatternPieces`, `SHARD_ART`, `shardVariant`,
+`shardStraddle`, `shardRays`, `shardPiecePath`), `shardGraze` + its call site, and the
+`shardFire` flag — whose ONLY read was that guard, so it was a baked flag nobody consulted.
+Plus the `EXP_META` row and every call site (`adaptCanvasResolution`, `renderExpPanel`,
+the pointerdown dispatch, `drawShapeSheet`'s `oy` offset, the `draw()` call).
+
+**Kept deliberately:** `shardIdxOf` (the shape sheet's `shapeTap` and the 12-sub-triangle
+math still use it) and `shardPieceInto` (every trooper body and plate is drawn with it).
+Those two are named "shard" but belong to the being renderer, not the sheet.
+
+Devices that edited patterns get `hsl_shardpat`/`hsl_shardpat_v` evicted on load, so the
+removal doesn't leave orphaned keys behind.
+
+**Still dead, deliberately left alone:** `EXP.shardOnly` sits in `EXP_DEFAULTS` with a
+one-time `_so2` migration and has **no readers at all** — not in `EXP_META`, not consulted
+anywhere. Not removed because it is its own concept (bolts-vs-shard-only rendering), not
+part of the sheet. Flagged for a future cleanup.
+
+Verified: `node --check` parses; a comment-masked scan finds **zero live-code references**
+to any removed symbol; feature census intact (`draw` 237→235 = the removed definition plus
+its call). Browser smoke on a device seeded with `shardSheet:true` + saved patterns: no page
+or console errors, orphan keys evicted, no shard-sheet row in the panel, all 9 removed
+functions absent, all 4 survivors present, 35s of AI-vs-AI clean, shape sheet still draws
+and taps, experiments panel still renders. The full 0.75-pace A/B still passes unchanged.
+
+**Concurrency note:** a parallel session shipped a true 2D bullet-vs-body collision model
+(`BODY_HIT_R`) into the same file during this work. One worktree, so 197 carries both. I
+briefly synced the trio from a mid-edit `app/www/index.html` and produced three copies that
+referenced `BODY_HIT_R` without defining it; caught by a post-sync check, re-synced after
+the file held stable 90s, and all four now parse. That state was never committed or shipped.
