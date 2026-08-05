@@ -2090,3 +2090,33 @@ neither. On a guest, undo fell back to the already-spent `tbAp` and refunded not
 Also clears `tbAimLive` there so a sweep cut short by a round boundary cannot paint a
 preview lane over the next round. 193 shipped without this (the archive is built from the
 working tree at `ios:sync` time, and the fix landed after that sync — verified by md5).
+
+## 2026-08-04 — build 195: the disappearing troopers
+
+Ian, macOS build, SOLO 6-FFA / 6v6 Team Wreckmatch (not multiplayer — the earlier
+alliance fix was a different bug): "I can still see the little highlighted outline in my
+laser, but I can't see any of my troopers' armor. But then I come back, and then I
+disappear again."
+
+**Root cause: `COLORS[s.team].c` in the gunshot-ping branch of `drawWorld`, and a
+`shotFx` record has never had a `team` field.** All three `shotFx.push` sites store `col`
+(the shooter's team colour, already resolved) and `shooter` (a unit index); not one
+stores `team`. So `COLORS[undefined]` is `undefined` and `.c` threw *every single time*
+that branch ran — the ping shipped in build 190 and has never once drawn.
+
+Build 189's fix predicted this exact failure in writing ("COLORS[team].c on a team index
+that is undefined or -1") and the 191 stage guard is the only reason it was missing
+troopers instead of a black screen.
+
+Why the symptoms read the way they did:
+- The line sits BEFORE the unit loop inside `drawWorld`, so the throw skipped every
+  trooper body and plate for that frame while everything drawn earlier — fog, hexes, the
+  selected trooper's outline and aim lane — survived. "Outline and laser yes, armor no."
+- It flickers because the branch only runs while a shot fired from a hex you cannot see
+  is inside its 800ms window: the board blinks out in ~0.8s bursts and returns between.
+- It is a 6-player symptom because five squads fighting off-screen make `!vis.has(s.from)`
+  true almost continuously; a 1v1 rarely satisfies it.
+
+Measured, same 900-frame 6-FFA run before and after: **330 render faults → 0**, with the
+ping path exercised 383 times. Fix is one field: use `s.col`, the colour the record
+actually carries, with a white fallback so a future record without it cannot re-throw.
