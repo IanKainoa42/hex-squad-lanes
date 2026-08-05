@@ -2120,3 +2120,53 @@ Why the symptoms read the way they did:
 Measured, same 900-frame 6-FFA run before and after: **330 render faults → 0**, with the
 ping path exercised 383 times. Fix is one field: use `s.col`, the colour the record
 actually carries, with a white fallback so a future record without it cannot re-throw.
+
+## 2026-08-05 — 0.75 pace baked into the constants, not the speed dial (build 196)
+
+Ian: "i think i like the speed slowed down to .75 in the feels dial ... lets slow down
+fire rate to .75, teleport speed to .75, animations that arent time based, everything
+that doesn't break the game and lets slow things down to .75 the real right way."
+
+He tuned it on `TUNE.gameSpeed`, but that dial is the wrong carrier for a permanent
+answer three ways: it is a device-local saved value so no other player ever gets it,
+`speedMul()` is **locked to 1 in multiplayer** so every MP match still ran full speed,
+and it only scales what already rides `GT` — the board's marker pulses read
+`performance.now()` and provably could not slow no matter where the slider sat. That
+last set is exactly what "animations that arent time based" named.
+
+So: `const PACE=4/3` applied at the constant **definitions** (never at read sites, so
+every harvested number stays legible and "actually 0.8" is a one-character edit).
+Durations get `*PACE`, rates get `/PACE` — opposite directions, which is the easy
+mistake here; `FACE_TURN_RATE` is radians-per-ms so it divides. 47 sites: weapon
+reloads, `FIRE_MS`/`THINK_MS`/`SHOT_TRACE_MS`/`REACT_DELAY_MS`/`EYE_TURN_MS`,
+spot/aim settle, travel, `moveMul` (which carries `tempoMs()` and with it march pace,
+TB tempo and the warp price), jolt/float, suppress/pin/stun, zomboid bite+trickle,
+raid respawn, the TB replay budget, and the 13 board pulses — moved off the wall clock
+onto `gnow()` with `*PACE` periods, since by this file's own rule anything the player
+watches move is `gnow()`. Those were rule violations, not exceptions.
+
+**Two traps that would have silently doubled the slowdown.** `warpCooldownFor` is
+already `tempoMs()*(warpBase+…)`, so the warp dials were deliberately left alone —
+scaling both would have landed warp at 0.5625. And `glideDur`'s `80+steps*95` literal
+branch had to scale alongside its `cooldown*.75` branch or short hops would have stayed
+fast while long ones slowed.
+
+**The real blocker was `TUNE._grad1`.** That reset fires ONCE PER FLAG NAME, and every
+device that ran the 2026-08-03 build has it saved — so re-pricing a graduated key in
+`TUNE_DEFAULTS` reaches nobody who already played. Bumped to `_grad2`; `steadyS` joined
+`TUNE_GRADUATED` in the same pass (it had no slider and no graduated entry, i.e. it was
+frozen on every existing device with no way out). Verified against a seeded stale tune.
+
+**Not scaled, on Ian's answer:** the match clock. `WAVE_MS`, `REGROUP_MS`, `roundMul`,
+`suddenS`, `regroupIdleS/GraceS`, `TB_TURN_MS` all hold — he wants the action slower,
+not the match 33% longer. Also skipped: the `ring*` bearing set (`ringSpring`/`ringDamp`
+are spring coefficients; a naive ×4/3 changes the damping ratio and can make the bearing
+oscillate — they were harvested from his live panel two days ago and there was no ask).
+
+Verified with a deterministic A/B (HEAD vs worktree, seeded RNG, frame loop driven by
+hand): every duration exactly ×1.3333, `FACE_TURN_RATE` ×0.75, match clock unchanged,
+and — the double-scaling check — `tempoMs`/`warp1`/`warp6` all ×1.3333, not ×1.7778.
+65s of AI-vs-AI ran clean in both builds with no page errors and no stall; first blood
+moved 12.8s → 15.7s.
+
+**Ian: set the game-speed dial back to 1.** 0.75 on top of a 0.75 baseline is 0.5625.
