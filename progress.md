@@ -1980,3 +1980,19 @@ So of the two halves shipped in 185, only one had a player behind it. **Settle s
 - Measured: 660 shots over 4 fights, cone p10/median/p90/max = 0.85/0.85/1.65/2.00, 31% of shots fired unsettled and 14% badly so (stress > 0.5). Zero console errors.
 - The turn-based bell fix from 185 is untouched and still the right call — it was never about trigger discipline.
 - **If fire control ever lands, recoil is worth revisiting** — but as an *ambush* tool (weapons-tight to choose when contact BEGINS, paying off the existing ambush ×1.6), not as burst micromanagement, which fights the chill-maneuver north star. The rationale block in `aimStress` says so at the site.
+
+## 2026-08-04 — build 189: the runaway board zoom was a leaked canvas transform, not pinch-to-zoom
+
+Ian, across builds 186/187/188: *"a weird, very strange Zoom bug that glitches out and really breaks the whole thing ... zooms in way too far into the map, I can't even see anything."* Diagnosed wrong twice as native iOS pinch-to-zoom; build 188's three-layer `gesturestart`/multi-touch/`visualViewport` kill could never have helped, because **this is not a touch bug at all — it reproduces in desktop Chrome.**
+
+**The tell that cracked it:** only the *board* scales, never the HUD. The HUD is DOM, the board is canvas — so the fault had to be in the canvas transform, not the page.
+
+**Root cause, measured live.** `draw()` began at whatever transform the previous frame left behind. Any throw inside the `drawWorld()/drawPickups()/…` group escaped past inner `ctx.save()` calls that had already run, leaking one save per throw — the bare `finally{ctx.restore()}` only ever unwound the *outer* save. The next frame's `save()` + `scale(cam.z)` then stacked on the leaked camera transform, so effective zoom multiplied by `cam.z` **every time it threw**: 1.5 → 2.25 → 3.375 → 5.06 → **7.59375 = 1.5⁵**, which is the exact scale factor read off the live context. Board flew off-canvas; nothing ever reset the transform, so it stayed broken for the rest of the session. The partial clear is why a stale strip of board survived at the very bottom — `clearRect(0,0,CW,CH)` under a compounded transform clears a *transformed sub-rect*, not the canvas.
+
+**The thrower** is `COLORS[team].c` on a team index that is `undefined` or `-1` (`COLORS` has exactly 6 entries, 0–5). Transient — it fired ~5× around a match transition and would not re-trigger on demand, so it is *not* fixed here. What is fixed is that it can no longer produce the zoom.
+
+- `ctx.setTransform(1,0,0,1,0,0)` at the top of `draw()` — makes the compounding structurally impossible whatever throws, and makes the `clearRect` actually clear.
+- `catch` added to the world-draw group: unwinds leaked saves (bounded loop; `restore()` on an empty stack is a spec no-op), keeps the throw from killing the rest of `loop()`, and `console.error`s **once** so the next occurrence names the real thrower.
+- **Verified:** with a throw injected after an inner `save()` on *every* frame, base scale stayed pinned at 1 across 14 samples; the board kept rendering with only the failing element missing. Pre-fix that same scenario reached 7.59× in five frames.
+
+`BUILD_ID` was stale at `'186'` — builds 187 and 188 both shipped claiming to be 186, silently disarming the multiplayer mismatch warning. Fixed here along with `CURRENT_PROJECT_VERSION` ×2 and `CFBundleVersion`.
