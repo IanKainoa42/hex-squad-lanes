@@ -2082,3 +2082,11 @@ disappear, instead of me being able to see everything my teammates see."
 OPEN: "as soon as an enemy sees me, I can't see me" (host, RT MP) has no proven
 mechanism yet — own-team troopers pass the draw gate unconditionally in both the old and
 new code. Needs a repro or a clarification of which units vanish.
+
+**Build 194** (`37c2093` + `e490dec`): `tbGuestBeginPlan` — the guest's own planning path,
+which plans its seat locally off the host's round-start snapshot — set `tbAp` but not the
+`tbAp0` the new undo rebuilds the ledger from, and `mpApply`'s unit rebuild carries
+neither. On a guest, undo fell back to the already-spent `tbAp` and refunded nothing.
+Also clears `tbAimLive` there so a sweep cut short by a round boundary cannot paint a
+preview lane over the next round. 193 shipped without this (the archive is built from the
+working tree at `ios:sync` time, and the fix landed after that sync — verified by md5).
