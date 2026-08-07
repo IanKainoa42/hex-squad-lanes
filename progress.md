@@ -2278,3 +2278,16 @@ Verified over the real PeerJS broker (Playwright, multiple tabs): seating, ready
 TestFlight build 204 + web build published to cascadeian same-day.
 
 **Web-build 204 publish status:** pushed to `cascadeian` (`3841a417`) at 18:26Z; GitHub Pages entered a **major outage** (githubstatus.com, Actions down too — second day running) with our build queued as `building`. Live URL still serves 203 after 70+ min. Nothing to fix on our side — the queued build deploys on GitHub's recovery; do NOT re-push, and diagnose in this order: cascadeian commit sha → `pages/builds/latest` status → githubstatus components → only then suspect our pipeline. Until it flips, Catalyst MP players are on 203 and the BUILD_ID mismatch warning covers them against app-store 204 players.
+
+## 2026-08-06 — Guest boards stop popping and snapping (build 206)
+
+Ian: "it is a very different experience when you host the room than when you are a guest. The guest experience is much laggier and choppier." Two real causes, both in what the 11Hz snapshot did and didn't carry:
+
+1. **The dash body was never sent.** `warpFx` (the streak) rode the snapshot but the unit's own `glidePath`/`glideT0`/`glideDur` did not — so a guest saw the effect play while the trooper *body* popped straight to its destination. Teleport is the shipped move, so nearly every move on a guest's screen was a pop. The glide fields now ride the snapshot (non-zero only during the ~300ms a dash is in flight) and `glideT0` is rebased with `clockOffset` exactly like `animT0`, so `unitRenderPos` plays the remaining part of the dash on the guest.
+2. **Aim snapped in 11Hz steps.** `faceAngle` was hard-set from every snapshot, and the easing that smooths it lives in `updateSim` — which a joiner never runs (one writer of shared state). The guest now keeps showing its *own* angle, stores the host's as `_faceT`, and a per-frame pass in `loop()` — the guest's only per-frame unit work — eases toward it at 2× the host turn rate, so it stays within one snapshot of truth without ever stepping.
+
+Wire-format additive both ways: old guests ignore the new fields; a new guest against an old host degrades to exactly the previous behaviour (matches the 2026-07-28 interop rule: add fields, never repurpose).
+
+Verified over a real broker connection (host tab + guest tab): the warp path `[142,161,179]` arrived on the guest and drove `unitRenderPos` mid-flight; a 2-rad aim change converged in even ~0.29-rad per-frame steps (angular error 2.0 → 0 over 7 frames) instead of one snap. Measurement note: a numeric `faceAngle` "jump" of 5.99 in the first pass was the value wrapping past 2π — the same angle, not a visual snap; assert on angular distance, not raw radians.
+
+Also caught while re-reading the throttle: the guest's reduced-rate draw path keys off `glidePath` among its motion checks, so carrying the glide also keeps the guest drawing at full rate through dashes.
