@@ -2499,3 +2499,15 @@ A/B over **192 port placements** (8 wall layouts × both hands × 12 facings):
 **shardArmor + liveArmor GRADUATED** (Ian: "live armoring and shard combat is permanent now, so we should remove that from the experiments"). They were the last two flags the entire combat model depends on — core-kill resolution, the 12-plate ring, the deflect, the melee spin, the crush arc and every exposure read are written against them being ON, so a device with either switched off was playing a game nobody tests. Both added to `EXP_BAKED` and their rows pulled from the panel, which is now down to `shapeSheet / perfHud / lineFire`. The `liveArmorOn()`/`EXP.shardArmor` readers stay — a baked flag is still read, just never false. Verified by forcing `shardArmor:false, liveArmor:false` into a device's saved `hsl_exp` and confirming both come back true on load.
 
 Ships as build 215 + web build.
+
+## 2026-08-08 — Barrels point down the firing line (216)
+
+Ian: "make sure the ports, the barrels are always pointing the direction that the trooper is facing, instead of pointing directly out from the center."
+
+Every muzzle stub was drawn along `rimAngle(portFacet)` — the outward RADIAL of whichever rim facet the port occupies — so a side-mounted port splayed its barrel sideways out of the hex. That was never where the round goes: `lineFireSpec` aims from the muzzle POINT at the target, and the body eases its heading so the class bend lands on that line. The stub now uses `aimAngleOf`'s own formula (facing + handed class bend), so the barrel, the red laser and the projectile finally describe ONE direction. **Port POSITION is unchanged** — still `subRimPt` on its own facet, still slid clear of walls by the corner fix in 215 — only its orientation moves.
+
+Measured with every class facing 90°, stub vs true firing line: rifle was **90° off**, sniper 30°, shotgun 30°, **shield 120°**, burst 60°. All five now match exactly (0° error). For an unbent barrel the stub equals the facing, which is literally what he asked for; for a bent one it is the line the round really travels.
+
+Note the two `fire` sources that legitimately differ and must not be conflated: `bodyFire(type)` reads the device-edited `BODYPAT`/`BODY_ART` override and decides WHERE the port sits on the rim; `beingShape(type).fire` is the shipped class bend and decides WHERE IT SHOOTS (it is what `aimAngleOf` uses). The stub takes the second, so it agrees with the laser and the projectile even when Ian has moved a port on the shape sheet.
+
+Ships as build 216 + web build.
