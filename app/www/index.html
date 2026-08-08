@@ -2665,7 +2665,15 @@ function tryPushWall(ui,wh,opts={}){const u=units[ui],turnAction=opts.turnAction
   if(!cells[wh]||!cells[wh].wall||fallenRing(wh)||!adj[u.hex].includes(wh))return false;
   if(cells[wh].hard){lastEvent='Anchored hard cover will not move.';renderStatus();return false;}
   const d=dirBetween(u.hex,wh),beyond=hexShift(wh,d);
-  if(beyond<0||cells[beyond].wall||fallenRing(beyond)||pickups.some(pk=>pk.hex===beyond)||(flag&&flag.carrier==null&&flag.hex===beyond))return false;
+  const _pushBlocked=h=>h<0||fallenRing(h)||pickups.some(pk=>pk.hex===h)||(flag&&flag.carrier==null&&flag.hex===h);
+  let _stack2=-1;
+  if(beyond>=0&&cells[beyond].wall){   /* TWO HEXES THICK IS PUSHABLE, THREE IS NOT (Ian 2026-08-08: "allow pushing a stack two hexagons thick ... two stacked = pushable, three = not"). A single-thick rule meant any barrier backed by a second barrier -- or by the flag -- was immovable, which is how a trooper ends up wedged with no legal shove and no way round. The whole stack shifts one hex: the far wall moves out first, then the near one takes its place by the ordinary single-push path below, so crush, flag and pickup handling all stay in one place. */
+    if(cells[beyond].hard){lastEvent='Anchored hard cover behind the barrier will not move.';renderStatus();return false;}
+    const b2=hexShift(beyond,d);
+    if(b2<0||cells[b2].wall||_pushBlocked(b2)||unitAt(b2)){lastEvent='Barrier is stacked too deep to shift — two thick is the limit.';renderStatus();return false;}   /* a body behind a two-stack refuses rather than crushing: the crush rules are written for a shove you can actually see through */
+    _stack2=b2;}
+  if(_pushBlocked(beyond))return false;
+  if(_stack2>=0){if(!setWall(_stack2,cells[beyond].wtype,false,cells[beyond].dmg||0))return false;clearWall(beyond);}   /* far wall out FIRST, and bail before touching it if the destination refuses -- same pairing discipline as the single push below */
   const occ=unitAt(beyond);
   if(occ){if(allyOf(occ.team)===allyOf(u.team))return false;   // never crush an ally
     const ei=units.indexOf(occ),knownBefore=unitKnownToTeam(ei,u.team),wallType=cells[wh].wtype,wallDmg=cells[wh].dmg||0;   /* WALL CRUSH (Ian): shoving a wall onto an enemy cracks the armor on the struck side and shoves them back; if there's nowhere to shove them, they're SMASHED. Remember whether the pusher's alliance actually knew the defender was there so a blind wall shove cannot become radar. */
