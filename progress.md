@@ -2476,3 +2476,26 @@ A/B, driving `loop()` directly:
 | a kill | (via blanket push) | 1, no duplicate |
 
 Ships as build 214 + web build.
+
+## 2026-08-08 — Corner muzzle ports, and shard/live armour graduate (215)
+
+**THE MUZZLE PORT AND THE "SHOOTING" PROBLEM ARE ONE DEFECT, and Ian's hunch was right about where it surfaces.** He reported: "the muzzle port should slide to a position where it isn't pressed against a wall ... I think the shooting is causing the issue, not the muzzle port itself."
+
+`facetWallBlocked(hex,facet)` sampled a SINGLE point 1.05× out along the facet's outward angle. That is correct for an **odd** (edge-midpoint) facet, which faces exactly one neighbour. But every **even** facet sits on a 3-way vertex and physically touches TWO hexes — measured, all six of them do — and only whichever one `nearestHex` happened to resolve was ever tested. So a port could be seated on a corner with a barricade hard against its other flank and be reported clear.
+
+The shooting half follows directly: a round leaving such a port **starts inside the adjacent wall**, and `lineFireSpec`'s peek guard (which exists so a side-port round can legitimately graze cover it stands beside — `if(!bodyWall && hexDistance(from,wall.hex)<=1) wall=null`) then nulls the cut, because the hit IS adjacent and the body-centre line IS clear. Net effect: **the round flew clean through the barricade the trooper was braced on.** Nothing was wrong with the peek guard or with the port slide added in 210 — the corner test upstream was feeding both of them a lie.
+
+Corner facets now sample a few degrees either side of the vertex; a corner is clear only when neither hex is a wall.
+
+A/B over **192 port placements** (8 wall layouts × both hands × 12 facings):
+
+| | before | after |
+|---|---|---|
+| ports seated against a wall | 10 | **0** |
+| shots waved through own cover | 4 | **0** |
+
+**Generalisable lesson:** a single sample along a hex facet's outward normal only answers the question for EDGE facets. Corner facets are 3-way vertices and need both flanks tested. Anything else in this file that probes "what is out that way" from a rim facet has the same blind spot by construction.
+
+**shardArmor + liveArmor GRADUATED** (Ian: "live armoring and shard combat is permanent now, so we should remove that from the experiments"). They were the last two flags the entire combat model depends on — core-kill resolution, the 12-plate ring, the deflect, the melee spin, the crush arc and every exposure read are written against them being ON, so a device with either switched off was playing a game nobody tests. Both added to `EXP_BAKED` and their rows pulled from the panel, which is now down to `shapeSheet / perfHud / lineFire`. The `liveArmorOn()`/`EXP.shardArmor` readers stay — a baked flag is still read, just never false. Verified by forcing `shardArmor:false, liveArmor:false` into a device's saved `hsl_exp` and confirming both come back true on load.
+
+Ships as build 215 + web build.
