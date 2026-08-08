@@ -2456,3 +2456,23 @@ Verified: 6 trials across varied positions, hands and enemy facings — every ad
 **NOT verified: the deflection end-to-end.** The predicate is live and the branch reads it, but I could not drive an incoming bolt to impact in the headless harness, so the bounce itself is unproven in play.
 
 Ships as build 213 + web build.
+
+## 2026-08-08 — Reflect colour, the whole trooper spins, event feed trimmed (214)
+
+**Reflected rounds are their own colour.** A deflected round flew in the DEFLECTOR'S OWN team colour, so it was indistinguishable from that trooper firing (Ian: "make the reflect bullets a different color so I can tell if I'm shooting or actually reflecting"). Now `REFLECT_COL='#5b8cff'`, on the bolt, its target tint, the impact flash and the ground fx. **Picked by checking `PALETTE`, not by eye** — the six team hues sit at roughly 180/340/45/270/160/20 degrees and ~220 is the one wide band none of them occupy. The precedent for doing it this way is the 2026-07-21 wingman pip, which was hardcoded purple as "nobody's team colour" and turned out to be Violet's.
+
+**THE BEARING SPINS, NOT JUST THE BARREL.** Ian: "I was expecting the bearings to spin, the body shards, for the spin, not just the barrel." The silhouette shards already rotated — `beingPieces` rebuilds them from the render angle — but the armour plates are drawn from their OWN absolute world angles in `ring.pa[]`, which `spinRenderOffset` never touched. So the shell sat perfectly still while the body turned underneath it, and the only thing visibly moving was the muzzle marker. `spinRing(u)` hands the renderer a rotated COPY (hp, paint and the rest ride along by spread); **the real ring is never mutated, so plate damage and the deflect still resolve against true world angles.** Verified: plate angles track the 0→518° sweep frame by frame, `ringOf(u).pa` unchanged throughout, and the clone is only built on frames a trooper is actually spinning.
+
+**EVENT FEED: double-reporting and verbosity, both from the same line.** `loop()` pushed EVERY new `lastEvent` into the console — all 82 assignment sites, so a move, a warp, a spin, a wall shove and a recharge refusal each earned a row. And the six round/match results that call `pushEvent()` themselves were then pushed AGAIN by that line, because `pushEvent` never touches `lastEventSeen`. Removing the blanket push fixes both at once. The feed is now explicit opt-in: **kills** (pushed from `captureUnit`, the single chokepoint for a trooper going down — shots, wall crushes and objective deaths all arrive there; **horde bodies excluded** so a Zomboids wave cannot bury the console) plus round and match results. `lastEvent` still drives the status readout, which is where running commentary belongs.
+
+**A TESTING TRAP WORTH REMEMBERING: the auto-push lives in `loop()`, not `updateSim`.** The first A/B harness drove `updateSim` by hand for thousands of frames and showed ZERO duplication and ZERO chatter on BOTH builds — i.e. it proved nothing, because it never executed the line under test. Driving `loop(performance.now()+k*16.7)` directly reproduced it immediately. (The pane also reports `document.hidden:true`, so real rAF frames never run in the headless browser at all.) Same family as the existing gotcha about sync loops being blind to `gTimeout` chains.
+
+A/B, driving `loop()` directly:
+
+| | before | after |
+|---|---|---|
+| one move order | 1 feed row | **0** |
+| match-result message | **2 rows** (duplicate) | 1 |
+| a kill | (via blanket push) | 1, no duplicate |
+
+Ships as build 214 + web build.
