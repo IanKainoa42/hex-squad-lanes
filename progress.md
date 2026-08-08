@@ -2431,3 +2431,28 @@ Ships as build 211 + web build.
 - **MP colour choice**, pending his pick between persistent-personal and lobby-time selection.
 
 Ships as build 212 + web build.
+
+## 2026-08-08 — Formation cones + the spin, both built (213)
+
+Ian: "So did you build the narrowing gaze, the formation-aware cones, and the spin? Because I want it." Gaze shipped in 212; the other two were deferred and are now built. **He asked for the spin twice — that is the decision, and the open numbers become dials rather than a reason to keep deferring.**
+
+**FORMATION-AWARE RESTING SCAN.** Three behaviours, decided from the shape of the knot a trooper stands in and which way its barrel bends:
+- **Bunched (3+ touching)** → each scanner takes the lane FURTHEST from everything already covered, so a knot watches every approach instead of stacking cones.
+- **Pair, guns OUTSIDE** → neither barrel crosses the other, so both double up on ONE lane: a firing line.
+- **Pair, gun INSIDE** → the partner's lane is refused and the one immediately next to it preferred: widest combined arc, seam closed.
+
+The load-bearing detail: **the claim set is seeded first with the lanes squadmates OUTSIDE the assignment pool are already watching.** `coverEligible` excludes anyone tracking an enemy, marching, hand-aimed, stunned or holding — but those troopers are still part of the formation, and the scanners must shape around their bearing rather than re-cover it. Seeded via `dirBetween(hex,focus)`, which is already in 0-5 sector space; deriving it from the 12-step `u.facing` is the angle-space trap documented at the old `:2438`. Clusters are walked over ALL living squadmates; only pool members get assigned. Because `coverEligible` also excludes movers, all three behaviours describe a PLANTED squad — which is the case Ian described ("when I have the team back to back").
+
+Verified: 3 bunched → 3 distinct lanes; 3 bunched with one tracking → both scanners avoid the tracker's lane; pair with guns outside → same lane (gap 0); pair with a gun inside → adjacent lanes (gap 1) across all three such handings.
+
+**SPIN, rebuilt as a real melee move.** Not the old bearing nudge — that mechanic does not exist under hinged armour, which is why the button was removed rather than repaired. A committed whirl on the radial ring: bites everything in the one-hex perimeter **including teammates** (through `damageUnit`, so it lands on the arc facing the spinner and eats plates before a core — a spin beside a partner costs armour, not a squadmate), and for its whole duration **deflects incoming rounds**. Direction follows the gun shoulder. Fires ONCE on the wind-up, never per frame — a per-tick loop would make damage a function of frame rate.
+
+**The deflect is the mechanic that died silently when `hingeArmor` was baked.** That branch tested the bearing's angular velocity, which the hinged model zeroes every frame; it now reads the melee spin. The reflection maths is untouched — it was always correct, it just had no way to run.
+
+Dials for every number Ian left open, per [[feel-dials-workflow]]: `spinMs` (300-1200, ships 700 — his "half a second, maybe one second, I'm not sure"), `spinCoolS`, `spinBite`, `spinAllyBite` (0 = no friendly fire). Rides the MP snapshot; joiner input routes through the host.
+
+Verified: 6 trials across varied positions, hands and enemy facings — every adjacent enemy AND teammate takes damage, non-adjacent units untouched; the whirl eases 0→540° over the duration off the VIRTUAL clock so the speed dial slows it; a second spin is refused during cooldown. **A measurement trap worth remembering: the first damage check read only ring-plate HP and reported "no damage" — under the live-armour model a hit can land on the inner body shard (`u.al`) instead, so a damage assertion must watch plates AND `al` AND hp.**
+
+**NOT verified: the deflection end-to-end.** The predicate is live and the branch reads it, but I could not drive an incoming bolt to impact in the headless harness, so the bounce itself is unproven in play.
+
+Ships as build 213 + web build.
