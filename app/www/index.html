@@ -2526,6 +2526,8 @@ function cullLobbyDummies(){   // wipe the practice range before the real match 
   if(!units.some(u=>u.dummy))return;
   units=units.filter(u=>!u.dummy);occTouch();
   units.forEach(u=>{u.watch=null;if(u.seen&&u.seen.clear)u.seen.clear();});
+  const mid=(typeof hexAt==='function')?hexAt(0,0):-1;   /* AND POINT THE SQUAD BACK DOWNFIELD (Ian 2026-08-08: "at match start the trooper's laser points down at the ground"). The practice range auto-targets your troopers onto the nearest DUMMY; culling the dummies left focus on a hex that is now bare board a hex or two off their own feet, so the red sight laser was a short stub into empty ground -- while every AI team, which never had a practice range, kept the board-centre default it spawned with. Only 'auto' aim is reset: a commander who deliberately aimed during the lobby keeps that aim. facing is set but faceAngle is NOT snapped, so the squad visibly turns downfield through the 3-2-1 instead of teleporting its heads. */
+  if(mid>=0&&centers[mid])for(const u of units){if(!u.alive||u.horde||u.focusSource==='user')continue;setUnitFocus(u,mid);u.facing=dirToward(u.hex,mid);}
 }
 function snapSquadToZone(team=null){   // START BATTLE: any of my troopers that wandered out of its deploy corner falls back into formation so the match always begins fair. In-zone units keep their arranged spot.
   if(mp.active)return;
