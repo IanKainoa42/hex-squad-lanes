@@ -95,7 +95,7 @@
   .onboard-sight::after{content:'AUTO FIRE';position:absolute;right:0;top:-19px;color:#ffc1cc;font:800 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}
   .field-map{position:relative;width:250px;height:230px;filter:drop-shadow(0 16px 28px rgba(0,0,0,.35))}
   .field-tile{position:absolute;width:92px;height:80px;display:grid;place-items:center;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);font:900 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-align:center}
-  .field-tile.safe{left:12px;top:72px;color:#a9ffc0;background:rgba(90,235,140,.28);animation:onboardMove 2s ease-in-out infinite}.field-tile.danger{right:12px;top:72px;color:#ffc0ca;background:rgba(251,113,133,.28)}.field-tile.fog{left:79px;top:0;color:#8e9ab8;background:rgba(3,6,14,.9);border:1px solid rgba(255,255,255,.12)}.field-tile.cover{left:79px;bottom:0;color:#f3f6ff;background:repeating-linear-gradient(135deg,#e9edf7 0 7px,#111827 7px 14px)}
+  .field-tile.safe{left:12px;top:72px;color:#a9ffc0;background:rgba(90,235,140,.28)}   /* pulse dropped: this tile is now one team's FIRE LANE, not a reachable hex, and a breathing hex reads as a move affordance */.field-tile.danger{right:12px;top:72px;color:#ffc0ca;background:rgba(251,113,133,.28)}.field-tile.fog{left:79px;top:0;color:#8e9ab8;background:rgba(3,6,14,.9);border:1px solid rgba(255,255,255,.12)}.field-tile.cover{left:79px;bottom:0;color:#f3f6ff;background:repeating-linear-gradient(135deg,#e9edf7 0 7px,#111827 7px 14px)}
   .crossfire{position:relative;width:270px;height:250px}
   .crossfire .onboard-hex{width:64px;height:56px;font-size:9px}.crossfire .one{left:10px;top:auto;bottom:26px}.crossfire .two{left:auto;right:10px;top:auto;bottom:26px}.crossfire .target{left:103px;top:14px;color:#fff;background:#fb7185;animation:onboardTarget 1.8s ease-in-out infinite}
   .crossfire-line{position:absolute;height:2px;width:180px;bottom:53px;background:linear-gradient(90deg,#22d3ee,#fff1ab,#fb7185);transform-origin:left center;box-shadow:0 0 9px currentColor}.crossfire-line.left{left:42px;transform:rotate(-59deg)}.crossfire-line.right{left:228px;transform:rotate(-121deg)}
@@ -238,7 +238,8 @@
   #keyCard span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}#keyCard i{display:inline-block;flex:0 0 auto}
   #keyCard .key-line{width:22px;height:0;border-top:2px solid #fff4b8;box-shadow:0 0 7px #fff4b8}
   #keyCard .key-hex{width:13px;height:11px;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);border:1px solid transparent}
-  #keyCard .danger{background:rgba(255,86,86,.38);box-shadow:0 0 0 1px rgba(255,86,86,.8)}
+  #keyCard .key-laser{width:22px;height:0;border-top:2px solid #ff2d2d;box-shadow:0 0 7px rgba(255,45,45,.85)}
+  #keyCard .team{background:linear-gradient(115deg,rgba(0,240,255,.55),rgba(255,61,127,.55) 52%,rgba(255,196,0,.55));box-shadow:0 0 0 1px rgba(255,255,255,.45)}   /* THE FIRE-LANE SWATCH IS DELIBERATELY MULTICOLOURED. A single red hex claimed "red = enemy fire", which was never true: a lane is drawn in the SHOOTER'S OWN TEAM COLOUR (now redrawn every match), and red on this board is your own sight laser. The gradient says "whatever colour that team is" instead of naming one. */
   #keyCard .move{background:rgba(90,235,140,.4);box-shadow:0 0 0 1px rgba(120,255,170,.9)}
   #keyCard .route{width:22px;height:0;border-top:3px solid #fff;box-shadow:0 0 6px #fff}
   #keyCard .fog{background:rgba(3,6,14,.84);box-shadow:0 0 0 1px rgba(255,255,255,.18)}
@@ -604,13 +605,13 @@
       </section>
       <section class="onboard-panel" data-onboard-step="1">
         <div class="onboard-art" aria-hidden="true">
-          <div class="field-map"><span class="field-tile fog">FOG</span><span class="field-tile safe">SAFE<br>MOVE</span><span class="field-tile danger">ENEMY<br>FIRE</span><span class="field-tile cover">COVER</span></div>
+          <div class="field-map"><span class="field-tile fog">FOG</span><span class="field-tile safe">YOUR<br>FIRE</span><span class="field-tile danger">THEIR<br>FIRE</span><span class="field-tile cover">COVER</span></div>
         </div>
         <div class="onboard-copy">
           <p class="onboard-eyebrow">02 · Read the field</p>
           <h2>Every color is tactical information.</h2>
-          <p>Move through <strong>green</strong>, respect <strong>red</strong>, and use walls to break enemy sight. Dark ground is fog—your squad reveals only what it can actually see.</p>
-          <div class="onboard-legend"><span><i style="color:#5aeb8c;background:#5aeb8c"></i> Green · reachable ground</span><span><i style="color:#fb7185;background:#fb7185"></i> Red · enemy coverage</span><span><i style="color:#8e9ab8;background:#252c40"></i> Dark · unseen territory</span></div>
+          <p>A tinted hex is somebody's field of fire, drawn in <strong>their own team's colour</strong> — read the colour, know who is watching it. Use walls to break their sight. Dark ground is fog: your squad reveals only what it can actually see.</p>
+          <div class="onboard-legend"><span><i style="background:linear-gradient(115deg,#00f0ff,#ff3d7f 52%,#ffc400)"></i> Tinted · that team's fire</span><span><i style="color:#ff2d2d;background:#ff2d2d"></i> Red line · your own aim</span><span><i style="color:#8e9ab8;background:#252c40"></i> Dark · unseen territory</span></div>
         </div>
       </section>
       <section class="onboard-panel" data-onboard-step="2">
@@ -679,11 +680,12 @@
   <button class="icon-btn" id="keyBtn" aria-label="Field key">?</button>
   <div id="keyCard">
     <span><b>MOVE</b>&nbsp; drag from a trooper</span>
-    <span><b>AIM</b>&nbsp; tap beyond green</span>
-    <span><b>FIRE</b>&nbsp; automatic in the red sight line</span>
-    <span><i class="key-line"></i>tracer</span>
-    <span><i class="key-hex danger"></i>red = enemy fire</span>
-    <span><i class="key-hex move"></i>green = safe move</span>
+    <span><b>AIM</b>&nbsp; tap anywhere else</span>
+    <span><b>FIRE</b>&nbsp; automatic — no button</span>
+    <span><i class="key-laser"></i>red line = where you fire</span>
+    <span><i class="key-line"></i>tracer in flight</span>
+    <span><i class="key-hex team"></i>hex tint = that team's fire</span>
+    <span><i class="key-hex move"></i>green = a marcher's steps</span>
     <span><i class="route"></i>white = order path</span>
     <span><i class="key-hex fog"></i>dark = fog</span>
   </div>
@@ -3744,7 +3746,7 @@ function currentGuide(){if(!S||S.over||tutorial.active)return null;if(!guideStat
   if(selected&&tbIsStunned(selected))return{key:'tb-stunned',title:`${WEAP[selected.type].label.toUpperCase()} STUNNED`,text:'This trooper loses this turn and cannot move, fire, or aim. Use Next to command another trooper; they recover on their following turn.'};
   if(left>0&&selected&&tbUnitCanAct(selected))return{key:'tb-next',title:`KEEP COMMANDING · ${left===Infinity?'∞':left} LEFT`,text:`${WEAP[selected.type].label} can act ${selected.tbAp} more time${selected.tbAp===1?'':'s'}. Use Next for another trooper, or Ready when your plan is done.`};
   if(left>0)return{key:'tb-next-unit',title:`${left===Infinity?'∞':left} ACTIONS LEFT`,text:'The selected trooper is spent. Tap another trooper or use Next to keep commanding your squad.'};}
-  if(rt.phase!=='combat')return null;if(!guideState.dismissed&&!guideState.moved)return{key:'move',title:'1 · MOVE YOUR SQUAD',text:'Drag from one of your troopers and let go where you want it.'};if(!guideState.dismissed&&!guideState.aimed)return{key:'aim',title:'2 · SET THE SIGHT LINE',text:'Tap beyond the green move area to point the selected trooper. The red line is where they will watch and fire.'};
+  if(rt.phase!=='combat')return null;if(!guideState.dismissed&&!guideState.moved)return{key:'move',title:'1 · MOVE YOUR SQUAD',text:'Drag from one of your troopers and let go where you want it.'};if(!guideState.dismissed&&!guideState.aimed)return{key:'aim',title:'2 · SET THE SIGHT LINE',text:'Tap anywhere away from the selected trooper to point it. The red line is where it watches — and fires, on its own.'};
   const myTeam=humanTeamsAlive().find(isMyTeam);
   if(!guideState.dismissed&&redroverOn()&&rr&&myTeam!=null){   /* RED ROVER is the mode Ian flagged as confusing with 3+ teams -- spell out your role + destination this round, by name */
     if(rrIsOffense(myTeam)){const zones=[];for(let t=0;t<S.players;t++)if(!rrIsOffense(t)&&homes[t]!=null)zones.push(COLORS[t].n);return{key:'rr-off',title:'RED ROVER · YOU ATTACK',text:`Run a trooper into ANY glowing enemy corner (${zones.join(', ')}) to score. Every hex is open; your own corner is only a starting zone, so finish outside it. One life this round.`};}
