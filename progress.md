@@ -2542,3 +2542,8 @@ Ships as build 217 + web build.
 ## 2026-08-09 — Xcode/archive product naming
 
 - Established `Hex Squad Tactics` as the generated Xcode target, scheme, executable, and archive product name, matching the App Store/brand source of truth. `CFBundleDisplayName` remains the shorter `Hex Squad`, and the bundle identifier remains `com.ianrichardson.hexsquadlanes`. The tracked post-sync configurator makes the rename repeatable even though `app/ios/` is generated and ignored. Verified from a clean Capacitor regeneration and a successful unsigned Release archive with stable Xcode 26.6; no TestFlight upload or App Store submission was performed.
+
+## 2026-08-09 — Raid flags stay loose until returned
+
+- Raid death penalty is now 25 seconds in real-time modes. The lit neon base hex remains as the no-reentry/base landmark, but the base no longer draws its own decorative flag. The movable objective is drawn as a real pole-and-pennant flag at its current post, dropped hex, or above the carrier.
+- Carrier death now drops the flag on the death hex instead of auto-returning it. The owning team/alliance must touch a dropped friendly flag to send it back to its original post; enemies can pick it up from that same loose position. The dropped state is included in turn snapshots and multiplayer snapshots.
