@@ -2511,3 +2511,30 @@ Measured with every class facing 90°, stub vs true firing line: rifle was **90�
 Note the two `fire` sources that legitimately differ and must not be conflated: `bodyFire(type)` reads the device-edited `BODYPAT`/`BODY_ART` override and decides WHERE the port sits on the rim; `beingShape(type).fire` is the shipped class bend and decides WHERE IT SHOOTS (it is what `aimAngleOf` uses). The stub takes the second, so it agrees with the laser and the projectile even when Ian has moved a port on the shape sheet.
 
 Ships as build 216 + web build.
+
+## 2026-08-08 — The muzzle port slides by the WALL'S BEARING (217) — spec extracted by /grillme
+
+**Four builds fixed real things and none was what Ian meant.** 210 (port hops off a blocked facet), 211 (laser clips at the first wall), 215 (corner facets test both flanking hexes), 216 (barrel points down the firing line). He finally said: *"just like the laser, I don't think you understand what I want from the wall and peeking interaction, so grill me."*
+
+**The input was modelled wrong the whole time.** Every attempt keyed on *"is this facet against a wall"*. The real driver is **where the wall sits relative to where the trooper is looking**, and the port is a slider on that angle. `bodyFire`'s bezel number is a **TRAVEL BUDGET**, not a seat.
+
+The curve — wall on the same side as the port, bearing measured off the nose:
+
+| wall bearing from facing | port | Ian's words |
+|---|---|---|
+| **90° — beside you** | stays at full bezel | *"in a perfect world that would just stay there"* |
+| **60° — front wing** | one step off centre | — |
+| **30° — off your nose** | dead centre | *"if it wasn't, it would shoot straight into the wall, and that's frustrating. That's the part I'm trying to alleviate"* |
+| **0° — dead ahead** | full bezel, thrown to the FAR side | *"when I'm square 90 degrees into the wall, it should be on negative three ... if it were at the zero port, it would just shoot straight into the wall. And that's not the point. My point is to be able to shoot"* |
+
+Scaled by the class bezel: a rifle (3) rides the whole curve and can take a wall all the way to its nose; a bezel-1 class spends its one step by 60° and **fires from its limit** — it never holds fire, and that is a real class difference rather than a bug. A wall on the far side moves nothing. FLIP stays the manual override (port a full hex clear). Port POSITION only — the barrel keeps pointing down the firing line per 216.
+
+Verified across all five classes, wall swept 90/60/30/0 on each side: rifle b3 → 3,1,0,−3 · sniper b1 → 1,0,0,−1 · shotgun b1 → 1,0,0,−1 · shield b4 → 4,1,0,−4 · burst b2 → 2,1,0,−2 · far side unchanged for every class. 6-team AI regression 50s: no errors, sim 0.91ms, draw 0.79ms, 0 render faults, every living trooper still resolves a muzzle point.
+
+**The blocked-facet hop and the corner test it depended on are GONE** — they were built on the wrong model. `facetWallBlocked` survives for its other callers.
+
+### Process note, worth more than the fix
+
+Three of these shipped against my own inference of one word ("slide"). **When a report on the same area comes back a third time, stop shipping and extract the spec.** Repeated near-misses are evidence the INPUT is wrong, not the output. What broke the deadlock was offering two fully-specified rival models and asking which — his answer ("both, selected by position") was information I would never have derived, and the correction that unlocked it (*"the table is wrong ... it should be on negative three"*) came only because I put a concrete numeric table in front of him instead of a question.
+
+Ships as build 217 + web build.
