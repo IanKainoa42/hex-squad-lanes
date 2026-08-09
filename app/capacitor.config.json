@@ -1,9 +1,10 @@
 {
   "appId": "com.ianrichardson.hexsquadlanes",
-  "appName": "Hex Squad Lanes",
+  "appName": "Hex Squad Tactics",
   "webDir": "www",
   "backgroundColor": "#080c18",
   "ios": {
+    "scheme": "Hex Squad Tactics",
     "backgroundColor": "#080c18",
     "contentInset": "never",
     "limitsNavigationsToAppBoundDomains": false

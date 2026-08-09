@@ -2538,3 +2538,7 @@ Verified across all five classes, wall swept 90/60/30/0 on each side: rifle b3 �
 Three of these shipped against my own inference of one word ("slide"). **When a report on the same area comes back a third time, stop shipping and extract the spec.** Repeated near-misses are evidence the INPUT is wrong, not the output. What broke the deadlock was offering two fully-specified rival models and asking which — his answer ("both, selected by position") was information I would never have derived, and the correction that unlocked it (*"the table is wrong ... it should be on negative three"*) came only because I put a concrete numeric table in front of him instead of a question.
 
 Ships as build 217 + web build.
+
+## 2026-08-09 — Xcode/archive product naming
+
+- Established `Hex Squad Tactics` as the generated Xcode target, scheme, executable, and archive product name, matching the App Store/brand source of truth. `CFBundleDisplayName` remains the shorter `Hex Squad`, and the bundle identifier remains `com.ianrichardson.hexsquadlanes`. The tracked post-sync configurator makes the rename repeatable even though `app/ios/` is generated and ignored. Verified from a clean Capacitor regeneration and a successful unsigned Release archive with stable Xcode 26.6; no TestFlight upload or App Store submission was performed.

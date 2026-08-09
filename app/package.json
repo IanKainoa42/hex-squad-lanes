@@ -2,11 +2,11 @@
   "name": "hex-squad-lanes",
   "version": "1.0.0",
   "private": true,
-  "description": "Hex Squad Lanes — real-time hex squad command sim (waves, fog of war, weapon cones). Universal iPhone + iPad app via Capacitor.",
+  "description": "Hex Squad Tactics — real-time hex squad command sim (waves, fog of war, weapon cones). Universal iPhone + iPad app via Capacitor.",
   "scripts": {
-    "ios:add": "cap add ios",
+    "ios:add": "cap add ios && node scripts/configure-ios-project.mjs",
     "ios:assets": "capacitor-assets generate --ios --iconBackgroundColor '#080c18' --iconBackgroundColorDark '#080c18' --splashBackgroundColor '#080c18' --splashBackgroundColorDark '#080c18'",
-    "ios:sync": "cap sync ios",
+    "ios:sync": "cap sync ios && node scripts/configure-ios-project.mjs",
     "ios:open": "cap open ios"
   },
   "dependencies": {
