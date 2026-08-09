@@ -3,11 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const projectPath = path.join(appDir, 'ios', 'App', 'App.xcodeproj', 'project.pbxproj');
-const infoPlistPath = path.join(appDir, 'ios', 'App', 'App', 'Info.plist');
-const fastfilePath = path.join(appDir, 'ios', 'App', 'fastlane', 'Fastfile');
 const targetName = 'Hex Squad Tactics';
 const priorNames = ['App', 'Hex Squad Lanes'];
+const projectPath = path.join(appDir, 'ios', 'App', 'App.xcodeproj', 'project.pbxproj');
+const schemeDir = path.join(appDir, 'ios', 'App', 'App.xcodeproj', 'xcshareddata', 'xcschemes');
+const schemePath = path.join(schemeDir, `${targetName}.xcscheme`);
+const infoPlistPath = path.join(appDir, 'ios', 'App', 'App', 'Info.plist');
+const fastfilePath = path.join(appDir, 'ios', 'App', 'fastlane', 'Fastfile');
 
 if (!fs.existsSync(projectPath)) {
   throw new Error(`Missing generated Xcode project: ${projectPath}`);
@@ -43,6 +45,88 @@ for (const value of required) {
 }
 
 fs.writeFileSync(projectPath, project);
+
+fs.mkdirSync(schemeDir, { recursive: true });
+fs.writeFileSync(schemePath, `<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "1700"
+   version = "1.7">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES"
+      buildArchitectures = "Automatic">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "${targetId}"
+               BuildableName = "${targetName}.app"
+               BlueprintName = "${targetName}"
+               ReferencedContainer = "container:App.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      shouldUseLaunchSchemeArgsEnv = "YES">
+      <Testables>
+      </Testables>
+   </TestAction>
+   <LaunchAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      launchStyle = "0"
+      useCustomWorkingDirectory = "NO"
+      ignoresPersistentStateOnLaunch = "NO"
+      debugDocumentVersioning = "YES"
+      debugServiceExtension = "internal"
+      allowLocationSimulation = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "${targetId}"
+            BuildableName = "${targetName}.app"
+            BlueprintName = "${targetName}"
+            ReferencedContainer = "container:App.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction
+      buildConfiguration = "Release"
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      savedToolIdentifier = ""
+      useCustomWorkingDirectory = "NO"
+      debugDocumentVersioning = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "${targetId}"
+            BuildableName = "${targetName}.app"
+            BlueprintName = "${targetName}"
+            ReferencedContainer = "container:App.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction
+      buildConfiguration = "Debug">
+   </AnalyzeAction>
+   <ArchiveAction
+      buildConfiguration = "Release"
+      revealArchiveInOrganizer = "YES">
+   </ArchiveAction>
+</Scheme>
+`);
 
 let infoPlist = fs.readFileSync(infoPlistPath, 'utf8');
 infoPlist = infoPlist.replace(/(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*(<\/string>)/, '$1Hex Squad$2');
