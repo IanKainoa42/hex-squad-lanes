@@ -2559,3 +2559,5 @@ Ships as build 217 + web build.
 - Raid dropped flags now behave like CTF for non-owning teams: any enemy side can touch the loose flag and carry it from that spot. Only the flag's own alliance returns it by touch.
 - The Cascadian Lanes page now also uses Raid's current 25-second respawn penalty and flag wording in the score/result UI.
 - The regroup notice is now centered and outlined/glowing magenta across phone, iPad, and Catalyst instead of being treated like a small top toast.
+
+Ships as TestFlight build 219. Also pushed the Cascadian Lanes page refresh to `cascadelanes/main`.
