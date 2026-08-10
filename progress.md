@@ -2632,3 +2632,31 @@ builds on the muzzle port. Asked instead.
 warning was silently disarmed for both, which is worse than not having it. Fixed here.
 
 Ships as build 220 + web build.
+
+## 2026-08-10 — Shoot where the laser points; paintball extras; carrier warp reverted (221)
+
+**The carrier blink is gone.** Ian: *"revert the raid warp ... we're going to go back to the marching; I like the marching better. It's more honest."* `objMarchLock`, the two dials and the cap block are all removed — `mustMarch` is one function again exactly as it was. In its place, **march pace up 20%** (`moveMul` 0.9*PACE → 0.75*PACE, i.e. exactly tempo). That key is graduated with no slider, so the graduation flag was bumped `_grad3` → `_grad4` or the change would have reached nobody who has already played. `joltMs`/`floatMs`/`joltHexes` were un-graduated in 220 and are NOT in `TUNE_GRADUATED`, so the reset cannot clobber the bullet dials he is actively tuning.
+
+**The round now goes where the laser goes.** This is the peek/shard-nipping problem, and it was a genuine two-line divergence. The red beam leaves the muzzle along `aimAngleOf(u)` — for a hand-held aim, the player's finger angle, raw. The *bullet* ignored that entirely: `lineFireSpec` aimed at `tp`, the target **hex's** near face (`_tc + 0.54*HEXR` back toward the shooter). So the two lines agreed only when you happened to be pointing at the middle of somebody's hex, and diverged precisely when you were doing the interesting thing — sliding the beam onto the sliver of armour showing past a corner. Ian: *"my laser's pointed to the edge of a guy, but he's still shooting into the wall because it looks like he's trying to hit the center of the hex"*, and then flatly: *"whatever the laser's pointing at ... if all you see is its body armor on the side, you could just start trimming that off."*
+
+Under a hand aim the ray angle is now `aimAngleOf(s)` itself, so beam and bullet are provably one line. Measured with an 8° deliberate offset: the ray came out 8.29° off the target bearing and **0.29° off the laser — exactly the aim jitter**. AI and auto-aim are untouched (1.44° off bearing, as before), because a bot never sets `focusSource==='user'`. Shotgun pellet fan had to become an angular offset rather than a lateral one, since there is no longer a target point to fan around.
+
+**Paintball rhythm.** Ian wanted a rifle cadence he could play — *"one, two, three, four ... if you laser somebody continuously for about 0.25 seconds ... another round would fire ... then you could start ramping up the speed of extras — bop, bop, bop, bop."* Hold the beam on one body and the trooper fires **extra** rounds that never touch its reload, so they interleave with its own cadence into an uneven rhythm rather than a metronome. Each successive extra shortens the gap. Measured on a held beam: 286 → 234 → 182 → 156 → 130 → 104ms. Sweeping onto somebody new restarts the run.
+
+Deliberately **player-only** (`isMyTeam` + `focusSource==='user'`, real time only). Bots autofire on sight and never hand-aim, so letting them earn extras would just be a global fire-rate rise. This is the first mechanic in the game that pays off something the player physically does with their thumb — worth noting given the standing finding that fire *discipline* mechanics are dead on arrival here because troopers have no trigger.
+
+**Burst reads as a run.** The gap between rounds in a volley was a hardcoded 110ms; four bolts leaving alternating barrels landed as two double-taps inside ~330ms — Ian: *"I'm getting bursts of two — like two and two."* It is `TUNE.burstGapMs` now (130 default). NOTE the other half of that report may be the count: `bodyBolts()` lets the shape sheet's ×N pill override `WEAP.pellets` per class, so a burst set to 2 there fires two whatever the gap says.
+
+**Fringe sightings show only the piece.** 220 faded the whole body, which dissolved the shard art along with the colour. Ian: *"we should only show that piece, with it grayed out like a wall but still having the same texture."* Now the body is **clipped** to a union of discs around exactly the sample rays that got through, and the colour is drained toward the barricades' own slate instead of toward transparent — every plate line stays crisp, you just cannot tell whose it is. Alpha only takes the edge off now.
+
+**Regroup camera, second pass.** The first fix held the target but still ran it through `_clampCam` every frame — and the cascade *shrinks the arena*, so the clamp kept shoving the held frame inward. 52px of residual travel, which is exactly what he was still seeing. Now fully frozen: the board only shrinks inward, so holding the old frame can only ever show a little more void at the rim.
+
+**Nobody stares at their own feet.** A focus equal to the trooper's own hex draws a zero-length laser — Ian: *"I oftentimes am switching groups or members, and they are looking at the floor."* `coverLanes` cannot fix it, because it deliberately skips any trooper carrying a live order, a hold or a hand-set aim — which is exactly what you leave a trooper in when you command it and switch selection. `gazeFloor` is a floor, not a second fan: runs for everyone every tick, does nothing unless the gaze is degenerate. Verified against three troopers forced into the state while carrying `userOrder` + `aimHoldMs`; all three re-pointed within 10 frames.
+
+**2v2v2 reshuffles every match** (solo only — multiplayer seats are host-assigned and colours are now a deliberate lobby pick). Both the palette and which of the six seats you command are redrawn: 8 consecutive matches gave 8 distinct palettes and 5 distinct human seats.
+
+**The horde comes from somewhere.** Every zomboid spawn picked a uniformly random open hex on the whole outer ring, so a wave arrived evenly sprinkled around the entire perimeter — no front to hold, nowhere sensible to point a squad. A wave now claims one arc (`TUNE.zHordeArc`, 0.28) and feeds along it in order with an occasional skipped slot. Measured: the horde occupies 35% of the perimeter instead of all of it.
+
+Regression: 6-team 2v2v2, ~47s of sim — no errors, no render faults, draw 0.76ms, sim 0.47ms. Canvas transform returns to identity every frame with no compounding across 30 frames, which is the property that matters for the new conditional clip save/restore.
+
+Ships as build 221 + web build.
