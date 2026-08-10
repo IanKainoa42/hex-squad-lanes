@@ -2660,3 +2660,27 @@ Deliberately **player-only** (`isMyTeam` + `focusSource==='user'`, real time onl
 Regression: 6-team 2v2v2, ~47s of sim — no errors, no render faults, draw 0.76ms, sim 0.47ms. Canvas transform returns to identity every frame with no compounding across 30 frames, which is the property that matters for the new conditional clip save/restore.
 
 Ships as build 221 + web build.
+
+## 2026-08-10 — Turn-based loses its action pool; corner-checking tried and rejected (222)
+
+**The three-action pool is gone.** Ian: *"I want the three-action pool to become just a 'you can plan' scenario — whatever you can plan in 15 or 20 seconds, the amount of time is fine."* `tbBudget()` returns `Infinity`, which was already the designed escape hatch — `tbTeamActionCap` short-circuits on it and the guide text already printed the infinity glyph, so no downstream code needed a second path. The shot clock is now the only limit on how much of your squad you can move in a round.
+
+What replaces the pool as the brake: **one move per trooper per round.** Ian: *"you can't do multiple moves with one trooper. You can, but you can't move twice."* A trooper may still move AND shoot, or shoot twice, inside its 2 AP — moving is the single action it may not repeat. Enforced in three places, because all three can originate a plan: `tbSimPlan` (your own orders), `tbSimAIPlan` (a bot would otherwise use `step<2` to march twice and cross the board while you cannot), and `tbSanitizePlan` (the wire, where a tampered client is the threat). Verified: 5 of 6 troopers planned a move in one round where the old pool capped the whole squad at 3, every second move was refused, and the AI planner's max moves per trooper is 1.
+
+HUD and copy no longer advertise a pool — the round header reads `Round N · PLANNING` and the strings promising "3 actions each" are gone.
+
+### Corner-checking: built, measured, removed
+
+Ian also asked for troopers that *"go through the checks and check corners and all that, like they're Navy SEALs or SWAT."* The obvious lever is lane scoring: `sectorCandidates` ranks the six lanes by depth plus enemy bearing, which prefers the **longest open corridor** — precisely the angle you would already see anyone coming down. Adding a term for unseen ground should have pulled eyes onto blind angles instead.
+
+**The premise turned out to be false, and the measurement is worth keeping.** Within 4 hexes of a trooper, only **4 of 29 walkable hexes were unseen** — its own radius-2 bubble plus its cone plus its squadmates' cones already cover its entire neighbourhood. There are no unwatched near angles to point at, so the first version scored a mean of 0.04 against a depth term running 1–6: arithmetically incapable of changing any decision. Widening the band to 2–7 hexes gave it real magnitude (mean 0.47, max 1.97) but still no demonstrable behaviour change — because unseen ground at 5+ hexes is *what the depth term already selects for*. The two are nearly the same signal.
+
+A second trap worth recording: this is a chaotic sim, so an A/B that runs the same setup with and without the term diverges completely within seconds, and any per-trooper metric then compares two different boards. The "on" run measured **worse** than "off", which is noise, not a result. A real evaluation needs a frozen board with scripted positions.
+
+The term was **removed rather than shipped at a default of zero** — a dial for something that provably does nothing is the exact mistake found earlier the same day, where `joltMs` had been harvested and baked as "his feel" for a curve that could not run. The finding is left as a comment above `sectorCandidates` so the next attempt starts from it.
+
+**Standing conclusion:** the SWAT feel is probably not a facing problem. Lane choice is already close to optimal for what a squad can see. It is more likely about MOVEMENT — bounding, holding at a corner before stepping past it, one trooper covering while another advances — which is a different subsystem and its own task.
+
+Regression: 6-team 2v2v2 at full unit count — no errors, no render faults, draw 2.26ms, sim 2.60ms.
+
+Ships as build 222 + web build.
