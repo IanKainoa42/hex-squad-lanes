@@ -2727,3 +2727,34 @@ It cannot deadlock: the gate counts troopers ALREADY moving, and a mover finishe
 Measured: the rule caps the PEAK rather than the average, which is what a bounding rule should do — it only bites during an advance. Share of a knot in motion, max 0.80 → 0.60; average 0.376 → 0.346.
 
 Ships as build 224 + web build.
+
+## 2026-08-10 — Standoff bands, and an audit of told-vs-felt (225)
+
+**The zombie charge had a cause in the scoring.** Ian: *"I don't like how everyone's just trying to charge like zombies."* Both destination branches scored by PURE closing — `-distance*10` while advancing, `-distance*1.5` once in contact — so nothing in the AI ever expressed *this is far enough*. The only brake was the `EFF` gate, which is brutally short: a rifle carries range 12 and stopped closing at 3.
+
+Each class now has a preferred band as a fraction of its own range (`STANDOFF_FRAC`, so it tracks any range retune): sniper .8, rifle/burst .55, SMG .3, shield .22 → bands of 10 / 7 / 3 / 2. The raw distance term is replaced by `standoffPull`, which is **asymmetric on purpose** — closing to the band pulls at full weight, sitting inside it pushes back out at 45% of that. Symmetric weights make a trooper oscillate across its own preferred range forever, and a weak outward term breaks the charge without letting a squad retreat itself out of the fight.
+
+Measured in steady state (last third of a match, so the approach doesn't drown the signal), and **the old behaviour was backwards**:
+
+| class | band | before | after |
+|---|---|---|---|
+| shield | 2 | 8.2 | **2.6** |
+| SMG | 3 | 5.8 | **4.1** |
+| rifle | 7 | 8.0 | **6.4** |
+| sniper | 10 | 14.5 | **6.9** |
+
+The shield — the brawler — used to sit *further from the enemy than the SMG*. Range is now a class identity you can read off the board instead of a number in a tooltip. Sniper lands short of its band because lane/cover/wall-hug terms pull it in; `TUNE.standoffMul` scales the whole set.
+
+### Audit: where the game was telling instead of showing
+
+**1. The sniper's weight cue was dead code.** Bolt thickness scaled off `s.dmg` — and `lineFireAt` pushes `dmg:0` on every round it creates, so `(s.dmg||1)` collapsed to 1 for *literally every bolt in the game*. The damage-size gradient the comment described has been dead since line fire became the default path. It now reads `WEAP.bite`, the only number the shipped armour model actually spends: sniper draws at 2.18 against a rifle's 0.92, a **2.4× wider round**. Same class of bug as the bullet ramp — a cue stranded when a new resolution path bypassed the old one, now the fifth instance.
+
+**2. Toughening the armour had made wear invisible.** Plate fill renders at `alpha = .3 + .7*(hp/mx)`; with `mx` going 4 → 8 in build 224, one chip moved the fill by 0.09. So exactly when armour started mattering you could no longer watch it fail. The ramp is now `.12 + .88*wear²` — a half-dead plate reads as clearly hollow, a nearly-broken one as a ghost, at any plate HP he dials.
+
+**3. Absorbed hits left no mark at all.** With 8 HP plates most rounds land as chips rather than breaks, and a chip produced no plate-level feedback — armour soaking fire looked identical to armour ignoring it. `ringDamage` now stamps `r.chip[k]`, and the renderer flares that plate white for 260ms. One-shot off the strike, never a loop.
+
+**Not built, and worth naming:** the event log still narrates plate HP in text (`3/8 left on that plate`), which is the purest told-not-felt surface left. Now that wear and chips are visible, that line is probably redundant rather than useful — but removing it is a separate call.
+
+Regression: 6-team 2v2v2 at 28 units alive — no errors, no render faults, draw 1.55ms, sim 3.37ms, canvas transform stable.
+
+Ships as build 225 + web build.
