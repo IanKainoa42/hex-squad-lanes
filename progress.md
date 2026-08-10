@@ -558,7 +558,7 @@ The v2 arc model (centre + span) cannot express this: a hallway is walled on *bo
 Plates may now never sit closer than half a shard (15°), so 12 plates always occupy ≥180°. A trooper in a corner therefore **cannot** pile all twelve into one doorway: the cluster fills it two-deep, locks, and the surplus grows outward around it (`RING_MIN_FACETS`). Enforced in three places, because each alone was insufficient — the seat layout, a clamp that degenerates the ripple from a travelling wave into a **common-mode sway** as packing tightens, and a final relaxation pass on the *settled* angles. That last one matters: seats and ripple both respected the floor, but plates ease at a finite rate, so a trooper stepping into a hex with a different wall layout briefly squeezed to **13.4°** mid-slew. Measured on a **running** sim: 15.1°, max stack 2.
 
 **3. "Those blue rings... covering the magic of the shards. I want to see the shards fill the gap, shatter like glass, then disappear... de-noise the effect."**
-- **Glass shatter.** A dying plate now breaks into 3 angular splinters along its own arc, each riding outward at its own speed with a slight tumble, flashing white then fading in team colour. The plate's world angle is **frozen at the moment of death** (the ring keeps turning underneath) and the fragment spread is pre-rolled, so the break looks identical every frame it is drawn. The old shatter still drew v1's *hex sub-triangle at a facet* — visually wrong for a ring whose plates sit at arbitrary angles.
+- **Glass shatter.** A dying plate now breaks into 3 angular splinters along its own arc, each riding outward at its own speed with a slight tumble, flashing white then fading in team color. The plate's world angle is **frozen at the moment of death** (the ring keeps turning underneath) and the fragment spread is pre-rolled, so the break looks identical every frame it is drawn. The old shatter still drew v1's *hex sub-triangle at a facet* — visually wrong for a ring whose plates sit at arbitrary angles.
 - **De-noised impact.** Ordinary hits on *enemies* get a small, fast, faint tick instead of a big expanding halo with a floating damage number; your own troopers keep the loud read. Only a genuine **core kill** still draws a streak.
 - **Killed a documented perf sin**: the old core-kill FX ran `shadowBlur` inside a per-shot loop, exactly the trap CLAUDE.md calls out.
 
@@ -642,7 +642,7 @@ Ian: *"auto ready doesnt work in turn based"* and *"the rewind to where we moved
 
 - **Auto-ready was unreachable in SIMULTANEOUS.** Every order function opens with `if(tbSimul())return tbSimPlan(...)`, so in simultaneous play *every* action routes through `tbSimPlan` — and that path ended in `tbSimAdvance()`, which only hops the selection to the next trooper with AP and never asks whether the turn is over. `tbMaybeEnd()` (the thing that auto-readies) was therefore never called there. It worked in sequential, which is why the earlier fix looked done. `tbSimPlan` now calls `tbMaybeEnd()` first. Proven load-bearing: with `tbMaybeEnd` stubbed out the pool empties and the seat never readies (the reported bug); with the fix it readies and the round resolves; `Auto-ready: Off` still holds the turn in both styles.
 - Side effect worth noting: `tbSimAdvance` tested only personal AP (`tbAp>0`) and ignored the shared team pool, so it could hop to a trooper that couldn't actually act. `tbMaybeEnd` tests `tbSeatCanAct`, which checks both — so that mismatch resolves itself now.
-- **The rewind no longer teleports.** READY used to snap the squad back to round-start with no motion and no trace of the orders, so it read as "my plan was cancelled." Now the provisional route replays in reverse through the existing teleport-glide interpolator (`TB_REWIND_MS` 420) and each planned trooper leaves a **ghost** at its destination (`u.tbGhost`) — a dashed lead line plus an outline hex in team colour, no fill, no glow, per the standing visual rule.
+- **The rewind no longer teleports.** READY used to snap the squad back to round-start with no motion and no trace of the orders, so it read as "my plan was cancelled." Now the provisional route replays in reverse through the existing teleport-glide interpolator (`TB_REWIND_MS` 420) and each planned trooper leaves a **ghost** at its destination (`u.tbGhost`) — a dashed lead line plus an outline hex in team color, no fill, no glow, per the standing visual rule.
 - **Most importantly, the rewind is now SKIPPED when you won't wait.** With one human seat (solo vs AI, the common case) READY resolves in the same instant, so retracing the squad back only to march it forward a frame later was pure noise — plan, walk, walk back, walk forward. That double-take is most of what read as confusing. `tbRewind` checks whether any other seat still has to ready; if not it restores silently and lets the resolve be the only motion.
 - Ghosts are correctly invisible in **hotseat** (`tbMineView` hides the previous commander's plan from the next one — showing it would leak their orders) and clear on both `tbSimBeginPlanning` and `tbSimResolve`.
 - Verified: solo path silent (no glide, no ghost); MP-style wait shows glide + ghost at the exact planned hex and draws 2 strokes, zero after resolve; retrace starts at the provisional hex and ends at the start hex with the unit visibly mid-slide (37px off) and settled after the duration; zero console errors. Trio synced. NOT built to sim or shipped to TestFlight.
@@ -673,7 +673,7 @@ Ian: *"when you make it in Red Rover, there should be an animation that tells yo
 - A score was reusing the **generic 420ms move/impact pulse** — the same blip a footstep makes — so running the whole gauntlet and breaking the line looked like nothing happened. Now a dedicated `scoreFx` at 1500ms.
 - **Three staggered hexagon rings** ripple out from the hex you scored on (170ms apart, so it reads as one ripple leaving the hex rather than three rings appearing at once), the **breached end zone lights up as a whole** so the read is "you got INTO that zone" rather than "something happened at a hex", and the scored hex holds a steady bright outline for the whole beat so the eye has somewhere to land. Impact SFX upgraded from `hit` to `shatter`.
 - Follows the standing visual rule throughout: **outline only** — no fills, no `shadowBlur` — and intensity animated across the element's lifetime (`scoreEnv`: pop to full by 180ms, hold to 750ms, fade to zero at 1500ms) rather than oscillated per frame, which would strobe. The end-zone outline is batched into a single `Path2D`-style path rather than a stroke call per hex.
-- Verified: envelope rises, holds and returns to exactly 0 with **no direction changes** beyond the single rise/fall (sampled every 25ms — an oscillating value would have shown many); a forced score queues the FX with the right hex, 7 zone cells and team colour; stroke count builds and recedes across the life (2 -> 4 -> 5 -> 5 -> 3) confirming the ripple actually renders; nothing paints after expiry and the entry is pruned; `scoreFx` clears on `newGame`; queue capped at 4 so a flurry of scores can't accumulate.
+- Verified: envelope rises, holds and returns to exactly 0 with **no direction changes** beyond the single rise/fall (sampled every 25ms — an oscillating value would have shown many); a forced score queues the FX with the right hex, 7 zone cells and team color; stroke count builds and recedes across the life (2 -> 4 -> 5 -> 5 -> 3) confirming the ripple actually renders; nothing paints after expiry and the entry is pruned; `scoreFx` clears on `newGame`; queue capped at 4 so a flurry of scores can't accumulate.
 - **NOT visually confirmed.** The screenshot tooling did not write a file, so this was verified structurally only — Ian should eyeball the actual look before it ships. Trio synced. NOT built to sim or on TestFlight.
 
 ## 2026-07-19 — Red Rover: nobody shoots on autopilot
@@ -1267,7 +1267,7 @@ Built and installed to ianPad (launch reported Locked — device was locked).
 - It hooks into `zocBlocked`, **not `canStand`** — respawn and the ring-cascade slide both go through `canStand` and must still be able to place a trooper in its own corner.
 - **CTF was teaching the opposite of its own rule.** Every base drew `HOME`, but you score at an *enemy* base. Bases now label from the viewer's side: `GOAL` on enemy bases, `DEFEND` on your own — the same RUN/END ZONE trick Red Rover already uses.
 - The base you are actually running the flag to gets a **second outline ring**, one clear tier above the other enemy bases — expressed as another sparse outline, not more light.
-- The carrier gets an **outline chevron** aimed at that base, and flag pickup names the destination **by team colour** in the status line. All four cues read off `ctfGoalHex`, the same helper the scoring test uses, so they cannot drift apart from the rule.
+- The carrier gets an **outline chevron** aimed at that base, and flag pickup names the destination **by team color** in the status line. All four cues read off `ctfGoalHex`, the same helper the scoring test uses, so they cannot drift apart from the rule.
 - **Fog gate dropped on base rings.** A base is fixed, known map geometry like a Red Rover end zone, not intel — hiding the objective until you happened to spot it made the mode unreadable.
 
 **Ship state:** build 99 uploaded to TestFlight (ASC app 6787243724). 98 was already on ASC, matching the local file this time. Both `CURRENT_PROJECT_VERSION` and `Info.plist` `CFBundleVersion` set to 99 explicitly.
@@ -1556,7 +1556,7 @@ Verified numerically on the live file: all 169 hex centres round-trip through `h
 
 **The trade, stated plainly:** the board is now taller than wide, so at identical canvas sizes portrait hexes grow ~13% (N=7: 28.33 → 32.00) and landscape hexes shrink ~11% (N=7: 27.91 → 24.71). Portrait is where Ian raised the complaint and portrait is where it pays; landscape now carries real horizontal slack, and at N=5 portrait the board runs into the hard `HEXR` cap of 42. That cap is the next thing to look at if he wants the board bigger — deliberately not guessed at here.
 
-**Dock colour + hierarchy.** Ian: "two orange buttons, two yellow buttons, two purple buttons … make them a generic color. Also, maybe rethink the positioning of everything. It's pretty elementary." The repeats were GUARD/ALL SQUAD (gold), SUPPRESS/DESELECT (orange) and hand-flip/DOCK (periwinkle) — colour was being spent on chrome, leaving none to mark the button you actually came to press. Colour now means exactly three things: **amber** you are watching (GUARD / SET SIGHT — they never coexist, realtime vs turn-based), **orange** you are firing (SUPPRESS), **cyan** commit (END / READY). Everything else — NEXT, ALL SQUAD, DESELECT, DOCK, UNDO, handedness — is one neutral chrome family, and the decorative ★ went with the gold. Positioning follows the same split: trooper card and its stance buttons, then a compact row of selection chrome, then the turn-flow pair (UNDO, then the full-width cyan END/READY) alone at the bottom where the thumb is. READY's locked-in state is a quieter fill of the same cyan rather than a fourth hue.
+**Dock color + hierarchy.** Ian: "two orange buttons, two yellow buttons, two purple buttons … make them a generic color. Also, maybe rethink the positioning of everything. It's pretty elementary." The repeats were GUARD/ALL SQUAD (gold), SUPPRESS/DESELECT (orange) and hand-flip/DOCK (periwinkle) — color was being spent on chrome, leaving none to mark the button you actually came to press. Color now means exactly three things: **amber** you are watching (GUARD / SET SIGHT — they never coexist, realtime vs turn-based), **orange** you are firing (SUPPRESS), **cyan** commit (END / READY). Everything else — NEXT, ALL SQUAD, DESELECT, DOCK, UNDO, handedness — is one neutral chrome family, and the decorative ★ went with the gold. Positioning follows the same split: trooper card and its stance buttons, then a compact row of selection chrome, then the turn-flow pair (UNDO, then the full-width cyan END/READY) alone at the bottom where the thumb is. READY's locked-in state is a quieter fill of the same cyan rather than a fourth hue.
 
 ## 2026-07-30 — Buff/debuff pass: aim spread, wall tapers, cohesion speed, and the end of the sixth sense
 
@@ -2100,7 +2100,7 @@ disappear again."
 
 **Root cause: `COLORS[s.team].c` in the gunshot-ping branch of `drawWorld`, and a
 `shotFx` record has never had a `team` field.** All three `shotFx.push` sites store `col`
-(the shooter's team colour, already resolved) and `shooter` (a unit index); not one
+(the shooter's team color, already resolved) and `shooter` (a unit index); not one
 stores `team`. So `COLORS[undefined]` is `undefined` and `.c` threw *every single time*
 that branch ran — the ping shipped in build 190 and has never once drawn.
 
@@ -2118,7 +2118,7 @@ Why the symptoms read the way they did:
   true almost continuously; a 1v1 rarely satisfies it.
 
 Measured, same 900-frame 6-FFA run before and after: **330 render faults → 0**, with the
-ping path exercised 383 times. Fix is one field: use `s.col`, the colour the record
+ping path exercised 383 times. Fix is one field: use `s.col`, the color the record
 actually carries, with a white fallback so a future record without it cannot re-throw.
 
 ## 2026-08-05 — 0.75 pace baked into the constants, not the speed dial (build 196)
@@ -2267,7 +2267,7 @@ Fixing that exposed a pre-existing bug: the 6s liveness staleness fired `mpRejoi
 
 **Waiting.** Guest lobby gets I'M READY (host's START reads "n/n READY", seat rows get the check — informational, never a gate: a wandered-off friend can't hold the room hostage); the spinner line reports what the host is doing (`hostView` on the snapshot: choosing setup / on home / switched apps); "Ready when you are" added to QUICK_CHAT; the deploy-phase guest READY button listens on `pointerup` too (400ms dedupe) as the plausible-cause fix for the 07-21 dead-button report — explicitly unverified on device.
 
-**Host migration.** After 25s of failed reconnects, the lowest surviving seat promotes: deterministic election off the frozen last-broadcast presence table, zero coordination messages. The promoted host keeps its own seat/colour/callsign (`mpHostCode(code,rehost,seat)`, `mpNextTeam` skips `mp.myTeam` instead of hardcoding 0, `hostTeam` rides the wire and presence pins the host light to it), re-claims the SAME code via epoch rotation — sent invites and REJOIN chips keep working — and reforms squads at a round boundary, because a guest mirror lacks 52 sim-written transient fields and the regroup resets exactly those (Ian: "it's not that serious" → this over a full-state sync channel). Rejoiners carry their old seat as connect metadata so a host who never met them restores their colour. A returning old host probes as a guest first and only re-hosts after 9s of silence — no forked rooms; their saved record flips to guest automatically.
+**Host migration.** After 25s of failed reconnects, the lowest surviving seat promotes: deterministic election off the frozen last-broadcast presence table, zero coordination messages. The promoted host keeps its own seat/color/callsign (`mpHostCode(code,rehost,seat)`, `mpNextTeam` skips `mp.myTeam` instead of hardcoding 0, `hostTeam` rides the wire and presence pins the host light to it), re-claims the SAME code via epoch rotation — sent invites and REJOIN chips keep working — and reforms squads at a round boundary, because a guest mirror lacks 52 sim-written transient fields and the regroup resets exactly those (Ian: "it's not that serious" → this over a full-state sync channel). Rejoiners carry their old seat as connect metadata so a host who never met them restores their color. A returning old host probes as a guest first and only re-hosts after 9s of silence — no forked rooms; their saved record flips to guest automatically.
 
 The hard-won bit: **migration context must survive `mpLeave()`.** Every rejoin attempt rebuilds `mp`, and `myTeam` is rightly null until an assign (build 192's anti-impersonation fix). First cut read `mp.myTeam` in the election and died on attempt #1; `_migSeat/_lossPres/_migHostTeam/_migStage/_everConn` now ride the same capture/restore as `_rejoinTries`.
 
@@ -2340,9 +2340,9 @@ Verified in-browser at 375×812 with synthesized pointer events: micro-drag move
 
 Ian handed over an 18-item batch (P1/P2/P3, two tagged NEEDS DECISION, one INVESTIGATE). Fifteen shipped, one is now a spec'd feature rather than a fix, one half of another was deliberately deferred, and the investigate item is answered below. Each fix is its own commit.
 
-**Scoring.** `S.score` banks BOTH kills and round-end survivors, so the end screen's "survivors" was never derivable from it and was showing the current-frame headcount — i.e. the last round only. New `S.surv[]` accumulates in the same pass as the survivor points, with `survOfAlly()` mirroring `wreckScoreOfAlly` (the end screen reads by ALLIANCE, and there are two call sites, not one). Rides the host snapshot. Separately, an alliance's scoreboard colour was the FIRST member's colour, so a 2v2 side looked like one of its two squads — `allianceColor()` blends every member now.
+**Scoring.** `S.score` banks BOTH kills and round-end survivors, so the end screen's "survivors" was never derivable from it and was showing the current-frame headcount — i.e. the last round only. New `S.surv[]` accumulates in the same pass as the survivor points, with `survOfAlly()` mirroring `wreckScoreOfAlly` (the end screen reads by ALLIANCE, and there are two call sites, not one). Rides the host snapshot. Separately, an alliance's scoreboard color was the FIRST member's color, so a 2v2 side looked like one of its two squads — `allianceColor()` blends every member now.
 
-**Team colours are drawn fresh each match.** `COLORS` is no longer the palette; it is the live seat→colour map, permuted per match from a fixed `PALETTE`. Every read in the file is `COLORS[team]`, so one array re-skins the match with name and colour still welded together. `SIT_COL` must be rebuilt with it (situational bolts are derived from team hue) and the permutation rides `mpSnap` — both sides of an online match must paint the same seats. **Naming trap:** the blend helper is `blendTeamHex`, NOT `mixHex` — a `mixHex(a,b,t)` already exists further down and a later function declaration wins, which silently turned every alliance colour into `rgb(NaN,NaN,NaN)` on the first attempt.
+**Team colors are drawn fresh each match.** `COLORS` is no longer the palette; it is the live seat→color map, permuted per match from a fixed `PALETTE`. Every read in the file is `COLORS[team]`, so one array re-skins the match with name and color still welded together. `SIT_COL` must be rebuilt with it (situational bolts are derived from team hue) and the permutation rides `mpSnap` — both sides of an online match must paint the same seats. **Naming trap:** the blend helper is `blendTeamHex`, NOT `mixHex` — a `mixHex(a,b,t)` already exists further down and a later function declaration wins, which silently turned every alliance color into `rgb(NaN,NaN,NaN)` on the first attempt.
 
 **Spawn fairness (Ian picked Option B).** Team 0 always drew corner 3. The slot tables are hand-picked for spread, so shuffling them would break the draw; instead `_spawnRot` rotates the whole draw by a random 0-5 steps once per match — a rigid 60° turn that preserves every distance, adjacency and opposite-edge pairing. Over 60 matches team 0 lands in all six corners near-evenly, 1v1 separation is 16 hexes every time, 2v2 still puts allies 8 apart and enemies 16. Option A ("everyone views from the bottom") was declined as a per-seat camera rotation — a rendering project, not a quick fix, on a board with a documented transform-leak history.
 
@@ -2356,7 +2356,7 @@ Ian handed over an 18-item batch (P1/P2/P3, two tagged NEEDS DECISION, one INVES
 
 **RED ROVER AI WAS THROWING AWAY HALF ITS ORDERS (P1).** An end zone is a centre hex plus its whole ring of six, and `rrRespawnUnit` reforms every defender inside it. The planner correctly wanted the picket line two hexes in FRONT — then truncated the winning route to its FIRST STEP, and from anywhere inside a radius-1 zone that first step is usually still inside the zone. `setMoveOrder` refused it as a route finishing in the trooper's own end zone and returned `false` into a call whose result nobody checks, so the defender re-planned the same illegal step every command tick. Candidates `setMoveOrder` would refuse are no longer scored at all, and the truncation walks forward to the first legal standing hex. **A/B over 60s of 6-team Red Rover, all AI: refused AI move orders 202/403 → 0/277; worst defender exit 12,275ms → 3,323ms.**
 
-**The "?" helper taught a model the game does not have.** "AIM — tap beyond green" implied tapping green moves you (movement has been drag-only since 209); "red = enemy fire" was never true — a fire lane is drawn in the SHOOTER'S OWN team colour, and red on this board is your own sight laser; and in teleport mode green reach is deliberately not drawn at all except for forced marchers. Ian picked "describe what's really on screen". The fire-lane swatch is a deliberate three-colour gradient so it says "whatever colour that team is" rather than naming one. Coach step 2 and the onboarding "read the field" panel carried the same claim and were fixed with it.
+**The "?" helper taught a model the game does not have.** "AIM — tap beyond green" implied tapping green moves you (movement has been drag-only since 209); "red = enemy fire" was never true — a fire lane is drawn in the SHOOTER'S OWN team color, and red on this board is your own sight laser; and in teleport mode green reach is deliberately not drawn at all except for forced marchers. Ian picked "describe what's really on screen". The fire-lane swatch is a deliberate three-color gradient so it says "whatever color that team is" rather than naming one. Coach step 2 and the onboarding "read the field" panel carried the same claim and were fixed with it.
 
 **Magenta ring = UNAWARE, not FLANK.** `info.ambush` ("the target has not spotted this shooter") was already computed — it is what makes sneaking pay in the odds — but had never been drawn, so the one thing a player can act on was invisible while a flank, which pays off in armour geometry rather than in any decision, wore the loudest badge on the board. Ring keeps its look, changes its meaning. The `FLANK` impact word is dropped (magenta shouldn't spend itself on two ideas a frame apart); the magenta impact flash stays, being feedback rather than a label. **Ian's "hold fire while sneaking" is NOT built** — troopers still autofire on sight, so the ring tells you what you have, not something you can choose to preserve.
 
@@ -2384,7 +2384,7 @@ Ships as build 210 + web build.
 
 ## 2026-08-08 — Ian's two-device pass on 210: spotting sync, laser vs walls, dead SPIN (211)
 
-Ian tested 210 across an iPad and an iPhone. Confirmed working: seat colours match on both devices, lasers point forward, mid-drift orders take effect instantly ("a little glitchy and laggy, but that was from the guest"), a guest is correctly refused movement during regroup, portrait drops DOCK LEFT, hex long-press buttons, the ? card. **Still untested by him: 2v2, CTF, Red Rover** — the three that cover the regroup freeze against round resets and the Red Rover AI fix.
+Ian tested 210 across an iPad and an iPhone. Confirmed working: seat colors match on both devices, lasers point forward, mid-drift orders take effect instantly ("a little glitchy and laggy, but that was from the guest"), a guest is correctly refused movement during regroup, portrait drops DOCK LEFT, hex long-press buttons, the ? card. **Still untested by him: 2v2, CTF, Red Rover** — the three that cover the regroup freeze against round resets and the Red Rover AI fix.
 
 **SPOTTING NEVER CROSSED THE WIRE — the unaware ring was lying on every guest.** Ian: "on my iPad I can see that my trooper is unaware, but on my iPhone the same trooper looks at my guy and sees he is unaware ... how can that be if both are aware of each other." `tryNotice` only runs inside `updateSim`, which is host-only, and `u.seen` was in no snapshot field — so on a guest every enemy's `seen` was `undefined` and `coverInfo`'s `ambush` came back **true unconditionally**. Every enemy wore the ring forever, and the guest's hit-chance readout was inflated with it. Now sent as `sn:[...u.seen]`, an **index array and deliberately not a bitmask** — a zomboids horde can grow past 32 units and a mask would silently drop the high bits. Hordes are skipped (`tryNotice` never touches them; they smell you). A/B against an enemy that HAS spotted you: before `host false / guest true`, after `host false / guest false`. This is almost certainly the whole of his "vanishes when spotted, except not exactly" — worth one more look on device before treating it as a separate cause.
 
@@ -2402,7 +2402,7 @@ Ships as build 211 + web build.
 
 ## 2026-08-08 — Ian's 211 pass: seven reports + a feel batch (212)
 
-**Cache warning for anyone testing this file in a browser: `navigate` with `force:true` did NOT bust the local HTTP cache.** Two verification runs this session silently tested a stale page and produced a confidently wrong result (colours still shuffling after the shuffle was removed). A changing query string (`?cb=n`) is what actually reloads. Confirm the loaded page contains a string from your edit before trusting any measurement.
+**Cache warning for anyone testing this file in a browser: `navigate` with `force:true` did NOT bust the local HTTP cache.** Two verification runs this session silently tested a stale page and produced a confidently wrong result (colors still shuffling after the shuffle was removed). A changing query string (`?cb=n`) is what actually reloads. Confirm the loaded page contains a string from your edit before trusting any measurement.
 
 **Ring on a teammate (2v2).** The badge tested `!isMyTeam(u.team)`, which answers "do I CONTROL this trooper" — false for your own partner's seat — so an enemy-only read was drawn over an ally. `coverInfo` does not filter allies when called directly the way `allTargetsFor` does, so nothing downstream caught it. **Third time this exact predicate swap has bitten**; see [[coop-visibility-is-alliance-based]].
 
@@ -2410,9 +2410,9 @@ Ships as build 211 + web build.
 
 **Wizard one change behind.** `applySetupChange` marked the buttons BEFORE calling `newGame`, and `newGame` is where the objective coerces format/mode/players. A/B: before, switching to Zomboids left the card on `4-2v2` while state was `zomboids`, and switching back to Wreck left NO card marked while state was `1v1`; after, state and marking agree at every step.
 
-**Seat colours revert.** Ian asked for per-match colour randomisation on 08-07 and, playing it, corner AND colour both moving left nothing to anchor on. `rollPalette()` is no longer called; corner rotation stays. `applyPalette`/`PALETTE`/`rollPalette` and the `pal` snapshot field are deliberately KEPT and unused — the follow-up he named is a persistent or chosen colour, and that is where it lands. **Open question for him: personal persistent colour, or lobby-time pick from what's free.**
+**Seat colors revert.** Ian asked for per-match color randomisation on 08-07 and, playing it, corner AND color both moving left nothing to anchor on. `rollPalette()` is no longer called; corner rotation stays. `applyPalette`/`PALETTE`/`rollPalette` and the `pal` snapshot field are deliberately KEPT and unused — the follow-up he named is a persistent or chosen color, and that is where it lands. **Open question for him: personal persistent color, or lobby-time pick from what's free.**
 
-**Alliance colour is a SPLIT, not a blend.** Ian: "I didn't actually mean to blend the colors because I meant a two-colour swatch." Blending Cyan+Violet produced a third colour belonging to neither squad. `allianceSwatch()` returns a CSS background (hard-split gradient for 2+, plain hex for a solo team) used by the score-pod dot and a new chip on each end-screen row; text goes neutral for an alliance and keeps its own colour for a lone team. `allianceColor()` still returns a real hex because `hexA()` and the `--rescol` winner tint need one.
+**Alliance color is a SPLIT, not a blend.** Ian: "I didn't actually mean to blend the colors because I meant a two-color swatch." Blending Cyan+Violet produced a third color belonging to neither squad. `allianceSwatch()` returns a CSS background (hard-split gradient for 2+, plain hex for a solo team) used by the score-pod dot and a new chip on each end-screen row; text goes neutral for an alliance and keeps its own color for a lone team. `allianceColor()` still returns a real hex because `hexA()` and the `--rescol` winner tint need one.
 
 **RED ROVER RUNNERS COULD NOT PASS A BARRICADE.** Two gates stacked: the AI shove required `inContact`, and it excluded `mustMarch(ui)` — and in Red Rover `mustMarch` is TRUE FOR EVERY UNIT because the mode is a footrace with no warping. A runner alone in front of an unguarded end zone had no enemy to make it "in contact" and no exemption anyway. A shove is a STEP, not a warp, which is what the exclusion was protecting against; relaxed only under `redroverOn()`, every other guard kept. **A/B, 3 trials of ~200s, 6-team all-AI on 'plenty' walls: successful wall pushes 0 → 247, end-zone crossings 41 → 48.** The zero is the proof — the gate was fully closed.
 
@@ -2428,7 +2428,7 @@ Ships as build 211 + web build.
 
 - **Formation-aware cone facing** (back-to-back cluster → cover all directions; wingman with the gun outside → both point down one line as a firing squad; wingman inside → fan out for maximum ground with minimal gap). Genuinely new AI: `coverLanes`/`fanGroupCover` currently fan by claimed approach lane, with no notion of stack geometry or which shoulder the gun is on. Deferred deliberately, not forgotten.
 - **The spin melee**, per above.
-- **MP colour choice**, pending his pick between persistent-personal and lobby-time selection.
+- **MP color choice**, pending his pick between persistent-personal and lobby-time selection.
 
 Ships as build 212 + web build.
 
@@ -2457,9 +2457,9 @@ Verified: 6 trials across varied positions, hands and enemy facings — every ad
 
 Ships as build 213 + web build.
 
-## 2026-08-08 — Reflect colour, the whole trooper spins, event feed trimmed (214)
+## 2026-08-08 — Reflect color, the whole trooper spins, event feed trimmed (214)
 
-**Reflected rounds are their own colour.** A deflected round flew in the DEFLECTOR'S OWN team colour, so it was indistinguishable from that trooper firing (Ian: "make the reflect bullets a different color so I can tell if I'm shooting or actually reflecting"). Now `REFLECT_COL='#5b8cff'`, on the bolt, its target tint, the impact flash and the ground fx. **Picked by checking `PALETTE`, not by eye** — the six team hues sit at roughly 180/340/45/270/160/20 degrees and ~220 is the one wide band none of them occupy. The precedent for doing it this way is the 2026-07-21 wingman pip, which was hardcoded purple as "nobody's team colour" and turned out to be Violet's.
+**Reflected rounds are their own color.** A deflected round flew in the DEFLECTOR'S OWN team color, so it was indistinguishable from that trooper firing (Ian: "make the reflect bullets a different color so I can tell if I'm shooting or actually reflecting"). Now `REFLECT_COL='#5b8cff'`, on the bolt, its target tint, the impact flash and the ground fx. **Picked by checking `PALETTE`, not by eye** — the six team hues sit at roughly 180/340/45/270/160/20 degrees and ~220 is the one wide band none of them occupy. The precedent for doing it this way is the 2026-07-21 wingman pip, which was hardcoded purple as "nobody's team color" and turned out to be Violet's.
 
 **THE BEARING SPINS, NOT JUST THE BARREL.** Ian: "I was expecting the bearings to spin, the body shards, for the spin, not just the barrel." The silhouette shards already rotated — `beingPieces` rebuilds them from the render angle — but the armour plates are drawn from their OWN absolute world angles in `ring.pa[]`, which `spinRenderOffset` never touched. So the shell sat perfectly still while the body turned underneath it, and the only thing visibly moving was the muzzle marker. `spinRing(u)` hands the renderer a rotated COPY (hp, paint and the rest ride along by spread); **the real ring is never mutated, so plate damage and the deflect still resolve against true world angles.** Verified: plate angles track the 0→518° sweep frame by frame, `ringOf(u).pa` unchanged throughout, and the clone is only built on frames a trooper is actually spinning.
 
@@ -2562,7 +2562,7 @@ Ships as build 217 + web build.
 
 Ships as TestFlight build 219. Also pushed the Cascadian Lanes page refresh to `cascadelanes/main`.
 
-## 2026-08-10 — Fringe sightings, the dead bullet ramp, TB spin, lobby colours (220)
+## 2026-08-10 — Fringe sightings, the dead bullet ramp, TB spin, lobby colors (220)
 
 A seven-item batch from Ian. Three of them turned out to be **dead wiring, not feel** — the same
 "mechanic stranded behind a default-flag flip" pattern for the fourth, fifth and sixth time.
@@ -2596,7 +2596,7 @@ Camera travel during a regroup halved (108px → 52px), zoom dead flat.
 **Fringe sightings are a glimpse, not an identification.** Ian: *"if you don't see their whole body in
 your cone, then you shouldn't see their whole body ... if you were to just see that shard, it should
 be a little harder to recognize."* Fog was binary — one lit sample drew the enemy at full strength in
-full team colour with an HP bar. `spotClarity` grades it: seven samples, cone-gated, taken from the
+full team color with an HP bar. `spotClarity` grades it: seven samples, cone-gated, taken from the
 best-placed member of your **alliance** (shared spotting), HARD/SOFT memo split so an easing facing
 cannot thrash it. Below full exposure the trooper fades and washes toward slate; below half it loses
 its HP bar. Measured in a live 6-team match: **20 of 43 sightings are now partial** rather than
@@ -2611,7 +2611,7 @@ glide itself was capped at 75% of the *recharge*, and a short hop's recharge is 
 so the warps you take most often animated for ~150ms and read as an instant cut. Cooldown is a floor
 now, scaled by `warpGlideMul`: 233ms → 467ms at one hex.
 
-**Lobby colours: pick from what's free.** The picker draws only from palette entries no *playing*
+**Lobby colors: pick from what's free.** The picker draws only from palette entries no *playing*
 seat is wearing, and takes them by SWAP with an idle seat — `applyPalette` demands a clean
 permutation and a swap preserves that by construction. Host-authoritative like every other order;
 guests send `{action:'color'}` and the host revalidates, so a tampered client can neither corrupt the
@@ -2647,13 +2647,13 @@ Deliberately **player-only** (`isMyTeam` + `focusSource==='user'`, real time onl
 
 **Burst reads as a run.** The gap between rounds in a volley was a hardcoded 110ms; four bolts leaving alternating barrels landed as two double-taps inside ~330ms — Ian: *"I'm getting bursts of two — like two and two."* It is `TUNE.burstGapMs` now (130 default). NOTE the other half of that report may be the count: `bodyBolts()` lets the shape sheet's ×N pill override `WEAP.pellets` per class, so a burst set to 2 there fires two whatever the gap says.
 
-**Fringe sightings show only the piece.** 220 faded the whole body, which dissolved the shard art along with the colour. Ian: *"we should only show that piece, with it grayed out like a wall but still having the same texture."* Now the body is **clipped** to a union of discs around exactly the sample rays that got through, and the colour is drained toward the barricades' own slate instead of toward transparent — every plate line stays crisp, you just cannot tell whose it is. Alpha only takes the edge off now.
+**Fringe sightings show only the piece.** 220 faded the whole body, which dissolved the shard art along with the color. Ian: *"we should only show that piece, with it grayed out like a wall but still having the same texture."* Now the body is **clipped** to a union of discs around exactly the sample rays that got through, and the color is drained toward the barricades' own slate instead of toward transparent — every plate line stays crisp, you just cannot tell whose it is. Alpha only takes the edge off now.
 
 **Regroup camera, second pass.** The first fix held the target but still ran it through `_clampCam` every frame — and the cascade *shrinks the arena*, so the clamp kept shoving the held frame inward. 52px of residual travel, which is exactly what he was still seeing. Now fully frozen: the board only shrinks inward, so holding the old frame can only ever show a little more void at the rim.
 
 **Nobody stares at their own feet.** A focus equal to the trooper's own hex draws a zero-length laser — Ian: *"I oftentimes am switching groups or members, and they are looking at the floor."* `coverLanes` cannot fix it, because it deliberately skips any trooper carrying a live order, a hold or a hand-set aim — which is exactly what you leave a trooper in when you command it and switch selection. `gazeFloor` is a floor, not a second fan: runs for everyone every tick, does nothing unless the gaze is degenerate. Verified against three troopers forced into the state while carrying `userOrder` + `aimHoldMs`; all three re-pointed within 10 frames.
 
-**2v2v2 reshuffles every match** (solo only — multiplayer seats are host-assigned and colours are now a deliberate lobby pick). Both the palette and which of the six seats you command are redrawn: 8 consecutive matches gave 8 distinct palettes and 5 distinct human seats.
+**2v2v2 reshuffles every match** (solo only — multiplayer seats are host-assigned and colors are now a deliberate lobby pick). Both the palette and which of the six seats you command are redrawn: 8 consecutive matches gave 8 distinct palettes and 5 distinct human seats.
 
 **The horde comes from somewhere.** Every zomboid spawn picked a uniformly random open hex on the whole outer ring, so a wave arrived evenly sprinkled around the entire perimeter — no front to hold, nowhere sensible to point a squad. A wave now claims one arc (`TUNE.zHordeArc`, 0.28) and feeds along it in order with an occasional skipped slot. Measured: the horde occupies 35% of the perimeter instead of all of it.
 
@@ -2684,3 +2684,25 @@ The term was **removed rather than shipped at a default of zero** — a dial for
 Regression: 6-team 2v2v2 at full unit count — no errors, no render faults, draw 2.26ms, sim 2.60ms.
 
 Ships as build 222 + web build.
+
+## 2026-08-10 — Camera frozen at the right layer; horde packs; the fan made visible (223)
+
+**The regroup camera was frozen at the wrong layer, twice.** Ian, third report: *"it should look as if it's not being touched ... as if it were pixel-perfect frozen, like it's unaffected."* Both previous passes froze the camera TARGET (`viewCamera`). But `stepCamera` EASES the on-screen camera toward that target at 0.16/frame, and during combat the target moves every frame — so `_camNow` is permanently a little behind it. The instant regroup began the target stopped, but the screen camera was still ~20 frames of catch-up away, and it kept gliding. That residual glide is exactly what he kept seeing.
+
+`stepCamera` now returns `_camNow` untouched during regroup: no target read, no easing, and no dependence on `cameraFrame()` either — the regroup notice appearing can change the measured chrome, which would otherwise shift `sx/sy` underneath him. Nothing is computed, so nothing can move. Measured over 240 frames while actively scrambling the squad: **zero drift on all five values (z, x, y, sx, sy)**, identical to the combat frame at the moment of freeze, and it thaws on FIGHT.
+
+*Lesson worth keeping: when something still moves after you froze it, check whether you froze the value or the thing that renders the value.*
+
+**Zomboid waves arrive as several packs.** Ian: *"zomboids can have multiple spawn points, but I want them to be concentrated ... so there are chasing hordes that move around at different rates."* Build 222 gave a wave one arc, which read as a single wall. Now `TUNE.zPacks` (2) concentrations are spaced evenly around the ring and jittered — measured at 0.33–0.46 of the ring apart, i.e. genuinely opposite sides rather than two blobs side by side — each feeding its own arc in order, plus a `zStraggler` share (15%) that ignores the packs entirely so holding one front is never completely safe.
+
+Each pack carries its own pace multiplier on top of its variant's speed. The first cut rolled each pack's rate independently and kept drawing them close together — **measured 0.88 vs 0.96, a 9% difference nobody could feel**, which defeats the entire point. Rates are now spread evenly across `zRateMin`..`zRateMax` and then shuffled, so one front is always visibly quicker and which one is a surprise: measured gap 0.72–0.84 every wave, i.e. one horde closing roughly twice as fast as the other.
+
+**The auto-fan is visible now.** Ian: *"I don't understand what the auto fan is doing because I don't see it."* The old cue was a single 0.4-alpha tick 0.2 hex-radii long — technically present, invisible in play, and it only ever told you a direction, never how wide that trooper's watch was or whether the squad had a hole. Each unselected friendly trooper now draws a thin outline arc spanning its actual cone, with a one-shot brightness pop when its lane is reassigned (never a loop — the board's no-strobing rule). Outline only, no fill, no glow.
+
+Worth recording: **the fan was already working correctly.** Measured with six troopers deselected — watch bearings came out 270/150/330/90/210/30, six distinct lanes exactly 60° apart, full coverage. The complaint was purely a legibility failure, which is why the fix is a render change and not a behaviour change.
+
+**Spelling.** Every user-facing "colour" is now "color" (59 occurrences in the app, plus this log). Ian: *"you spelled color with a U, and I hate that."*
+
+Regression: 6-team 2v2v2 — no errors, no render faults, draw 0.81ms, sim 0.43ms.
+
+Ships as build 223 + web build.
