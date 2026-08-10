@@ -2561,3 +2561,74 @@ Ships as build 217 + web build.
 - The regroup notice is now centered and outlined/glowing magenta across phone, iPad, and Catalyst instead of being treated like a small top toast.
 
 Ships as TestFlight build 219. Also pushed the Cascadian Lanes page refresh to `cascadelanes/main`.
+
+## 2026-08-10 — Fringe sightings, the dead bullet ramp, TB spin, lobby colours (220)
+
+A seven-item batch from Ian. Three of them turned out to be **dead wiring, not feel** — the same
+"mechanic stranded behind a default-flag flip" pattern for the fourth, fifth and sixth time.
+
+**The bullet ramp had been unreachable for weeks.** Ian: *"the bullets need to go faster. I want them
+to ramp up like they used to."* `shotFrac` opened with `if(s.freeAngle!=null||...)return age/tm` —
+one constant speed for any line-fire ray. `lineFire` has been the real-time default since it
+graduated and every ray `lineFireAt` pushes carries `freeAngle`, so in ordinary play **nothing** rode
+the jolt-then-float curve and `joltMs`/`floatMs`/`joltHexes` moved nothing you could see. A free ray
+measures its length in pixels, so the curve now takes its distance from `freeDist/(HEXR*1.5)`.
+Measured at his dials over 7 hexes: at half the flight time a round has covered **25%** of the
+distance, then accelerates — it was dead linear before. The three flight dials were baked and pulled
+from the panel while the curve they drive was unreachable, so they are **un-graduated** and live
+again; that is where "faster" gets set, not from a guessed number.
+
+**"There is no spinning"** is literally true in turn-based: `ringActionsFor` bails on `tbOn()`, so the
+radial ring — the only thing that could ever call `orderSpin` — does not exist there. SPIN is now a
+planned TB action modelled on suppress down to the last hop (validate → exclusion → log → wire
+sanitise → replay → dock button): costs 1 action, plants the feet, and fires the instant the round
+starts playing, so the perimeter bite lands before anyone marches and the deflect window covers the
+opening of the resolve. Verified end to end: the plan serialises, `spinMs` peaks at exactly
+`TUNE.spinMs`, and the bite lands on all six victim facings — on `u.al`, not the plates, which is why
+a plates-only assertion would have reported it broken.
+
+**The map popped during regroup.** Nothing wrong with the framing maths: `viewCamera` re-fits the
+squad every frame from live positions, and regroup is precisely when the cascade is scrambling
+everyone inward and the arena is shrinking. The frame now freezes at the last combat framing and
+thaws on FIGHT, position re-clamped each frame so a shrinking arena can never leave it over void.
+Camera travel during a regroup halved (108px → 52px), zoom dead flat.
+
+**Fringe sightings are a glimpse, not an identification.** Ian: *"if you don't see their whole body in
+your cone, then you shouldn't see their whole body ... if you were to just see that shard, it should
+be a little harder to recognize."* Fog was binary — one lit sample drew the enemy at full strength in
+full team colour with an HP bar. `spotClarity` grades it: seven samples, cone-gated, taken from the
+best-placed member of your **alliance** (shared spotting), HARD/SOFT memo split so an easing facing
+cannot thrash it. Below full exposure the trooper fades and washes toward slate; below half it loses
+its HP bar. Measured in a live 6-team match: **20 of 43 sightings are now partial** rather than
+binary, samples running 0.14–0.71. Costs nothing measurable — draw was 1.44ms with it on, 1.66ms off.
+
+**Watered-down carrier blink + a visible teleport.** `mustMarch` is now a wrapper over
+`objMarchLock`, so all twelve read sites are untouched and one dial sits behind them: a flag carrier,
+raid courier or Red Rover runner may buy a **2-hex** hop at **3x** the normal recharge. Verified: a
+2-hex blink lands (1620ms recharge vs a plain trooper's 432ms for the same distance), a 4-hex blink
+is refused with a message rather than silently truncated. Turn-based keeps the absolute lock. The
+glide itself was capped at 75% of the *recharge*, and a short hop's recharge is near zero by design —
+so the warps you take most often animated for ~150ms and read as an instant cut. Cooldown is a floor
+now, scaled by `warpGlideMul`: 233ms → 467ms at one hex.
+
+**Lobby colours: pick from what's free.** The picker draws only from palette entries no *playing*
+seat is wearing, and takes them by SWAP with an idle seat — `applyPalette` demands a clean
+permutation and a swap preserves that by construction. Host-authoritative like every other order;
+guests send `{action:'color'}` and the host revalidates, so a tampered client can neither corrupt the
+permutation nor repaint an opponent. In a 6-player match nothing is free and the button says so.
+
+**One fan per alliance, not per team.** `coverLanes` ran once per TEAM and only ever looked at
+`u.team===team`, so in co-op zomboids, 2v2 or 2v2v2 your squad and your partner's fanned in ignorance
+of each other and were free to claim the same lane — Ian: *"I want them to be scanning, but not
+scanning individually. I want the entire group, if they're together."* That is the third time
+exact-team has been used where alliance was meant.
+
+**NOT built, deliberately:** the turn-based plan→fight rhythm and the "can't spam a bunch of moves"
+economy. TB already has a running shot clock and a 3-action team pool, so the felt problem is real
+but I could not reproduce what he is hitting, and guessing at a TB economy is exactly what ate five
+builds on the muzzle port. Asked instead.
+
+**Note:** `BUILD_ID` was stuck at 217 while 218 and 219 shipped — the multiplayer build-mismatch
+warning was silently disarmed for both, which is worse than not having it. Fixed here.
+
+Ships as build 220 + web build.
