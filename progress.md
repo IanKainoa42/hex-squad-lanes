@@ -2552,3 +2552,10 @@ Ships as build 217 + web build.
 
 - Added a live FEEL DIAL named `Targeting delay x`. It scales real-time notice time and the reaction beat after first spotting, without changing cone width or accuracy. Lower values make a trooper who is already looking at an enemy acquire and fire faster.
 - Raid flags carried by marching couriers now draw from the carrier's rendered/interpolated position, not the logical destination hex. This keeps the pole-and-pennant riding with the trooper during march steps.
+
+## 2026-08-09 — Cascadian Lanes Raid/drop/regroup parity
+
+- Ported the targeting delay dial and carried Raid flag rendering to `lanes.html`, the Cascadian Lanes GitHub Pages build, instead of only the App Store trio.
+- Raid dropped flags now behave like CTF for non-owning teams: any enemy side can touch the loose flag and carry it from that spot. Only the flag's own alliance returns it by touch.
+- The Cascadian Lanes page now also uses Raid's current 25-second respawn penalty and flag wording in the score/result UI.
+- The regroup notice is now centered and outlined/glowing magenta across phone, iPad, and Catalyst instead of being treated like a small top toast.
