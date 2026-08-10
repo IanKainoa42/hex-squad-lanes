@@ -2706,3 +2706,24 @@ Worth recording: **the fan was already working correctly.** Measured with six tr
 Regression: 6-team 2v2v2 — no errors, no render faults, draw 0.81ms, sim 0.43ms.
 
 Ships as build 223 + web build.
+
+## 2026-08-10 — Armor toughened, bounding always on (224)
+
+**Armor was too thin for the fire rate.** Ian: *"everyone's just dying so quickly ... the armor plates should be pretty tough, especially now that we're shooting more ... right now it just feels too random."* Two changes, and the second is the one that removes the randomness.
+
+- **Ring plates 4 → 8 HP.** Measured directly on the damage path with the bearing pinned: a bite-1 weapon now takes **8 rounds** on one facet to open a plate, up from 4.
+- **Body shards now have hit points at all** (`TUNE.bodyShardHp`, 2). They were strictly binary — `u.al` is a bitmask of LOST shards, so one round on a bare facet took the shard and the very next one reached the core. With the fire rate up, that made a kill a lottery on which facet the spinning ring happened to leave open, which is precisely the randomness he described. Damage now accumulates per shard in `v.alDmg` keyed by the same bit; the bit only flips when it is spent. `armorInit` clears the ledger with the mask, or a respawn would inherit chips from a previous life.
+
+**Punch-through is preserved deliberately, and it is where the separation lives.** A heavy round (bite ≥ 2 — the sniper's 4) still opens the shard outright by passing an amount above the requirement. So the sniper kills a fixed angle in 3 rounds while a rifle needs ~19 — sustained accurate fire from one angle beats a lucky facet, which is the distinction Ian was reaching for.
+
+`ringPlateHp` stays in `TUNE_GRADUATED` so the `_grad5` bump overwrites the 4 already saved on his device, **and** it now has a slider — the reset fires once per flag name, so from here his value sticks.
+
+*Measurement honesty:* the deterministic per-round trace is the solid result (8 hits to break a plate, shards at 2). A live 6v6 A/B also ran — 3 kills over 52s before, 2 after, first kill 0.6s later — but that is a 2-vs-3 sample on a chaotic sim and is noise-level. It is consistent with the change, not evidence for it. Same trap recorded for the corner-checking attempt in 222.
+
+**Bounding is always on now.** Ian: *"it should always be running; that should just be a natural part of the game."* At most `TUNE.boundFrac` (0.5) of any local knot may be in motion at once; the rest hold their ground and their lane while it crosses. This is the mechanic behind the SEALs question, and it is the one thing that converts good facing into an actual advantage — a stationary trooper acquires at `SPOT_BASE_MS` and reloads at full speed, while a moving one carries a 2× reload and a narrower cone, so a squad that walks as one body forfeits that on every trooper simultaneously.
+
+It cannot deadlock: the gate counts troopers ALREADY moving, and a mover finishes its step and frees the slot. Nobody is refused permanently, only asked to wait a beat — which matters because a hard refusal here would be invisible (the `setMoveOrder` lesson). Objective carriers and runners are exempt; their whole job is crossing ground and a bounding slot would stall them forever.
+
+Measured: the rule caps the PEAK rather than the average, which is what a bounding rule should do — it only bites during an advance. Share of a knot in motion, max 0.80 → 0.60; average 0.376 → 0.346.
+
+Ships as build 224 + web build.
