@@ -77,6 +77,81 @@ function startServer(root) {
       { port: 'gray', delay: 0 },
       { port: 'gray', delay: 90 }
     ]);
+
+    const fired = await page.evaluate(() => {
+      const ok = (value, message) => { if (!value) throw new Error(message); };
+      settings.format = '1v1'; settings.squad = 'trio'; settings.objective = 'tdm';
+      settings.mode = 'teleport'; settings.walls = 'none'; settings.seats = [false, true, true, true, true, true];
+      mp.active = false; mp.isHost = false; newGame(); cullLobbyDummies(); setScreen('battle');
+      rt.phase = 'combat'; rt.running = true; rt.visionGraceMs = 0;
+
+      const shooterIndex = units.findIndex(unit => unit.alive && unit.team === 0);
+      const targetIndex = units.findIndex(unit => unit.alive && unit.team === 1);
+      const shooter = units[shooterIndex], target = units[targetIndex];
+      units.forEach((unit, index) => { if (index !== shooterIndex && index !== targetIndex) unit.alive = false; });
+      shooter.type = 'rifle'; shooter.hand = null; target.type = 'rifle';
+      const targetHex = cells.findIndex((cell, hex) => {
+        if (!cell || cell.wall || hex === shooter.hex || hexDistance(shooter.hex, hex) < 2 || hexDistance(shooter.hex, hex) > WEAP.rifle.range) return false;
+        target.hex = hex; shooter.facing = dirToward(shooter.hex, hex); shooter.faceAngle = hexAngle(shooter.hex, hex);
+        return !!coverInfo(shooter, hex);
+      });
+      ok(targetHex >= 0, 'Could not place deterministic firing target.');
+      target.hex = targetHex;
+
+      const portForMuzzle = (muzzle, config) => {
+        const black = muzzleOffForPort(shooter, 'black'), gray = muzzleOffForPort(shooter, 'gray');
+        if (muzzle && black && muzzle.x === black.x && muzzle.y === black.y) return 'black';
+        if (muzzle && gray && muzzle.x === gray.x && muzzle.y === gray.y) return 'gray';
+        throw new Error(`Shot did not launch from a configured port: ${JSON.stringify({ muzzle, config, black, gray })}`);
+      };
+      const fire = config => {
+        BODYPAT['rifle|s'] = config;
+        shooter.cooldown = shooter.reactCd = shooter.aimSettle = shooter.stunMs = 0;
+        shooter.sprinting = false; shooter.seen = new Set([targetIndex]); shooter.watch = targetIndex;
+        shotFx.length = 0;
+        const fired = triggerFire(shooterIndex);
+        return { fired, rounds: shotFx.map(shot => ({ port: portForMuzzle(shot.mz, config), delay: shot.delay })) };
+      };
+
+      const alternate0 = fire({ f: 1, f2: 7, blackShots: 3, grayShots: 2, release: 'alternate', gapMs: 0 });
+      const alternate180 = fire({ f: 1, f2: 7, blackShots: 3, grayShots: 2, release: 'alternate', gapMs: 180 });
+      const together180 = fire({ f: 1, f2: 7, blackShots: 3, grayShots: 2, release: 'together', gapMs: 180 });
+      const empty = fire({ f: 1, f2: 7, blackShots: 0, grayShots: 0, release: 'alternate', gapMs: 180 });
+      return {
+        alternate0,
+        alternate180,
+        together180,
+        empty,
+        emptyOutcome: tbOutcome(shooterIndex, targetIndex, coverInfo(shooter, target.hex)),
+        emptyTargets: tbTargets(shooterIndex).length
+      };
+    });
+    assert.deepEqual(fired.alternate180, {
+      fired: true,
+      rounds: [
+        { port: 'black', delay: 0 },
+        { port: 'gray', delay: 180 },
+        { port: 'black', delay: 360 },
+        { port: 'gray', delay: 540 },
+        { port: 'black', delay: 720 }
+      ]
+    });
+    assert.deepEqual(fired.together180, {
+      fired: true,
+      rounds: [
+        { port: 'black', delay: 0 },
+        { port: 'gray', delay: 0 },
+        { port: 'black', delay: 180 },
+        { port: 'gray', delay: 180 },
+        { port: 'black', delay: 360 }
+      ]
+    });
+    assert.deepEqual(fired.alternate0.rounds.map(round => round.port), fired.alternate180.rounds.map(round => round.port));
+    assert.deepEqual(fired.alternate0.rounds.map(round => round.delay), [0, 0, 0, 0, 0]);
+    assert.equal(fired.empty.fired, false);
+    assert.deepEqual(fired.empty.rounds, []);
+    assert.equal(fired.emptyOutcome, null);
+    assert.equal(fired.emptyTargets, 0);
     console.log('shape-sheet ports: volley contract passed');
   } finally {
     await browser.close();
