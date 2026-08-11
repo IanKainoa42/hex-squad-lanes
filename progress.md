@@ -2758,3 +2758,17 @@ The shield — the brawler — used to sit *further from the enemy than the SMG*
 Regression: 6-team 2v2v2 at 28 units alive — no errors, no render faults, draw 1.55ms, sim 3.37ms, canvas transform stable.
 
 Ships as build 225 + web build.
+
+## 2026-08-10 — Advance crosses to cover; the sniper bolt is a bump, not a class change (226)
+
+**The design principle, recorded because it decides future work.** Ian: *"we should just have the AI move exactly like we want it, and when they start getting too good to defeat, then we know we've got it right."* That only holds if difficulty comes from HANDICAPS rather than from making the AI decide worse — and it does. `AI_SKILL` moves exactly four levers: `cmd` (how often a team may re-task), `burst` (orders per window), `react` (reaction delay) and `spot` (time to notice). None of them touch decision quality; Recruit is a slower opponent, not a stupider one. So the AI can be built toward best play indefinitely and difficulty still scales.
+
+**Advancing troopers now cross to cover.** This is the last piece of the fire-and-movement picture that bounding (224) and the standoff bands (225) started: an advancing bot previously sought no cover at all beyond an unbounded `cover*3`, so it walked open ground to its band and arrived unbraced.
+
+The existing comment warned against exactly this — *"any wall bonus here traps squads at mid-board cover local-maxima"* — and that warning was real. **It is now structurally answered rather than re-tuned.** The band pull is 10 PER HEX, so capping the whole cover-seeking group at 9 means it can never beat moving one hex toward the band; it can only choose between hexes that are equally good on distance. That is a guarantee from the arithmetic, not a tuning hope, which is why the cap is a constant rather than another dial to get wrong. The cap also bounds the previously-unbounded `cover*3`, which was the actual source of the old local maxima.
+
+Tested against the exact failure the comment described. With the brace pull on, squads closed from 15.8 to **5.8** hexes and first contact came at **22.9s**; with it off, 6.4 hexes and 32.0s. It converges *faster*, not slower — no stall, no mid-board camp.
+
+**The sniper bolt was overcooked.** Ian: *"sniper too heavy ... just a bump in thickness is good."* The 225 cut scaled the whole width by bite and put the sniper at 2.4× a rifle, which read as a different weapon class rather than a heavier round. A bite-1 weapon now draws at 0.84 — byte for byte what every bolt drew before any of this — and each extra point of bite adds a small increment on top (`TUNE.boltBiteBump`, 0.1), landing the sniper at **1.36×**. Nothing but heavy rounds changed.
+
+Ships as build 226 + web build.
