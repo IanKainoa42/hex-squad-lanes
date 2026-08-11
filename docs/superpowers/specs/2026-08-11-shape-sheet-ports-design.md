@@ -8,6 +8,10 @@ Replace the shape sheet's opaque firing-order labels (such as `1, 1, 2`) with di
 
 The shape sheet remains class-level: a row changes every trooper of that class, matching the existing silhouette and port editor. This is not a per-match or per-individual loadout system.
 
+When open, the sheet is a centered canvas modal over a full-screen dimmer. The dimmer consumes every board and HUD tap outside the panel, so the editor never competes with controls beneath it. A visible close control dismisses the modal; neither an outside tap nor a board gesture can issue a game command while it is open.
+
+Until App Store submission, the game screen also shows a small `PORTS` debugging shortcut that opens this modal directly. It is controlled by one clearly named pre-release flag, so release preparation removes the shortcut by changing that flag rather than by deleting editor behavior.
+
 ## Controls
 
 Each class row with a second port exposes:
