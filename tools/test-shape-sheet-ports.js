@@ -90,6 +90,38 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
   });
   assert.deepEqual(afterRightDimmer, beforeDimmer, `${label}: right-click dimmer must not change facing or focus`);
 
+  const setLegacyBoth = async () => {
+    await page.evaluate(() => {
+      BODYPAT['rifle|s'] = { ...BODY_ART['rifle|s'], f: 1, f2: 7, b: 1, pt: 'both' };
+      saveBodyPat(); draw();
+    });
+  };
+  const readPersistedRiflePorts = () => page.evaluate(() => {
+    const stored = JSON.parse(localStorage.getItem('hsl_bodypat'))['rifle|s'];
+    return {
+      piece0: stored[0], f: stored.f, f2: stored.f2, b: stored.b,
+      blackShots: stored.blackShots, grayShots: stored.grayShots,
+      release: stored.release, gapMs: stored.gapMs,
+      blackEye: stored.blackEye, grayEye: stored.grayEye,
+      hasPt: Object.prototype.hasOwnProperty.call(stored, 'pt')
+    };
+  });
+  await setLegacyBoth();
+  await clickCanvasHit(page, 'release');
+  assert.deepEqual(await readPersistedRiflePorts(), {
+    piece0: 3, f: 1, f2: 7, b: 1,
+    blackShots: 1, grayShots: 1, release: 'alternate', gapMs: 0,
+    blackEye: true, grayEye: false, hasPt: false
+  }, `${label}: release edit must materialize the complete legacy both-port config and remove pt`);
+
+  await setLegacyBoth();
+  await clickCanvasHit(page, 'blackShots', 'rifle', { delta: 1 });
+  assert.deepEqual(await readPersistedRiflePorts(), {
+    piece0: 3, f: 1, f2: 7, b: 1,
+    blackShots: 2, grayShots: 1, release: 'together', gapMs: 0,
+    blackEye: true, grayEye: false, hasPt: false
+  }, `${label}: black-shot edit must retain the legacy gray-shot counterpart`);
+
   await page.evaluate(() => {
     BODYPAT['rifle|s'] = {
       ...bodyMaskMap('rifle'), f: 1, f2: 7,
@@ -129,6 +161,20 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
     page.on('pageerror', error => browserErrors.push(String(error)));
     page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()); });
     await page.goto(`http://127.0.0.1:${port}/app/www/index.html`, { waitUntil: 'load' });
+    const persistedPieces = await page.evaluate(() => {
+      BODYPAT['rifle|s'] = {
+        ...BODY_ART['rifle|s'], f: 1, f2: 7,
+        blackShots: 2, grayShots: 1, release: 'together', gapMs: 75,
+        blackEye: true, grayEye: false
+      };
+      return beingPieces('rifle', 0, false);
+    });
+    assert.ok(persistedPieces.length > 0, 'persisted body pattern must retain its actual pieces');
+    for (const piece of persistedPieces) {
+      assert.equal(Number.isFinite(piece.t), true, `piece t must be finite: ${JSON.stringify(piece)}`);
+      assert.equal(Number.isInteger(piece.rel), true, `piece rel must be an integer: ${JSON.stringify(piece)}`);
+      assert.ok(piece.rel >= 0 && piece.rel <= 11, `piece rel must stay within 0...11: ${JSON.stringify(piece)}`);
+    }
     const result = await page.evaluate(() => {
       BODYPAT['rifle|s'] = { f: 1, f2: 7, blackShots: 3, grayShots: 2, release: 'alternate', gapMs: 125 };
       const volley = window.__shapePorts.volley;

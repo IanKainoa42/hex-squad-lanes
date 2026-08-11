@@ -1108,7 +1108,7 @@ function subRimPt(R,j){const a=(30*j-60)*Math.PI/180,r=(((j%2)+2)%2===0?R:R*0.86
 let BODYPAT={};try{const _bp=localStorage.getItem('hsl_bodypat');if(_bp)BODYPAT=JSON.parse(_bp)||{};}catch(e){}   /* hand-edited 24-shard silhouettes from the shape sheet: BODYPAT['rifle|s']={relOffset:mask} (1=outer rim piece, 2=inner core piece), offsets relative to the facing facet. 's' = facing out a side, 'c' = out a corner */
 function saveBodyPat(){try{localStorage.setItem('hsl_bodypat',JSON.stringify(BODYPAT));}catch(e){}}
 function bodyMaskMap(type){const ov=BODYPAT[type+'|s']||BODY_ART[type+'|s'];if(ov)return ov;const m={};for(const o of (BEING_SHAPE[type]||UNIFORM_SHAPE).w)m[((o%12)+12)%12]=3;return m;}   /* ONE authored drawing per class ('|s') -- corner/60/90 facings are this same map auto-rotated by the facing facet (Ian). device edits > shipped art > procedural BEING_SHAPE. default: every sub-triangle is BOTH pieces until hand-edited */
-function beingPieces(type,a,mir){const f=facingFacet(a),src=EXP.varSize?bodyMaskMap(type):bodyMaskMap('__uniform'),out=[];for(const k in src){if(k==='f')continue;/* 'f' is the muzzle-port slot, not a body piece */const rel=+k,oo=mir?((11-rel)%12):rel,m=src[k]|0;if(!m)continue;out.push({t:((f+oo)%12+12)%12,rel,outer:!!(m&1),inner:!!(m&2)});}return out;}   /* rel = the ART slot the piece came from (pre-mirror), so per-piece state like broken armor sticks to the drawing, not the world angle */
+function beingPieces(type,a,mir){const f=facingFacet(a),src=EXP.varSize?bodyMaskMap(type):bodyMaskMap('__uniform'),out=[];for(const k in src){const rel=Number(k);if(!Number.isInteger(rel)||rel<0||rel>11)continue;/* persisted port/volley/eye metadata shares this map but is not body geometry */const oo=mir?((11-rel)%12):rel,m=src[k]|0;if(!m)continue;out.push({t:((f+oo)%12+12)%12,rel,outer:!!(m&1),inner:!!(m&2)});}return out;}   /* rel = the ART slot the piece came from (pre-mirror), so per-piece state like broken armor sticks to the drawing, not the world angle */
 function bodyFire(type){const ov=BODYPAT[type+'|s']||BODY_ART[type+'|s'],f=ov&&ov.f!=null?ov.f:((BEING_SHAPE[type]||{}).fire||0);return ((f%12)+12)%12;}   /* MUZZLE PORT (Ian): which rim facet the barrel exits, rel to the facing facet. 0 = straight out the front; 3/9 = a 90-deg BENT BARREL out the side -- the trooper keeps looking (and aiming) at the target while the round leaves a part of the hex that isn't even sticking out. Editable on the shape sheet (outer dot ring) */
 function portShotCount(value){return Math.max(0,Math.min(6,Math.round(Number(value)||0)));}
 function portGap(value){return Math.max(0,Math.min(500,Math.round(Number(value)||0)));}
@@ -4135,6 +4135,7 @@ function drawShapeSheet(){
   ctx.restore();
 }
 function shapeBodyEntry(type){const key=type+'|s';if(!BODYPAT[key])BODYPAT[key]={...bodyMaskMap(type),f:bodyFire(type)};return BODYPAT[key];}
+function shapePortEntry(type){const col=shapeBodyEntry(type),ports=bodyPortConfig(type);col.f=ports.blackFacet;if(ports.grayFacet==null)delete col.f2;else col.f2=ports.grayFacet;col.blackShots=ports.blackShots;col.grayShots=ports.grayShots;col.release=ports.release;col.gapMs=ports.gapMs;col.blackEye=ports.blackEye;col.grayEye=ports.grayEye;delete col.pt;return{col,ports};}   /* first direct-control edit upgrades legacy {b,f2,pt:'both'} data atomically, so changing one control cannot discard the other port's derived defaults */
 function shapeTap(px,py){
   for(const cell of _shapeHit){
     const isRect=cell.w!=null&&cell.h!=null;
@@ -4144,7 +4145,7 @@ function shapeTap(px,py){
     if(cell.port2Toggle!=null){pressFlash(cell.x,cell.y,cell.w,cell.h);_port2Edit[cell.port2Toggle]=!_port2Edit[cell.port2Toggle];draw();return;}
     const type=cell.blackShots||cell.grayShots||cell.release||cell.gapDown||cell.gapUp||cell.blackEye||cell.grayEye;
     if(type){
-      pressFlash(cell.x,cell.y,cell.w,cell.h);const col=shapeBodyEntry(type),ports=bodyPortConfig(type);
+      pressFlash(cell.x,cell.y,cell.w,cell.h);const {col,ports}=shapePortEntry(type);
       if(cell.blackShots)col.blackShots=portShotCount(ports.blackShots+cell.delta);
       else if(cell.grayShots)col.grayShots=portShotCount(ports.grayShots+cell.delta);
       else if(cell.release)col.release=ports.release==='alternate'?'together':'alternate';
