@@ -216,10 +216,31 @@ function startServer(root) {
       const blackNotice = noticeWith({ blackEye: true, grayEye: false });
       const grayNotice = noticeWith({ blackEye: false, grayEye: true });
       const bothNotice = noticeWith({ blackEye: true, grayEye: true });
+      cells[fixture.wallHex].wall = false;
+      BODYPAT['rifle|s'] = { f: fixture.blackFacet, f2: fixture.grayFacet, blackShots: 2, grayShots: 0, release: 'alternate', blackEye: true, grayEye: false };
+      let nearFixture = null;
+      for (let nearHex = 0; nearHex < cells.length && !nearFixture; nearHex++) {
+        if (!cells[nearHex] || hexDistance(shooter.hex, nearHex) !== 1) continue;
+        target.hex = nearHex;
+        for (let facing = 0; facing < AIM_STEPS; facing++) {
+          shooter.facing = facing; shooter.faceAngle = aimAngle(facing);
+          const origin = window.__shapePorts.eyeOrigins(shooter)[0], gaze = shooter.faceAngle, half = coneHalf(shooter.type, isMoving(shooter), shooter);
+          if (!origin || blindSet(shooter).has(nearHex)) continue;
+          const angle = angleDelta(gaze, Math.atan2(centers[nearHex].y - origin.y, centers[nearHex].x - origin.x));
+          const visibility = visibleFraction(shooter.hex, nearHex, shooterIndex, origin);
+          const strictExposure = targetExposureFromOrigin(shooter, nearHex, undefined, origin).fraction;
+          if (angle > half + .01 && visibility > 0 && strictExposure === 0) nearFixture = { nearHex, facing };
+        }
+      }
+      ok(nearFixture, 'Could not find an off-cone, visible arm’s-reach fixture outside the blind diamond.');
+      target.hex = nearFixture.nearHex; shooter.facing = nearFixture.facing; shooter.faceAngle = aimAngle(nearFixture.facing);
+      shooter.seen = new Set(); shooter.spotAcc = {};
+      tryNotice(shooterIndex, SPOT_BASE_MS * 20);
+      const nearNotice = shooter.seen.has(targetIndex);
       drawShapeSheet();
       return {
         center: { ...centers[shooter.hex] },
-        blackOnly, grayOnly, both, neither, blackLane, grayLane, blackNotice, grayNotice, bothNotice
+        blackOnly, grayOnly, both, neither, blackLane, grayLane, blackNotice, grayNotice, bothNotice, nearNotice
       };
     });
     assert.equal(eyes.blackOnly.sees, false, 'black eye must not inherit a clear center ray');
@@ -231,6 +252,7 @@ function startServer(root) {
     assert.equal(eyes.blackNotice, false, 'notice must not acquire through the blocked black eye');
     assert.equal(eyes.grayNotice, true, 'notice must acquire through the clear gray eye');
     assert.equal(eyes.bothNotice, true, 'notice may acquire when either complete eye path is valid');
+    assert.equal(eyes.nearNotice, true, 'a visible target at arm’s reach must be noticed even outside the cone');
     assert.equal(eyes.blackOnly.origins.length, 1);
     assert.equal(eyes.grayOnly.origins.length, 1);
     assert.equal(eyes.both.origins.length, 2);
