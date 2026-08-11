@@ -207,10 +207,19 @@ function startServer(root) {
       const grayLane = laneHexes(shooter).includes(fixture.targetHex);
       const both = evaluateEyes({ blackEye: true, grayEye: true });
       const neither = evaluateEyes({ blackEye: false, grayEye: false });
+      const noticeWith = config => {
+        BODYPAT['rifle|s'] = { f: fixture.blackFacet, f2: fixture.grayFacet, blackShots: 2, grayShots: 0, release: 'alternate', ...config };
+        shooter.seen = new Set(); shooter.spotAcc = {};
+        tryNotice(shooterIndex, SPOT_BASE_MS * 20);
+        return shooter.seen.has(targetIndex);
+      };
+      const blackNotice = noticeWith({ blackEye: true, grayEye: false });
+      const grayNotice = noticeWith({ blackEye: false, grayEye: true });
+      const bothNotice = noticeWith({ blackEye: true, grayEye: true });
       drawShapeSheet();
       return {
         center: { ...centers[shooter.hex] },
-        blackOnly, grayOnly, both, neither, blackLane, grayLane
+        blackOnly, grayOnly, both, neither, blackLane, grayLane, blackNotice, grayNotice, bothNotice
       };
     });
     assert.equal(eyes.blackOnly.sees, false, 'black eye must not inherit a clear center ray');
@@ -219,6 +228,9 @@ function startServer(root) {
     assert.equal(eyes.neither.sees, true, 'with neither eye enabled, sight must use the clear body center');
     assert.equal(eyes.blackLane, false, 'black-eye lane cache must not retain a clear center lane');
     assert.equal(eyes.grayLane, true, 'gray-eye lane cache must invalidate when the eye configuration changes');
+    assert.equal(eyes.blackNotice, false, 'notice must not acquire through the blocked black eye');
+    assert.equal(eyes.grayNotice, true, 'notice must acquire through the clear gray eye');
+    assert.equal(eyes.bothNotice, true, 'notice may acquire when either complete eye path is valid');
     assert.equal(eyes.blackOnly.origins.length, 1);
     assert.equal(eyes.grayOnly.origins.length, 1);
     assert.equal(eyes.both.origins.length, 2);
