@@ -87,8 +87,56 @@ function startServer(root) {
     });
     assert.equal(result.visible, true, `A manually aimed laser target remained in the stale rear blind spot: ${JSON.stringify(result)}`);
     assert.equal(result.noticed, true, `A manually aimed laser target remained outside alertness: ${JSON.stringify(result)}`);
+    const coverPeek = await page.evaluate(() => {
+      const ok = (value, message) => { if (!value) throw new Error(message); };
+      const shooterIndex = units.findIndex(unit => unit.alive && unit.team === 0);
+      const targetIndex = units.findIndex(unit => unit.alive && unit.team === 1);
+      const shooter = units[shooterIndex], target = units[targetIndex];
+      shooter.type = 'rifle'; shooter.hand = 'R'; target.type = 'rifle';
+      BODYPAT['rifle|s'] = { ...BODY_ART['rifle|s'], f: 3, blackEye: true };
+      for (const cell of cells) if (cell) { cell.wall = false; cell.hard = false; cell.dmg = 0; }
+
+      let found = null;
+      for (const portFacet of [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]) for (const hand of ['R', 'L']) {
+        if (found) break;
+        BODYPAT['rifle|s'] = { ...BODY_ART['rifle|s'], f: portFacet, blackEye: true };
+        shooter.hand = hand;
+        for (let targetHex = 0; targetHex < cells.length && !found; targetHex++) {
+          if (!cells[targetHex] || hexDistance(shooter.hex, targetHex) < 2 || hexDistance(shooter.hex, targetHex) > WEAP.rifle.range) continue;
+          target.hex = targetHex;
+          const gaze = hexAngle(shooter.hex, targetHex);
+          shooter.aimA = gaze; shooter.faceAngle = gaze; shooter.facing = dirToward(shooter.hex, targetHex); shooter.focusSource = 'user';
+          const unbraced = muzzlePtForPort(shooter, 'black');
+          for (const wallHex of (adj[shooter.hex] || [])) {
+            if (!cells[wallHex]) continue;
+            cells[wallHex].wall = true;
+            const origin = muzzlePtForPort(shooter, 'black'), body = centers[shooter.hex], end = centers[targetHex];
+            const portWall = lineWallCut(origin.x, origin.y, end.x, end.y, shooter.hex);
+            const bodyWall = lineWallCut(body.x, body.y, end.x, end.y, shooter.hex);
+            const moved = Math.hypot(origin.x - unbraced.x, origin.y - unbraced.y) > .1;
+            const legacyVisible = (() => {
+              const points = [end];
+              for (let k = 0; k < 6; k++) points.push({ x: end.x + Math.cos(k * Math.PI / 3 + Math.PI / 6) * HEXR * .55, y: end.y + Math.sin(k * Math.PI / 3 + Math.PI / 6) * HEXR * .55 });
+              return points.filter(point => !rayBlocked(origin.x, origin.y, point.x, point.y, shooter.hex, targetHex, shooterIndex)).length / points.length;
+            })();
+            const visible = visibleFraction(shooter.hex, targetHex, shooterIndex, origin), coverage = !!coverageInfo(shooter, targetHex);
+            const sightCenter = sightRayBlocked(origin.x, origin.y, end.x, end.y, shooter.hex, targetHex, shooterIndex);
+            const visualWall = portWall && !(hexDistance(shooter.hex, portWall.hex) <= 1 && !bodyWall);
+            if (moved && !visualWall && legacyVisible === 0 && !sightCenter && visible > 0) {
+              found = { targetHex, wallHex, portWall: portWall && portWall.hex, origin, unbraced, legacyVisible, visible, sightCenter, coverage };
+              break;
+            }
+            cells[wallHex].wall = false;
+          }
+        }
+      }
+      ok(found, 'Could not find a moved-port wall-peek fixture that the legacy sight ray rejects.');
+      return found;
+    });
+    assert.equal(coverPeek.coverage, true, `A laser that visibly peeks past adjacent cover must also create a firing/vision lane: ${JSON.stringify(coverPeek)}`);
+    assert.ok(coverPeek.visible > 0, `A laser-clear moved port must reveal the target: ${JSON.stringify(coverPeek)}`);
     if (errors.length) throw new Error(errors.join('\n'));
-    console.log(JSON.stringify({ pass: true, result }, null, 2));
+    console.log(JSON.stringify({ pass: true, result, coverPeek }, null, 2));
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));
