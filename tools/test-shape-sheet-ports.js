@@ -152,6 +152,83 @@ function startServer(root) {
     assert.deepEqual(fired.empty.rounds, []);
     assert.equal(fired.emptyOutcome, null);
     assert.equal(fired.emptyTargets, 0);
+
+    const eyes = await page.evaluate(() => {
+      const ok = (value, message) => { if (!value) throw new Error(message); };
+      settings.format = '1v1'; settings.squad = 'trio'; settings.objective = 'tdm';
+      settings.mode = 'teleport'; settings.walls = 'none'; settings.seats = [false, true, true, true, true, true];
+      mp.active = false; mp.isHost = false; newGame(); cullLobbyDummies(); setScreen('battle');
+      rt.phase = 'combat'; rt.running = true; rt.visionGraceMs = 0;
+
+      const shooterIndex = units.findIndex(unit => unit.alive && unit.team === 0);
+      const targetIndex = units.findIndex(unit => unit.alive && unit.team === 1);
+      const shooter = units[shooterIndex], target = units[targetIndex];
+      units.forEach((unit, index) => { if (index !== shooterIndex && index !== targetIndex) unit.alive = false; });
+      shooter.type = 'rifle'; shooter.hand = null; target.type = 'rifle';
+      for (const cell of cells) { if (cell) { cell.wall = false; cell.hard = false; cell.dmg = 0; } }
+
+      let fixture = null;
+      for (let targetHex = 0; targetHex < cells.length && !fixture; targetHex++) {
+        if (!cells[targetHex] || targetHex === shooter.hex || hexDistance(shooter.hex, targetHex) < 2 || hexDistance(shooter.hex, targetHex) > WEAP.rifle.range) continue;
+        target.hex = targetHex; shooter.facing = dirToward(shooter.hex, targetHex); shooter.faceAngle = hexAngle(shooter.hex, targetHex);
+        for (let blackFacet = 0; blackFacet < 12 && !fixture; blackFacet++) {
+          for (let grayFacet = 0; grayFacet < 12 && !fixture; grayFacet++) {
+            if (grayFacet === blackFacet) continue;
+            BODYPAT['rifle|s'] = { f: blackFacet, f2: grayFacet, blackShots: 2, grayShots: 0, release: 'alternate', blackEye: true, grayEye: true };
+            for (let wallHex = 0; wallHex < cells.length; wallHex++) {
+              if (!cells[wallHex] || wallHex === shooter.hex || wallHex === targetHex) continue;
+              cells[wallHex].wall = true;
+              const pointForPort = port => { const off = muzzleOffForPort(shooter, port), center = centers[shooter.hex]; return off && center ? { x: center.x + off.x, y: center.y + off.y } : null; };
+              const black = pointForPort('black'), gray = pointForPort('gray'), center = centers[shooter.hex];
+              if (!black || !gray || !center) { cells[wallHex].wall = false; continue; }
+              const blackBlocked = visibleFraction(shooter.hex, targetHex, shooterIndex, black) <= 0 && targetExposureInfo(shooter, targetHex, undefined, black).fraction <= 0;
+              const grayClear = visibleFraction(shooter.hex, targetHex, shooterIndex, gray) > 0 && targetExposureInfo(shooter, targetHex, undefined, gray).fraction > 0;
+              const centerClear = visibleFraction(shooter.hex, targetHex, shooterIndex, center) > 0 && targetExposureInfo(shooter, targetHex, undefined, center).fraction > 0;
+              if (blackBlocked && grayClear && centerClear) fixture = { targetHex, blackFacet, grayFacet, wallHex };
+              cells[wallHex].wall = false;
+              if (fixture) break;
+            }
+          }
+        }
+      }
+      ok(fixture, 'Could not find black-blocked / gray-clear wall-corner fixture.');
+      target.hex = fixture.targetHex; cells[fixture.wallHex].wall = true;
+      shooter.facing = dirToward(shooter.hex, fixture.targetHex); shooter.faceAngle = hexAngle(shooter.hex, fixture.targetHex);
+
+      const evaluateEyes = config => {
+        BODYPAT['rifle|s'] = { f: fixture.blackFacet, f2: fixture.grayFacet, blackShots: 2, grayShots: 0, release: 'alternate', ...config };
+        const origins = window.__shapePorts.eyeOrigins ? window.__shapePorts.eyeOrigins(shooter) : [];
+        const info = coverageInfo(shooter, fixture.targetHex);
+        return { origins, sees: !!info, volley: window.__shapePorts.volley(window.__shapePorts.config('rifle')) };
+      };
+      const blackOnly = evaluateEyes({ blackEye: true, grayEye: false });
+      const blackLane = laneHexes(shooter).includes(fixture.targetHex);
+      const grayOnly = evaluateEyes({ blackEye: false, grayEye: true });
+      const grayLane = laneHexes(shooter).includes(fixture.targetHex);
+      const both = evaluateEyes({ blackEye: true, grayEye: true });
+      const neither = evaluateEyes({ blackEye: false, grayEye: false });
+      drawShapeSheet();
+      return {
+        center: { ...centers[shooter.hex] },
+        blackOnly, grayOnly, both, neither, blackLane, grayLane
+      };
+    });
+    assert.equal(eyes.blackOnly.sees, false, 'black eye must not inherit a clear center ray');
+    assert.equal(eyes.grayOnly.sees, true, 'gray eye must see through its clear ray');
+    assert.equal(eyes.both.sees, true, 'either enabled eye may provide sight');
+    assert.equal(eyes.neither.sees, true, 'with neither eye enabled, sight must use the clear body center');
+    assert.equal(eyes.blackLane, false, 'black-eye lane cache must not retain a clear center lane');
+    assert.equal(eyes.grayLane, true, 'gray-eye lane cache must invalidate when the eye configuration changes');
+    assert.equal(eyes.blackOnly.origins.length, 1);
+    assert.equal(eyes.grayOnly.origins.length, 1);
+    assert.equal(eyes.both.origins.length, 2);
+    assert.equal(eyes.neither.origins.length, 1);
+    assert.notDeepEqual(eyes.blackOnly.origins[0], eyes.grayOnly.origins[0], 'black and gray eyes must remain independent origins');
+    assert.deepEqual(eyes.neither.origins[0], eyes.center, 'neither-eye sight must fall back exactly to the logical hex center');
+    assert.deepEqual(eyes.grayOnly.volley, [
+      { port: 'black', delay: 0 },
+      { port: 'black', delay: 0 }
+    ], 'gray eye must not silently enable gray shots');
     console.log('shape-sheet ports: volley contract passed');
   } finally {
     await browser.close();
