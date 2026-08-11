@@ -47,8 +47,9 @@ user-generated content, so there is nothing for a user to type or upload.
 
 In-app purchase: one optional non-consumable unlock, "Pro" (hexsquad_pro_unlock, $3.99).
 The core game is fully playable free (2-team battles, preset squads, Wreck/TDM, turn-based,
-and online 1v1 Wreck). Pro unlocks extra content: 3–6 player free-for-all, custom squads,
-and the CTF / Raid / Zomboids / Red Rover objective modes (online too). Purchases run
+and online 1v1 Wreck, plus the Zomboids horde co-op). Pro unlocks extra content: 3–6 player
+free-for-all, 2v2 and 2v2v2, custom squads, and the CTF / Raid / Red Rover objective modes
+(online too). Purchases run
 through RevenueCat / StoreKit; a Restore Purchase button is provided on the paywall.
 
 No ads. No data collection (no accounts, no analytics, no tracking — settings stay on device).
@@ -94,15 +95,15 @@ Configure ONE in-app purchase to match the shipping build:
 - **Price:** $3.99 (Tier accordingly)
 - **RevenueCat:** entitlement `pro`; public SDK key already wired in code (`RC_API_KEY`, appl_…).
 - **Display name (suggested):** `Hex Squad Tactics — Pro Unlock`
-- **Description (suggested):** `One-time unlock. Adds 3–6 player free-for-all, custom squads, and the CTF, Raid, Zomboids, and Red Rover objective modes — playable solo and online.`
+- **Description (suggested):** `One-time unlock. Adds 3–6 player free-for-all, 2v2 and 2v2v2 team battles, custom squads, and the CTF, Raid, and Red Rover objective modes — playable solo and online.`
 - The IAP must be **submitted/approved alongside the app build**, or the paywall shows an empty offering.
 
 ### Free vs. Pro (what the code actually gates — `PRO_GATES`)
 | | Free | Pro ($3.99, one-time) |
 |---|---|---|
-| Teams | 2-team only | 3 / 4 / 5 / 6-player free-for-all |
+| Teams | 2-team, plus Zomboids co-op | 3 / 4 / 5 / 6-player FFA, 2v2, 2v2v2 |
 | Squads | Preset loadouts | Custom squads |
-| Objectives | Wreck / TDM | CTF, Raid, Zomboids, Red Rover |
+| Objectives | Wreck / TDM **and Zomboids** | CTF, Raid, Red Rover |
 | Turn-based | ✅ Free | (free) |
 | Multiplayer | ✅ Free — content capped at 1v1 Wreck | All formats/modes online |
 
@@ -122,3 +123,32 @@ Aim for 4–6 each: a real-time firefight, the cone/fog board, the regroup/wave 
 
 ## Version
 Set **Version = 1.0** and attach the **current** TestFlight build (the local pbxproj/Info.plist have lied before — the "build 62" that used to be written here is stale; the code is well past it). **Verify the live build number first with `fastlane ios asc_build_status` in `app/ios/App`**, then submit. Submit the Pro IAP (`hexsquad_pro_unlock`) in the same review.
+
+---
+
+## Submission fields (parsed by `store/build-metadata.py` — keep the backticks)
+
+These five were missing from ASC on 2026-08-11 and are what `deliver` reads out of the
+metadata tree. They are written here rather than hand-edited into `app/ios/App/fastlane/`,
+because that tree is gitignored and gets rebuilt.
+
+The three category values are verified to exist in `GET /appCategories` (2026-08-11), so
+`deliver` will not bounce on an invented id.
+
+## Copyright
+`2026 Ian Richardson`
+
+## Primary Category
+`GAMES`
+
+## Primary Subcategory One
+`GAMES_STRATEGY`
+
+## Primary Subcategory Two
+`GAMES_ACTION`
+
+## App Review Phone
+`REPLACE_WITH_YOUR_PHONE`
+> App Review contact phone. ASC requires it for a first submission and it is the one field
+> nobody can fill in for you. `build-metadata.py` refuses to run while this reads
+> `REPLACE_WITH_YOUR_PHONE`, so a submit cannot silently go out without it.

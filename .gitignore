@@ -8,3 +8,4 @@ app/node_modules/
 My Workspace/
 *.p8
 .playwright-mcp/
+__pycache__/

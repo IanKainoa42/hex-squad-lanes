@@ -41,8 +41,9 @@ def block(src, header, fenced=False):
 
 def main():
     src = open(SRC).read()
-    loc, rev, shots = (os.path.join(BASE, 'metadata', 'en-US'),
-                       os.path.join(BASE, 'metadata', 'review_information'),
+    meta = os.path.join(BASE, 'metadata')
+    loc, rev, shots = (os.path.join(meta, 'en-US'),
+                       os.path.join(meta, 'review_information'),
                        os.path.join(BASE, 'screenshots', 'en-US'))
     for d in (loc, rev, shots):
         os.makedirs(d, exist_ok=True)
@@ -79,6 +80,30 @@ def main():
     open(os.path.join(rev, 'last_name.txt'), 'w').write('Richardson\n')
     for f in ('demo_user.txt', 'demo_password.txt'):
         open(os.path.join(rev, f), 'w').write('\n')   # no login -- deliver still wants the files present
+
+    # App-level fields. These live at metadata/ root, not under the locale dir, and until
+    # 2026-08-11 this script emitted none of them -- so ASC still read copyright=nil and
+    # primaryCategory=nil after a "full" regeneration, and a first submission cannot pass
+    # review validation without them. Sourced from listing.md like everything else.
+    for fname, header in (('copyright.txt', 'Copyright'),
+                          ('primary_category.txt', 'Primary Category'),
+                          ('primary_first_sub_category.txt', 'Primary Subcategory One'),
+                          ('primary_second_sub_category.txt', 'Primary Subcategory Two')):
+        v = block(src, header)
+        if not v:
+            bad.append(f'{fname}: "## {header}" not found in listing.md')
+        else:
+            open(os.path.join(meta, fname), 'w').write(v.strip() + '\n')
+
+    # The App Review contact phone is the only field no automation can supply. deliver will
+    # happily submit without it and ASC rejects the submission at validation, so fail here
+    # -- loudly and by name -- rather than 20 minutes into an upload.
+    phone = block(src, 'App Review Phone')
+    if not phone or phone.strip() == 'REPLACE_WITH_YOUR_PHONE':
+        bad.append('review_information/phone_number.txt: set "## App Review Phone" in '
+                   'listing.md to a real number -- ASC requires it for a first submission')
+    else:
+        open(os.path.join(rev, 'phone_number.txt'), 'w').write(phone.strip() + '\n')
 
     n = 0
     for dev, pre in (('iphone-6.9', 'iPhone69'), ('ipad-13', 'iPadPro13')):
