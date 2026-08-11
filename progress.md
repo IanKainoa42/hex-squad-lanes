@@ -2782,3 +2782,5 @@ Ships as build 226 + web build.
 ## 2026-08-11 — Shape-sheet ports use direct modal controls
 
 The shape sheet is now a centered, full-canvas input-shielding modal with direct black/gray shot counts, alternate/together release, 25 ms gap steps, and independent black/gray eye toggles. A temporary `PORTS` battle shortcut opens it without Experiments; ship prep must disable that shortcut before App Store submission. Browser regression covers both orientations and every persisted control independently; this is local-only, not TestFlight-validated.
+
+Follow-up: right-click is now consumed by both the modal-first `pointerdown` guard and the `contextmenu` guard, so desktop/Catalyst aim commands cannot leak through the dimmer.

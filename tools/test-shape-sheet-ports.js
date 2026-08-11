@@ -69,7 +69,8 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
 
   const beforeDimmer = await page.evaluate(() => {
     const unit = units[S.sel];
-    return { selected: S.sel, hex: unit.hex, facing: unit.facing, aimA: unit.aimA, shapeSheet: EXP.shapeSheet };
+    unit.facing = 0; unit.faceAngle = aimAngle(0); unit.aimA = aimAngle(0); setUnitFocus(unit, rangeHex(unit.hex, 0, WEAP[unit.type].range)); unit.focusSource = 'user';
+    return { selected: S.sel, hex: unit.hex, facing: unit.facing, faceAngle: unit.faceAngle, aimA: unit.aimA, focus: unit.focus, focusSource: unit.focusSource, shapeSheet: EXP.shapeSheet };
   });
   const dimmerPoint = await page.evaluate(() => {
     const frame = shapeSheetFrame(), rect = cv.getBoundingClientRect();
@@ -79,9 +80,15 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
   await page.mouse.click(dimmerPoint.x, dimmerPoint.y);
   const afterDimmer = await page.evaluate(() => {
     const unit = units[S.sel];
-    return { selected: S.sel, hex: unit.hex, facing: unit.facing, aimA: unit.aimA, shapeSheet: EXP.shapeSheet };
+    return { selected: S.sel, hex: unit.hex, facing: unit.facing, faceAngle: unit.faceAngle, aimA: unit.aimA, focus: unit.focus, focusSource: unit.focusSource, shapeSheet: EXP.shapeSheet };
   });
   assert.deepEqual(afterDimmer, beforeDimmer, `${label}: dimmer must block selection, movement, and aiming`);
+  await page.mouse.click(dimmerPoint.x, dimmerPoint.y, { button: 'right' });
+  const afterRightDimmer = await page.evaluate(() => {
+    const unit = units[S.sel];
+    return { selected: S.sel, hex: unit.hex, facing: unit.facing, faceAngle: unit.faceAngle, aimA: unit.aimA, focus: unit.focus, focusSource: unit.focusSource, shapeSheet: EXP.shapeSheet };
+  });
+  assert.deepEqual(afterRightDimmer, beforeDimmer, `${label}: right-click dimmer must not change facing or focus`);
 
   await page.evaluate(() => {
     BODYPAT['rifle|s'] = {
