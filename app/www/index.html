@@ -2463,8 +2463,8 @@ function trackExtraTick(ui,u,dt){const base=Math.max(0,TUNE.trackExtraMs??250);
 function tryNotice(ui,dt){const u=units[ui];if(!u||!u.alive||u.horde||warpInFlight(u))return;const _dsk=aiSkillOf(u.team);   /* AI DIFFICULTY: computed once per call, not per candidate enemy -- tryNotice is the dominant per-tick cost (see the NOTICE_STAGGER comment). null for human teams, so nothing below changes for your troopers or in multiplayer. */   // zomboids don't aim -- they smell you (hordeTick); no notice model needed. ATTENTION MODEL v2: every enemy must be NOTICED per-unit before it can be shot at ALL. In your cone = fast (base ms); off-gaze scales with angle; moving is slower. u.seen = the set of enemies this trooper is currently aware of
   if(!u.spotAcc)u.spotAcc={};if(!u.seen)u.seen=new Set();
   if((rt.visionGraceMs||0)>0)return;   // VISION GRACE: nobody gets newly noticed during the window -- enemies already known before it started stay known, this only blocks fresh spots
-  const me=losHex(u),gaze=u.faceAngle??aimAngle(u.facing),half=coneHalf(u.type,isMoving(u),u);   /* enabled black/gray ports independently provide sight; the body center is used only when neither is an eye */
-  const blind=blindSet(u);   /* computed ONCE per call, like _dsk above -- tryNotice is the dominant per-tick cost, so nothing per-candidate goes in here */
+  const me=losHex(u),gaze=aimAngleOf(u),half=coneHalf(u.type,isMoving(u),u);   /* alertness follows the exact laser line: player free-aim is immediate while the body eases after it */
+  const blind=blindSet(u,gaze);   /* keep the rear blind spot on the actual sight line too, so a laser-lit target cannot remain behind a stale body turn */
   const R=Math.max(AUTO_ENGAGE_R,WEAP[u.type].range);
   let best=-1,bd=1e9,bh=-1,bfrac=1;
   for(let i=0;i<units.length;i++){const e=units[i];
@@ -3383,19 +3383,19 @@ function ring2Offsets(){   /* the twelve ring-2 axial offsets with each one's on
         out.push({dq:off[0],dr:off[1],a:Math.atan2(centers[n].y-centers[h].y,centers[n].x-centers[h].x)});}}
     if(ok&&out.length===12){_r2=out;_r2N=centers.length;return out;}}
   return null;}
-function backDir6(u){   /* which DIRS step points most directly AWAY from where this trooper is actually looking */
-  const A=dirAngles();if(!A)return -1;const back=(u.faceAngle??aimAngle(u.facing))+Math.PI;
+function backDir6(u,gaze){   /* which DIRS step points most directly AWAY from this sight line */
+  const A=dirAngles();if(!A)return -1;const back=(gaze??u.faceAngle??aimAngle(u.facing))+Math.PI;
   let bd=0,bv=1e9;for(let d=0;d<6;d++){const v=angleDelta(A[d],back);if(v<bv){bv=v;bd=d;}}return bd;}
-function blindSet(u){   /* THE BLIND SPOT (Ian 2026-08-05, settled over three passes against the drawn shape): ring 1 keeps ONLY the hex dead astern -- "the ones immediately behind, like my back right and my back left flank, can be one hex, and that can be part of my circle" -- while ring 2 loses its whole rear arc, "the layer-two hexes anywhere behind me, is out". Eight hexes: one touching your back, seven at arm's length behind it. So a trooper still feels anyone at its shoulders, but the second rank behind is gone entirely -- you can walk the outer ring around to someone's back and close from there. Expressed as an ANGLE against the snapped back direction rather than as hand-listed offsets, because the earlier hand-listed versions were what kept needing a shape correction. */
+function blindSet(u,gaze){   /* THE BLIND SPOT (Ian 2026-08-05, settled over three passes against the drawn shape): ring 1 keeps ONLY the hex dead astern -- "the ones immediately behind, like my back right and my back left flank, can be one hex, and that can be part of my circle" -- while ring 2 loses its whole rear arc, "the layer-two hexes anywhere behind me, is out". Eight hexes: one touching your back, seven at arm's length behind it. So a trooper still feels anyone at its shoulders, but the second rank behind is gone entirely -- you can walk the outer ring around to someone's back and close from there. Expressed as an ANGLE against the snapped back direction rather than as hand-listed offsets, because the earlier hand-listed versions were what kept needing a shape correction. */
   if(!u||u.hex==null)return null;const c=coordsG[u.hex];if(!c)return null;
-  const b=backDir6(u);if(b<0)return null;const A=dirAngles(),T=ring2Offsets();if(!A||!T)return null;
+  const b=backDir6(u,gaze);if(b<0)return null;const A=dirAngles(),T=ring2Offsets();if(!A||!T)return null;
   const s=new Set(),backA=A[b];
   const put=(q,r)=>{const h=hexAt(q,r);if(h>=0)s.add(h);};
   put(c[0]+DIRS[b][0],c[1]+DIRS[b][1]);   /* ring 1: dead astern only. The rear flanks stay in the circle -- somebody at your shoulder is close enough to feel. */
   for(const o of T)if(angleDelta(o.a,backA)<=Math.PI/2+1e-6)put(c[0]+o.dq,c[1]+o.dr);   /* ring 2: every hex within 90deg of dead astern -- the 7 of 12 that sit behind the shoulder line. Measured against the SNAPPED back direction, not the raw gaze, so the count is a stable 7 instead of flickering 6/7/8 as the aim eases between hex directions. */
   return s;}
 function sightRadius(set,fromHex,r,ui=-1){set.add(fromHex);const _su=ui>=0?units[ui]:null;/* enabled black/gray eyes independently reveal close-range sight; only no selected eye falls back to the body center */
-  const blind=_su?blindSet(_su):null;   /* a trooper does not see its own back. Only when a real unit is looking -- the r=1 calls that light a home base pass ui=-1, and a base has no facing to be behind. */
+  const blind=_su?blindSet(_su,aimAngleOf(_su)):null;   /* fog and alertness share the actual laser line; base/r=1 callers have no trooper facing */
   for(let h=0;h<cells.length;h++){if(h===fromHex||hexDistance(fromHex,h)>r)continue;if(blind&&blind.has(h))continue;if(!_su?visibleFraction(fromHex,h,ui)>0:(bestEyeMetric(_su,null,origin=>visibleFraction(fromHex,h,ui,origin))||0)>0)set.add(h);}}   // close-range sight, EVERY mode: a clear line within r hexes is seen even outside the cone -- never through a wall or body, and never into your own blind diamond. No raw X-ray radius exists anywhere; the only sight-ignoring reveal is the brief muzzle-flash ping when a gun fires.
 function tbGroups(){const gs=new Set();for(let t=0;t<S.players;t++)if(aliveUnits(t).length)gs.add(allyOf(t));return[...gs];}
 function tbGroupVis(g){const vis=new Set();for(let i=0;i<units.length;i++){const u=units[i];if(!u.alive||allyOf(u.team)!==g)continue;const r360=1+(braced(u)?1:0);sightRadius(vis,u.hex,r360,i);for(const h of laneHexes(u))vis.add(h);}return vis;}
