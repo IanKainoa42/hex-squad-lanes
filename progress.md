@@ -2772,3 +2772,9 @@ Tested against the exact failure the comment described. With the brace pull on, 
 **The sniper bolt was overcooked.** Ian: *"sniper too heavy ... just a bump in thickness is good."* The 225 cut scaled the whole width by bite and put the sniper at 2.4× a rifle, which read as a different weapon class rather than a heavier round. A bite-1 weapon now draws at 0.84 — byte for byte what every bolt drew before any of this — and each extra point of bite adds a small increment on top (`TUNE.boltBiteBump`, 0.1), landing the sniper at **1.36×**. Nothing but heavy rounds changed.
 
 Ships as build 226 + web build.
+
+## 2026-08-11 — Teleport arrival no longer exposes the destination early
+
+`performWarp` has to commit `u.hex` to its destination immediately for host-authoritative occupancy, objectives, and multiplayer snapshots, while `glidePath` still renders the body travelling there. Combat was reading the committed destination during that visible transit, so an enemy could notice and open fire at a trooper before it reached the hex.
+
+`warpInFlight()` now removes the traveller from target selection, fresh notice, and the player-only tracking-fire path until the glide completes. It also prevents the traveller firing from its future hex. **This is not an invulnerability window:** shots already in flight still collide with the rendered body inside the tunnel. Focused browser regression `tools/test-teleport-arrival.js` proves the destination is not targetable or fireable during the dash and becomes targetable immediately after arrival.
