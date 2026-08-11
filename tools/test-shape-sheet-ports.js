@@ -31,6 +31,85 @@ function startServer(root) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+async function clickCanvasHit(page, key, value = 'rifle', extra = {}) {
+  const point = await page.evaluate(({ key, value, extra }) => {
+    const hit = _shapeHit.find(cell => cell[key] === value && Object.entries(extra).every(([field, expected]) => cell[field] === expected));
+    if (!hit) throw new Error(`Missing ${key} shape-sheet hit for ${value}: ${JSON.stringify(_shapeHit)}`);
+    const x = hit.w == null ? hit.x : hit.x + hit.w / 2;
+    const y = hit.h == null ? hit.y : hit.y + hit.h / 2;
+    const rect = cv.getBoundingClientRect();
+    return { x: rect.left + x * rect.width / CW, y: rect.top + y * rect.height / CH };
+  }, { key, value, extra });
+  await page.mouse.click(point.x, point.y);
+}
+
+async function runShapeSheetUi(page, viewport, label, artifactDir) {
+  await page.setViewportSize(viewport);
+  await page.evaluate(() => {
+    settings.format = '1v1'; settings.squad = 'trio'; settings.objective = 'tdm';
+    settings.mode = 'teleport'; settings.walls = 'none'; settings.seats = [false, true, true, true, true, true];
+    mp.active = false; mp.isHost = false; EXP.shapeSheet = false; saveExp();
+    newGame(); cullLobbyDummies(); setScreen('battle'); rt.phase = 'combat'; rt.running = true; guideState.dismissed = true; renderGuidance(); renderStatus();
+  });
+
+  const ports = page.locator('#portsBtn');
+  assert.equal(await ports.isVisible(), true, `${label}: pre-release PORTS shortcut must be visible`);
+  await ports.click();
+  assert.equal(await page.locator('#expOverlay').evaluate(node => node.classList.contains('show')), false, `${label}: PORTS must not open Experiments`);
+  assert.equal(await page.evaluate(() => EXP.shapeSheet), true, `${label}: PORTS must enable the shape sheet`);
+
+  const geometry = await page.evaluate(() => {
+    const frame = shapeSheetFrame();
+    return { frame, cw: CW, ch: CH, hits: _shapeHit.map(hit => ({ ...hit })) };
+  });
+  assert.ok(geometry.frame.x >= 8 && geometry.frame.y >= 8, `${label}: panel must retain a safe canvas margin`);
+  assert.ok(geometry.frame.x + geometry.frame.w <= geometry.cw - 8 && geometry.frame.y + geometry.frame.h <= geometry.ch - 8, `${label}: panel must remain inside the canvas`);
+  assert.ok(Math.abs((geometry.frame.x + geometry.frame.w / 2) - geometry.cw / 2) <= 1, `${label}: panel must be horizontally centered`);
+  assert.ok(Math.abs((geometry.frame.y + geometry.frame.h / 2) - geometry.ch / 2) <= 1, `${label}: panel must be vertically centered`);
+
+  const beforeDimmer = await page.evaluate(() => {
+    const unit = units[S.sel];
+    return { selected: S.sel, hex: unit.hex, facing: unit.facing, aimA: unit.aimA, shapeSheet: EXP.shapeSheet };
+  });
+  const dimmerPoint = await page.evaluate(() => {
+    const frame = shapeSheetFrame(), rect = cv.getBoundingClientRect();
+    const x = Math.max(2, frame.x - 6), y = frame.y + 40;
+    return { x: rect.left + x * rect.width / CW, y: rect.top + y * rect.height / CH };
+  });
+  await page.mouse.click(dimmerPoint.x, dimmerPoint.y);
+  const afterDimmer = await page.evaluate(() => {
+    const unit = units[S.sel];
+    return { selected: S.sel, hex: unit.hex, facing: unit.facing, aimA: unit.aimA, shapeSheet: EXP.shapeSheet };
+  });
+  assert.deepEqual(afterDimmer, beforeDimmer, `${label}: dimmer must block selection, movement, and aiming`);
+
+  await page.evaluate(() => {
+    BODYPAT['rifle|s'] = {
+      ...bodyMaskMap('rifle'), f: 1, f2: 7,
+      blackShots: 1, grayShots: 1, release: 'alternate', gapMs: 0,
+      blackEye: true, grayEye: false
+    };
+    saveBodyPat(); draw();
+  });
+  const expected = await page.evaluate(() => ({ ...BODYPAT['rifle|s'] }));
+  const exercise = async (key, extra, field, next) => {
+    await clickCanvasHit(page, key, 'rifle', extra);
+    expected[field] = next;
+    assert.deepEqual(await page.evaluate(() => ({ ...BODYPAT['rifle|s'] })), expected, `${label}: ${field} must change independently`);
+  };
+  await exercise('blackShots', { delta: 1 }, 'blackShots', 2);
+  await exercise('grayShots', { delta: 1 }, 'grayShots', 2);
+  await exercise('release', {}, 'release', 'together');
+  await exercise('gapUp', {}, 'gapMs', 25);
+  await exercise('blackEye', {}, 'blackEye', false);
+  await exercise('grayEye', {}, 'grayEye', true);
+  await exercise('gapDown', {}, 'gapMs', 0);
+
+  await page.screenshot({ path: path.join(artifactDir, `task-4-${label}.png`), fullPage: true });
+  await clickCanvasHit(page, 'close', true);
+  assert.equal(await page.evaluate(() => EXP.shapeSheet), false, `${label}: close control must turn the sheet off`);
+}
+
 (async () => {
   const root = path.resolve(__dirname, '..');
   const server = await startServer(root);
@@ -39,6 +118,9 @@ function startServer(root) {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const browserErrors = [];
+    page.on('pageerror', error => browserErrors.push(String(error)));
+    page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()); });
     await page.goto(`http://127.0.0.1:${port}/app/www/index.html`, { waitUntil: 'load' });
     const result = await page.evaluate(() => {
       BODYPAT['rifle|s'] = { f: 1, f2: 7, blackShots: 3, grayShots: 2, release: 'alternate', gapMs: 125 };
@@ -263,6 +345,11 @@ function startServer(root) {
       { port: 'black', delay: 0 },
       { port: 'black', delay: 0 }
     ], 'gray eye must not silently enable gray shots');
+
+    const artifactDir = path.join(root, '.superpowers/sdd/2026-08-11-shape-sheet-ports');
+    await runShapeSheetUi(page, { width: 1280, height: 720 }, 'landscape', artifactDir);
+    await runShapeSheetUi(page, { width: 720, height: 1280 }, 'portrait', artifactDir);
+    assert.deepEqual(browserErrors, [], `browser console/page errors: ${browserErrors.join('\n')}`);
     console.log('shape-sheet ports: volley contract passed');
   } finally {
     await browser.close();

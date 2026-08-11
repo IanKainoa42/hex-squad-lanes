@@ -2778,3 +2778,7 @@ Ships as build 226 + web build.
 `performWarp` has to commit `u.hex` to its destination immediately for host-authoritative occupancy, objectives, and multiplayer snapshots, while `glidePath` still renders the body travelling there. Combat was reading the committed destination during that visible transit, so an enemy could notice and open fire at a trooper before it reached the hex.
 
 `warpInFlight()` now removes the traveller from target selection, fresh notice, and the player-only tracking-fire path until the glide completes. It also prevents the traveller firing from its future hex. **This is not an invulnerability window:** shots already in flight still collide with the rendered body inside the tunnel. Focused browser regression `tools/test-teleport-arrival.js` proves the destination is not targetable or fireable during the dash and becomes targetable immediately after arrival.
+
+## 2026-08-11 — Shape-sheet ports use direct modal controls
+
+The shape sheet is now a centered, full-canvas input-shielding modal with direct black/gray shot counts, alternate/together release, 25 ms gap steps, and independent black/gray eye toggles. A temporary `PORTS` battle shortcut opens it without Experiments; ship prep must disable that shortcut before App Store submission. Browser regression covers both orientations and every persisted control independently; this is local-only, not TestFlight-validated.
