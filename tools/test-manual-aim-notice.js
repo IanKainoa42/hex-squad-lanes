@@ -135,8 +135,60 @@ function startServer(root) {
     });
     assert.equal(coverPeek.coverage, true, `A laser that visibly peeks past adjacent cover must also create a firing/vision lane: ${JSON.stringify(coverPeek)}`);
     assert.ok(coverPeek.visible > 0, `A laser-clear moved port must reveal the target: ${JSON.stringify(coverPeek)}`);
+    const sightTrace = await page.evaluate(() => {
+      const legacyWallCut = (ax, ay, bx, by, fromHex) => {
+        const length = Math.hypot(bx - ax, by - ay) || 1;
+        const ux = (bx - ax) / length, uy = (by - ay) / length;
+        const steps = Math.max(2, Math.ceil(length / (HEXR * .35)));
+        const seen = new Set();
+        for (let i = 1; i <= steps; i++) {
+          const distance = length * i / steps, hex = nearestHex(ax + ux * distance, ay + uy * distance);
+          if (hex < 0 || hex === fromHex || seen.has(hex)) continue;
+          seen.add(hex);
+          if (cells[hex].wall) return { frac: Math.max(.08, (distance - HEXR * .42) / length), hex };
+        }
+        return null;
+      };
+      const savedWalls = cells.map(cell => cell.wall);
+      cells.forEach((cell, hex) => { cell.wall = hex % 7 === 2 || hex % 13 === 5; });
+      const paths = [];
+      for (let from = 0; from < cells.length; from += 3) for (let to = 0; to < cells.length; to += 5) {
+        if (from === to) continue;
+        paths.push([from, to]);
+      }
+      for (const [from, to] of paths) {
+        const a = centers[from], b = centers[to];
+        const legacy = legacyWallCut(a.x, a.y, b.x, b.y, from);
+        const fast = sightWallCut(a.x, a.y, b.x, b.y, from);
+        if (JSON.stringify(legacy) !== JSON.stringify(fast)) {
+          const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+          const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+          const steps = Math.max(2, Math.ceil(length / (HEXR * .35)));
+          const samples = [];
+          for (let i = 1; i <= steps; i++) {
+            const distance = length * i / steps, x = a.x + ux * distance, y = a.y + uy * distance;
+            const oldHex = nearestHex(x, y), seed = hexAtPoint(x, y), local = sightNearestHex(x, y);
+            if (oldHex !== local) { samples.push({ i, oldHex, seed, local, adjacent: (adj[seed] || []).includes(oldHex), oldCoord: coordsG[oldHex], seedCoord: coordsG[seed], oldD: (centers[oldHex].x - x) ** 2 + (centers[oldHex].y - y) ** 2, seedD: (centers[seed].x - x) ** 2 + (centers[seed].y - y) ** 2 }); if (samples.length === 3) break; }
+          }
+          throw new Error(`Sight wall trace changed for ${from}->${to}: ${JSON.stringify({ legacy, fast, samples })}`);
+        }
+      }
+      const started = performance.now();
+      for (let repeat = 0; repeat < 20; repeat++) for (const [from, to] of paths) {
+        const a = centers[from], b = centers[to]; legacyWallCut(a.x, a.y, b.x, b.y, from);
+      }
+      const legacyMs = performance.now() - started;
+      const fastStarted = performance.now();
+      for (let repeat = 0; repeat < 20; repeat++) for (const [from, to] of paths) {
+        const a = centers[from], b = centers[to]; sightWallCut(a.x, a.y, b.x, b.y, from);
+      }
+      const fastMs = performance.now() - fastStarted;
+      cells.forEach((cell, hex) => { cell.wall = savedWalls[hex]; });
+      return { paths: paths.length, legacyMs, fastMs };
+    });
+    assert.ok(sightTrace.fastMs < sightTrace.legacyMs, `Sight wall trace did not improve over nearestHex: ${JSON.stringify(sightTrace)}`);
     if (errors.length) throw new Error(errors.join('\n'));
-    console.log(JSON.stringify({ pass: true, result, coverPeek }, null, 2));
+    console.log(JSON.stringify({ pass: true, result, coverPeek, sightTrace }, null, 2));
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));
