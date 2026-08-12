@@ -2784,3 +2784,20 @@ Ships as build 226 + web build.
 The shape sheet is now a centered, full-canvas input-shielding modal with direct black/gray shot counts, alternate/together release, 25 ms gap steps, and independent black/gray eye toggles. A temporary `PORTS` battle shortcut opens it without Experiments; ship prep must disable that shortcut before App Store submission. Browser regression covers both orientations and every persisted control independently; this is local-only, not TestFlight-validated.
 
 Follow-up: right-click is now consumed by both the modal-first `pointerdown` guard and the `contextmenu` guard, so desktop/Catalyst aim commands cannot leak through the dimmer.
+
+## 2026-08-12 — Builds 231–233: MP shape authority, room-fork fix, spawn push-off, scoreboard pass
+
+**Build 231** — three multiplayer-trust changes:
+- **MP locks to shipped shapes** (Ian: "shipped defaults only"). New `bodyPat()` gate: in a room, every shape reader (mask/fire/ports/bolts/hinge plates) ignores device BODYPAT edits and reads baked BODY_ART. The snapshot carries no shape data, so per-device edits had the host's sim resolving hits on geometry a guest wasn't seeing. Solo keeps live edits; the shape sheet shows an amber note when you edit while in a room.
+- **SHARE button on the shape sheet** exports every `hsl_*` localStorage store (raw strings + BUILD_ID) via the native share sheet — this is the harvest pipeline for baking Ian's iPad shapes as the shipped defaults. NEXT STEP: Ian taps SHARE on the iPad, sends the JSON over, bake it verbatim into BODY_ART, reship (that also puts his shapes on the web build).
+- **Host-refresh room fork fixed** (reproduced live in two tabs). Two rooms under one code came from (a) a guest waking from a stalled tab/webview and promoting to host off an 80s-old loss clock without one fresh probe — mpRejoin now pulls the clock forward after a stall so the wake tick retries first; (b) a promotion whose epoch claim collides ("id busy") now probes the contested id on a throwaway peer — a live answer means the room never died, so the promoted guest stands down and rejoins instead of rotating into a fork.
+
+**Build 232**:
+- **Spawn hard block retired** (Ian: "it should just discourage you; if you land there, it should kindly push you off"). deployLocked (raid's zone veto) is gone — zones are fully walkable/routable. An idle trooper settling in any zone is marched one gentle step toward the exit after `TUNE.spawnPushS` (new dial, default 1.2 s), repeating until out; any order overrides it. TB raid allows crossing too (no TB nudge — revisit if TB camping ever surfaces).
+- **6-team scoreboard de-clump**: hairline seams between espn pods + two-letter tags (CY/RO/AM/VI/EM/CO — charAt(0) had Cyan and Coral both reading "C"). A min-width media rule restoring full names on desktop was tried and reverted: renderEspn's JS-measured span cap (707px at a 1280px window) re-ellipsised them, exactly as the old comment warned.
+
+**Build 233**:
+- **Trooper pips on the scoreboard**: each espn pod carries a second row of per-trooper dots — team colour alive, drained slate when down (the gray is the information). Dummies/horde excluded; hidden past 8 troopers.
+- **Spectators see full color**: fog already lifted when your last trooper died, but spotClarity kept every enemy drained gray (zero living eyes = zero clarity). Clarity now returns full when no viewer-group eye is alive — intermission is a broadcast, not a fight. Fade returns on respawn.
+
+Web build published to cascadeian with each build (231/232/233), md5-verified live. Web had silently sat at 226 since 2026-08-10 — builds 227–230 shipped TestFlight without the publish hop; logged in .learnings/ERRORS.md with the curl+md5 done-check rule.
