@@ -2817,3 +2817,11 @@ Web build published to cascadeian with each build (231/232/233), md5-verified li
 ## 2026-08-13 — Build 236: Ian's dial set baked for everyone
 
 26 dials from his iPad SHARE export baked into TUNE_DEFAULTS + a one-time `_ian1` force through saved tunes (his call: "Switch everybody's"). Heavier spin (bite 3.5, ally 3.5), tighter cones (.75) with fast acquisition (targetDelayMul .3), tougher body shards (3) / softer ring plates (6), slower volleys (300ms), aim-stick 3s, launch 310ms/hex. Verified: fresh defaults AND stale-saved-tune force path both read his values. Commit unsigned (1Password agent down). Aim-lock fix: discussion posed to Ian (protect hand-set aim from hit-snap — whose clock, flinch or none, keep flank stun), awaiting his answers.
+
+## 2026-08-13 — Build 237: hit flinch replaces aim steal, unified stuns, core-light signals
+
+Ian's answers on the aim-lock discussion (2b / flinch-not-twitch / keep flank stun, unify durations / on-brand visuals):
+- **A landed hit never steals a hand-set aim.** The snap-to-attacker reflex is auto/bot-only now. An aimed trooper flinches instead: a drunken veer (~2 involuntary swings, 700ms, quadratic decay) injected inside aimAngleOf — the ONE chokepoint the laser, the cone, and the fire line all share, so the beam visibly veers and any round fired mid-flinch sprays along the same line (one-line rule holds), then everything recovers onto exactly the held aim.
+- **One stun clock**: new stunS dial (2s default, 0.5–4). Flank-surprise stun (was reload-scaled, up to 2.2s) and the wall-punt stun (was baked nzStunMs 2.67s) both read it. TB keeps its one-lost-turn translation.
+- **The "glitchy twitch" is dead**: the 26ms-period (~38Hz) positional shake shimmy — banned by the board language and exactly what Ian flagged — is removed, along with the orbiting ✦ stun stars. Stun = icy-blue core-light stutter (three incommensurate sines, irregular dropouts, a light misfiring); taking a hit = double white core blink over 300ms. Both draw before drawUnit so they glow through shard gaps like every reactor signal.
+- flinch/jolt timestamps ride mpSnap (ft/fd/cj) so guests render them. Verified: aim kept + source stays user, auto snap intact, veer +0.34 rad @120ms → −0.12 @350ms → 0 @900ms, stuns apply 2000ms, 60 frames stunned+jolted with zero render faults.
