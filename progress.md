@@ -2871,3 +2871,11 @@ Ian, playing 2v2v2 Red Rover: "you can't leave the end zone unless you go off to
 - Regression: all 7×5 format/objective combinations init cleanly with no bad-hex placements; confirmed CTF's respawn (same underlying function, non-Red-Rover branch) is untouched and still uses the zone centre as before.
 
 Trio + `lanes.html` synced (web ships with every TestFlight build, per standing policy).
+
+## 2026-08-14 — Build 246: GUARD/SUPPRESS are one press, not two
+
+Ian: "I don't want to have to press the hold button or the suppress button and then tap. It should just assume that wherever it's aiming right now is where I want it to aim."
+
+Both buttons (radial ring and dock) used to *arm* on press — the label flipped to "TAP…" and nothing actually happened until a second tap on the board picked a lane, via `orderLook`, which re-derives the aim from the tap point. New `lockCurrentAim(ui)` skips the pick step entirely: it feeds the trooper's own current `focus`/`facing` straight back through `orderFocus`/`setFocusHex`, so the aim itself never changes — only `focusSource` flips to `'user'`, pinning it against auto-tracking exactly like a tapped lane used to. SUPPRESS does the same, then sets `suppressing=true` immediately; pressing it again while active still cancels (unchanged). Removed the now-fully-dead two-step machinery rather than leaving it unreachable: `rtWatchPick`/`rtSuppressPick` (arm state), the pointerup branches that consumed the follow-up tap, and `laneCommandArmed`'s gate on a normal aim-drag. Added `focusSource` to the dock's render signature — GUARD's `on` highlight depends on it now, and nothing else in that signature would have caught the change, so the button would've stayed unlit until some unrelated field ticked.
+
+Verified through real DOM clicks on the actual dock buttons (not just calling the functions): one press on GUARD locks the trooper's exact current focus/facing and lights the button immediately; one press on SUPPRESS does the same and starts firing immediately, no second tap on the board either time. Confirmed adjacent gestures on the same pointerup handler are untouched: plain tap-to-aim on open board, and drag-to-move.
