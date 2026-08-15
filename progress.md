@@ -2925,3 +2925,11 @@ Six items from a live playtest session, each root-caused and verified individual
 
 Trio synced, web build (`lanes.html`) carries all of the above (all are player-facing UI/logic, not paywalled), BUILD_ID → 249.
 
+## 2026-08-14 — Build 250: home screen backdrop
+
+Ian handed over hex-shard neon artwork and asked for it as the app icon. Tested it downscaled to actual icon sizes (60px/40px) first — it collapses into an indistinct gray-purple blob at those sizes (no fine detail survives), unlike the current icon which stays crisp. Flagged that concretely rather than just swapping it in; Ian chose to keep the current icon and use the artwork elsewhere, then specified the home menu as a full-screen backdrop.
+
+Resized to 1600×1600 and re-encoded as JPEG (10.5MB PNG → 786KB — the grain/gradient content compresses far better as JPEG than PNG, no visible quality loss at this size) at `app/www/img/home-bg.jpg` (mirrored at repo-root `img/home-bg.jpg` for the trio + `lanes.html`, same pattern `peerjs.min.js` already uses to live in both locations). Layered into `#home`'s existing background stack, behind a flat dark scrim (keeps wordmark/tip-card/PLAY-hex contrast regardless of the photo's own tones) and behind the existing accent radial-gradients (unchanged — they still wash color into the corners on top, so the photo reads as part of the scene rather than a pasted sticker). The live ambient trooper exhibition (`#homeCanvas`, transparent-clear every frame) sits above all of it, untouched. Verified visually at desktop and mobile-portrait viewport.
+
+Landed on top of a concurrent session's builds 247-249 (playtest punch list, flinch/Red Rover fixes) — clean, isolated diff, no collision; trio/lanes re-synced from the merged file.
+
