@@ -2879,3 +2879,36 @@ Ian: "I don't want to have to press the hold button or the suppress button and t
 Both buttons (radial ring and dock) used to *arm* on press — the label flipped to "TAP…" and nothing actually happened until a second tap on the board picked a lane, via `orderLook`, which re-derives the aim from the tap point. New `lockCurrentAim(ui)` skips the pick step entirely: it feeds the trooper's own current `focus`/`facing` straight back through `orderFocus`/`setFocusHex`, so the aim itself never changes — only `focusSource` flips to `'user'`, pinning it against auto-tracking exactly like a tapped lane used to. SUPPRESS does the same, then sets `suppressing=true` immediately; pressing it again while active still cancels (unchanged). Removed the now-fully-dead two-step machinery rather than leaving it unreachable: `rtWatchPick`/`rtSuppressPick` (arm state), the pointerup branches that consumed the follow-up tap, and `laneCommandArmed`'s gate on a normal aim-drag. Added `focusSource` to the dock's render signature — GUARD's `on` highlight depends on it now, and nothing else in that signature would have caught the change, so the button would've stayed unlit until some unrelated field ticked.
 
 Verified through real DOM clicks on the actual dock buttons (not just calling the functions): one press on GUARD locks the trooper's exact current focus/facing and lights the button immediately; one press on SUPPRESS does the same and starts firing immediately, no second tap on the board either time. Confirmed adjacent gestures on the same pointerup handler are untouched: plain tap-to-aim on open board, and drag-to-move.
+
+## 2026-08-14 — Build 247: Dampened hit flinch, teleport directional tell, Red Rover 3-hits option
+
+Ian: "the flinch when shot needs to be dampened; it shouldn't be that effective" + "for the teleport—if you see somebody teleport or they teleport through your line of sight, you should be able to have some kind of tell of what direction they're going... As soon as they go into the fog, you can fade it out" + "make the runners in Red Rover, instead of a fragile one-hit, make them three hits instead."
+
+- **Dampened hit flinch**:
+  - Reduced `FLINCH_MS` from 700ms down to 320ms.
+  - Reduced angular deflection amplitude in `flinchVeer` from 0.5 rad (~28.6°) to 0.14 rad (peaks at ~4.6° at 78ms, returning smoothly to 0 by 320ms).
+  - Reduced post-hit shot cooldown stagger from 250ms to 120ms, and `HIT_FLINCH_MS` delay from 175*PACE to 110*PACE.
+  - Keeps targets inside sight cones during firefights so troopers can return fire without being knocked out of engagement.
+- **Teleport trajectory & directional tell**:
+  - Updated `drawWarpFx` to render subtle directional motion cues along each leg of the warp path using linear gradients and faint heading chevrons.
+  - Fades out smoothly into fog when a unit warps out of line of sight into fog (`seenA && !seenB`), fades in from fog when entering sight (`!seenA && seenB`), and draws full directional segments across visible crossings.
+  - Fades out cleanly across `Math.max(w.life, 360)` ms.
+- **Red Rover runner toughness option (3 hits)**:
+  - Updated `ADVANCED_GROUPS` option from `Fragile (1 hit)` to `Fragile (3 hits)` for `rrHp`.
+  - Runners take damage across 3 hits (`v.rrHits`), dropping on the 3rd hit rather than 1st hit.
+  - Initialized/reset `u.rrHits = 0` in `rrRespawnUnit`.
+- **Trio synced & BUILD_ID bumped to 247**:
+  - `app/www/index.html`, `index.html`, and `cascade-lanes.html` kept byte-identical.
+
+## 2026-08-14 — Build 248: Red Rover own-zone camping, flinch only on a real body hit
+
+Concurrent session's build 247 was sitting uncommitted in the working tree when this one started (flinch dampening, teleport directional tell, RR 3-hits option, all above) — folded in and bumped past it to 248 rather than racing the same build number.
+
+- **"I still can't run into my own end zone. I should be able to do that, but I shouldn't be able to stay there."** `setMoveOrder` used to reject an ENTIRE move order outright the instant its destination landed in your own end zone (`rrNoCampDestination`) — not a discouragement, an illegal route. Same complaint Ian raised about raid's `deployLocked` on 2026-08-12, same fix: retired the hard veto, extended the existing gentle SPAWN PUSH-OFF (raid's "settle in a zone, get walked one step toward the exit after a grace beat") to Red Rover — but scoped to **your own zone only** (`_pz0.team===u.team`), since an offense runner reaching an ENEMY zone is the scoring objective, not camping, and must never get nudged back out mid-score.
+- **Two bugs found only by actually driving an AI-vs-AI Red Rover match to verify it, not by reading the diff:**
+  - The push-off's own `u.animTo!=null` "is this body currently mid-glide" check never resets — nothing nulls `animTo` back out once an ordinary march step's glide finishes, so it reads "has this body EVER taken a step" forever, not "right now". Silent under the shipped default (teleport clears animFrom/animTo itself and animates off a separate `glidePath`), which is exactly why a raid feature two days old hadn't already surfaced it — it only bites march-mode and forced-march carriers/runners, which Red Rover always is. Bounded the check to the glide's own time window.
+  - `aiPlanUnit`'s own `rrNoCampDestination` avoidance (built specifically so the AI would never hand `setMoveOrder` a destination it would refuse) was still active after the veto above was retired — with nothing left for it to protect against, it just filtered out every own-zone candidate unconditionally. Right at spawn, before a runner has cleared its corner, its ENTIRE reachable set can still be inside its own zone: every candidate scored nothing, the planner picked no destination, and the runner sat frozen. A 400-tick AI-vs-AI regression run made this undeniable — 0 of 12 units moved before the fix, 12 of 12 after, rounds advancing normally again.
+- **"If it breaks a shard, it shouldn't flinch at all. It should only flinch if you hit the body."** The aim-wobble (`flinchVeer`/`v.flinchT`) used to arm on every landed hit unconditionally, before `damageUnit` even determined whether a plate absorbed it. New `armFlinch()` is now called only from the branches where the ray actually reaches a body shard (a bare-facet hit with no plate in front of it, or a heavy round's punch-through past a broken plate) — never from a plate-only absorb. `v.coreJoltT` (the core-light blink) stays unconditional; only the aim wobble is scoped. Verified directly through `damageUnit`: a fresh-armor hit left `flinchT` untouched, a hit that reached a body shard armed it.
+
+Regression: clean 60s six-team real-time AI battle, clean AI-vs-AI Red Rover through 3 rounds with normal movement/scoring flow restored, zero render faults in either.
+
