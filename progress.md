@@ -2944,3 +2944,28 @@ Two items off Ian's handwritten note (free-for-all / wreck match, local), each r
 - Regression: 4-team AI-only real-time match, 2600 frames driven through the real sub-step path with periodic `draw()` — **zero errors, zero render faults**, 2.85x effective speedup (regroup correctly stays 1x), 2 regroups both confirming grace 0.
 
 **MEASURED, REPORTED, NOT BUILT — "AI doesn't seek the other AI ... they flap around until the circle's small enough."** This is the third pass over AI hunting (b238 built it, b240 added the `huntLapseS` hysteresis), so per the standing rule it got a probe instead of a fix. The hunt is NOT dead code and the gradient is NOT pointing nowhere: on a frozen board with both sides blind, `teamKnownEnemyHexFor` correctly returns -1, `aiTarget` returns a **real** enemy hex (its FFA branch is omniscient — nearest living enemy, spotting ignored), and the planned order does close, 14 → 13. The problem is rate. A driven 2-team AI match measured **first spot at 45.9s**, first shot at 46.1s, with the squads *initially moving apart* (14 → 17 hexes over the first 10s) and then closing at roughly **1 hex per 10 seconds** — against a post-contact closing rate several times that. So the 10/hex closing term is active but very nearly cancelled by the other scoring terms (cover, cohesion, spacing, lane fan). That is a scoring-weight question with a real risk of re-triggering the mid-board local-maxima failure the `advBrace` cap was built to make unreachable, so it wants Ian's input before anyone touches a weight.
+
+## 2026-08-15 — Build 252 (COMMITTED, NOT SHIPPED): honest AI search — mechanism fixed, metric did not improve
+
+Ian: "How do you make the computer feel more like an online enemy?" — and he confirmed the note's "AI doesn't seek the other AI" and the "attack-alive bug" are the same complaint. Three design calls were his (AskUserQuestion): **search like a player** (not beeline, not just commit-and-push), **honest intel with fast sharing** (no omniscience), and **leave the contact-assist rotate alone**.
+
+**Held back from TestFlight on purpose.** I told him up front that he had picked the two options that in isolation make contact slower, and that I would say so rather than ship it if the numbers didn't come good. They didn't. Build number bumped anyway so BUILD_ID matches tree content — if a peer session ships this tree it must not claim to be 251.
+
+**What is genuinely fixed (all deterministic, frozen-board verified — not live-sim noise):**
+- **The last omniscient read is gone.** `aiTarget`'s TDM/FFA tail scanned every LIVING enemy with no intel check and returned a real body's hex — and it is reached ONLY when the alliance has spotted nobody, i.e. exactly when the AI should not know anything. (`aiNearestEnemy`, the branch tried first, was made honest long ago; this was the one place still reading through fog.) Now a blind side goes to a place worth CHECKING. New `aiSearchTarget`/`aiSearchCandidates`, alliance-scoped state on `S._aiSearch`, dial `aiSearchHoldS` (10s) on the FEEL DIALS panel.
+- **Dithering root cause, measured.** In teleport mode a finished warp leaves no standing order (the AI command loop's own comment says so), so every trooper reads as orderless every cycle and the planner re-derived a destination roughly once a second. Squads never travelled, they re-picked. The commitment holds a destination across cycles; spotting overrides it instantly.
+- **A real bug found by measuring rather than reading: the squad walked AWAY from its own committed destination.** `standoffPull` — an ENGAGEMENT range, per its own comment "only means something against an enemy you have actually spotted" — was being applied to a search hex, so the squad held station at weapon range from the place it was trying to reach (target pinned to board centre for 10s while its distance to it went 7 → 8). New `_searchAim` flag mirrors the aim ternary exactly and forces the plain closing gradient for a place. Same flag also releases the facing fan while travelling, so a squad walking to a hex no longer all stares at it.
+- Sweep always alternates back through board centre; without that, two sides quartered the board out of phase and 1 run in 6 made no contact at all in 150s.
+
+**What did NOT improve — the honest number.** Controlled A/B in one page, N=14 per arm, movement fix held constant, only the intel model swapped:
+
+| | median | mean | worst | never |
+|---|---|---|---|---|
+| omniscient control | 40.8s | 42.5s | 75.6s | 0 |
+| honest search (this build) | 48.9s | 59.2s | 142.1s | 0 |
+
+Roughly 8s slower to first contact with a longer tail. The earlier "24.3s median" from a 6-run sample was noise — exactly the trap the standing rule warns about, re-confirmed.
+
+**The finding that actually matters, and it is not pathing.** Instrumenting proximity vs spotting: squads spend **tens of seconds within 5 hexes of each other without ever spotting**. Median lag from first-within-5 to first-spot 8.4s, tail 39–72s, and one run sat 33.6s inside 5 hexes and never spotted at all. The omniscient control has a 75s worst case for the same reason. **They are not failing to find each other because they walk badly — they walk into each other and do not look.** That points at vision, not navigation: narrow cones (his own baked `coneMul` 0.75) plus "a marching trooper looks straight down its heading" (the in-game help's own words). The next lever is a dial he owns, which is why this stopped here instead of guessing at a fifth change.
+
+Regression: all 5 objectives init and run 20s of AI-vs-AI, zero errors, zero render faults, no bad hexes; turn-based unaffected (search only feeds real-time planning).
