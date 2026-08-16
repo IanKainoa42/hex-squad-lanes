@@ -3177,3 +3177,23 @@ All three are real sliders in the FEEL DIALS panel, not baked constants — the 
 Measured, six different approach angles, fresh match each: **3 shots to kill, every time** — plate, body shard, core. Real-time is provably untouched in the same run: plate 6, body 3, core 4, 10 shots.
 
 One honest note on "always 3": that holds while every layer is 1 hit deep. Raise any dial and the count becomes geometric rather than fixed — a fresh angle meets a fresh plate — which is the whole reason the shard model is worth having over a hit-point bar. The first measurement in this session read 4 because it reused one match across angles and the free-spinning bearing had already presented a second plate.
+
+## 2026-08-16 — Build 264: retune, because "a little weaker" is not one third as tough
+
+Ian on 263: *"I wanted it to kind of be like real time, just a little weaker, so I'm surprised it mattered."*
+
+Fair. 263 shipped turn-based at 1/1/1 — **3 shots to kill against real-time's 10**. That is not a little weaker, it is a different game, and I got there by treating "two shots and a body shot" as a literal target count and fitting the dials to produce exactly three. The brief was a *relationship* to real-time; I optimised for a number.
+
+Measured shots-to-kill, five approach angles per setting, fresh match each:
+
+| plate/body/core | shots |
+|---|---|
+| 1/1/1 (shipped in 263) | 3–4 |
+| 2/2/2 | 5–7 |
+| **3/2/3 (now default)** | 6–9 |
+| 4/2/3 | 7–11 |
+| real-time 6/3/4 | 10 |
+
+Default is now **3/2/3**. Sliders unchanged, so the number stays Ian's.
+
+Worth recording: the spread widens as the layers thicken — 1/1/1 is a flat 3–4, while 4/2/3 ranges 7–11. That is the shard model doing its job, since a thicker plate makes *which* plate you meet matter more. The "always exactly 3" that 263 measured was not stability, it was the model being squashed until geometry stopped counting.
