@@ -3115,3 +3115,17 @@ Two things made this invisible. `JSON.stringify` renders `Infinity` as `null`, s
 A full audit for this class found five undefined `tb*` calls. The other three — `tbSerializePlan`, `tbSimResolve`, `tbSanitizePlan` — are all behind `tb.phase==='plan'` guards in `tickShotClock`, `tbExpireSimRound` and the `tbready` arm, and the host only ever sets `'active'`, so they are unreachable. Left in place deliberately; noted here so the next session doesn't re-derive it.
 
 Verified: host+guest over a real PeerJS connection, host enters turn-based, guest mirrors phase/round/turn/seat with snapshot age ~90ms and zero faults (before the fix: nothing transmitted at all). 40 snapshots scanned across 400 frames of live play contain no unpackable value. Aim base evaluates finite in turn-based; `renderGameToText` runs again.
+
+## 2026-08-16 — Build 260: the multiplayer heartbeat no longer rides the animation frame
+
+Everything keeping a room alive — the host's ~11Hz snapshot broadcast, the guest's 2s ping, stale-connection reaping, peer reconnect, re-hosting a destroyed peer, and the 10s room-record save — lived inside `loop()`, which only runs when `requestAnimationFrame` fires.
+
+The liveness half already carried the note *"LIVENESS on WALL CLOCK (never frame-dt: a throttled tab or dropped-frame device must not starve its own pings and get reaped while healthy)"*. That guarded the **clock it reads** but not the **driver that runs it**: when the host's page stops getting frames, the wall-clock check never executes at all. So a host whose window is behind another, occluded, or in split view goes completely silent, and a guest in a perfectly healthy room times out at `MP_JOIN_STALE` (6s) and reports the host away.
+
+All of it now runs from one `setInterval(mpTick, 90)`. `loop()` carries no multiplayer at all. This is also what the file's own rule already asked for — `performance.now()` is for budgets, and CLAUDE.md lists "MP liveness and timeouts" as exactly that, so a wall-clock timer is the correct driver rather than an added layer. The vestigial 250ms home-screen branch went with it: it shared the `mp.syncMs` accumulator with the 90ms one, so it had been dead for as long as the 90ms line has sat outside the `onHome` guard.
+
+One self-inflicted detail worth recording: the first cut kept an elapsed-time gate inside `mpTick` (`if(now-last>=MP_TICK_MS)`). That beats against `setInterval`'s own drift — a tick landing at 89ms fails a `>=90` test and waits another full period — and **measured 7Hz against the old 11Hz**. The interval is the cadence; the gate is removed.
+
+Verified: with `requestAnimationFrame` hard-killed on the host so `loop()` executed **zero** times, a guest held a live connection for 22s at 14–81ms snapshot age, no "host away", zero faults. Visible-and-running measures 11Hz, matching the previous loop-driven rate exactly.
+
+**What this does not fix:** a fully suspended iOS app, where timers stop as well. Nothing in JS survives that. It stays covered by the `away` beacon in the `visibilitychange` handler ("Host switched apps — holding your seat…") and by `mpResume`/`mpRejoin` on return.
