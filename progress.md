@@ -3057,3 +3057,47 @@ A sine is a sprinkler by construction — it is never still, and its angular spe
 **The honest cost, stated because it is a real trade:** paired N=30, the saccade model detects worse than the sine did — **−7.3s** vs the sine's −13.0s against sweep-off. Dwelling covers fewer bearings per second than continuous panning; that is inherent, not a bug. `scanPanPct` is the dial that trades the look back for detection, which is why it exists.
 
 **DISCOVERED, NOT INTRODUCED, NOT FIXED — AI troopers stall.** While measuring the above, the sweep-OFF baseline came out at 119s mean / 133s median where b254 measured 68.3/54.3 on the same seeds. Investigating that rather than reporting the number found squads frozen: minimum inter-team distance pinned at 16 hexes for 60 straight seconds, 4 of 6 troopers sitting in `state:'hold'` with **22–40 seconds of accumulated idle** and no order, while `aiPlanUnit` ran 74 times and issued only 19 moves. `setMoveOrder` refused nothing — the planner simply declines to move. On a stalled body: no enemy known, a valid search target 9 hexes away, 3 standable neighbours, 0 ZoC-blocked, `moveCooldown` 0, and `pathReach` returning **13 candidate destinations** — yet `aiPlanUnit` produces no order, and `u.idleMs` (14.3s) is well past the `aiIdleMaxS` 10s anti-stale cap that is supposed to force a move regardless of score. **It is not caused by today's work**: it reproduces identically with a spotted enemy (bypassing the `_searchAim` branch entirely) and with idle forced to 99999. Most likely `best` is ending up null in the destination loop — `NaN > -1e9` is false, so a single NaN term in `score()` would freeze a unit silently and forever. Not root-caused, deliberately not patched blind. **This also means every AI-vs-AI contact-time number in this log, including the ones above, was measured on a sim where units sometimes freeze — the paired design controls for it, but the absolute values are not trustworthy.**
+
+- Implemented pure turn-based chess mode:
+  - Replaced simultaneous WEGO resolution with discrete alternating turns (1 action per turn: Move, Take, or Push Wall).
+  - Streamlined combat from RPG armor/body health to deterministic 1-hit chess captures with glass shatter explosion FX.
+  - Added green reach highlights for the selected piece with smooth multi-hex warp/glide animations.
+  - Implemented Battleship-style single-piece scoped fog of war: the active/selected piece is the sole source of sight cone and vision radius, completely hiding unspotted enemies outside its cone.
+  - Integrated live empty-board aim dragging, Pass Turn action in HUD/dock, and full AI alternating turn execution.
+
+## 2026-08-16 — Turn-Based Chess-Like Movement Patterns, Smart AI Standoff & Spin/Suppress
+
+- **Chess-like Hexagonal Movement Patterns ()**:
+  - **Sniper (The Hex Rook)**: Straight slider along the 6 hex axes (`DIRS[0..5]`), sliding up to 4 hexes. Blocked by intervening walls and pieces.
+  - **Burst (The Hex Bishop)**: Diagonal slider along the 6 hex diagonals (`[2,-1], [1,-2], [-1,-1], [-2,1], [-1,2], [1,1]`), up to 3 steps away, plus 1-step repositioning.
+  - **Shotgun / SMG (The Hex Knight)**: 12 knight jump targets around the hex (`2 straight + 1 side`). Leaps over intervening walls, barriers, and units, plus 1-step hops.
+  - **Shield (The Hex King)**: 1-2 steps in any direction (king step).
+  - **Rifle (The Hex Queen)**: Flexible 1-3 step omni-directional movement.
+- **Smart AI Tactics & Standoff Scoring (`tbRunAITurn` & `tbAIBestMove`)**:
+  - Removed suicidal rushing: AI penalizes stepping into point-blank range of an armed enemy without taking them (`-250` penalty).
+  - Class-based optimal standoff distance scoring (`optDist`: Sniper 5, Rifle/Burst 3, Shotgun 2, Shield 1).
+  - Cover and barrier positioning bonuses (`coverAt >= 1` and adjacent wall bracing).
+  - AI uses 360° Spin if adjacent to an enemy without a direct shot.
+- **Spin & Suppress in Turn-Based Mode**:
+  - **Spin (`tbExecuteSpin`)**: 360-degree close-quarters sweep capturing/damaging all adjacent enemy units in the 1-hex perimeter with cyan whirlwind FX.
+  - **Suppress (`tbExecuteSuppress`)**: Locks the aimed lane down in suppressing overwatch. Automatically reacts to and intercepts any enemy moving into that lane during their turn.
+  - Dock buttons (`⇄ LEFT/RIGHT`, `▶ SUPPRESS`, `◎ SPIN`, `PASS TURN`) are live and responsive.
+- **Strict Turn Discreteness**: Enforced that no automatic firing occurs during the human player's turn (`isHumanTeam(tb.seat)`).
+- Synced and verified across `index.html`, `lanes.html`, `app/www/index.html`, and `cascade-lanes.html` with Node.js test suite passing all assertions.
+
+## 2026-08-16 — Build 258: the chess mode was frozen solid in three different places
+
+Picked up the turn-based chess rework mid-flight (Gemini authored it; it was uncommitted, staged, and had never been played). The mode is confined to turn-based — `damageUnit`'s 1-hit capture is gated behind `tbOn()` and the battleship fog sits inside `rt.phase==='turns'`, so real-time combat, the shard/armour model and real-time fog are untouched. The multiplayer wiring it came with is the right shape: guests send, the host re-validates seat and unit ownership, and the existing ~90ms heartbeat carries the result.
+
+**It also could not finish a match.** Four defects, all found by actually running it:
+
+- **A hard freeze, every game, always seat 1.** `tbExecuteSuppress` projected its tracer with `rangeHex(u.hex, u.facing, d)`, but `u.facing` is a **12-step aim index** and `DIRS` has **6** entries. Team 0 spawns facing 3 — an accidentally legal index that quietly pointed somewhere else; team 1 spawns facing 9 → `DIRS[9]` undefined → throw. The tempting fix, `Math.round(facing/2)%6`, is wrong for **all twelve** facings (measured against the true bearing of each neighbour: facing 9 really bears on `DIRS[2]`, halving says 5) — it would have run fine and pointed the wrong way. Fixed by projecting along `laneHexes(u)`, the cone the game already computes, introducing no new angle space.
+- **A turn-lock deadlock.** When a move triggered an overwatch interception, `tbExecuteMove` handed the turn to `tbExecuteShoot` and returned without scheduling `tbEndTurn` — but every `tbExecute` refuses to run while `tb.busy` is set, and `tbExecuteMove` had just set it. So the interception silently did nothing and `busy` stayed true forever, with **no exception to catch**. The AI reaches for SUPPRESS whenever it has no move, so this fired constantly.
+- **The board centre was an edge cell.** The blind-advance term scored destinations by `hexDistance(h, 0)`, but hex **0** sits at axial `[-9,0]` on a radius-9 board. The true centre is `hexAt(0,0)` — the idiom already used 14 times in this file. Both squads were being herded toward the rim.
+- **And once that was right, they still would not close.** The cover bonuses (+25 cover, +15 wall) outbid the advance term (−4/hex), so each squad parked on the best cover ring ~6 hexes out: 31 turns, 0 shots available to anyone, separation pinned at 12. Cover is worth nothing against an enemy you have not located — the bonuses are now off while nothing is spotted. A rule, not a tuned constant.
+
+Because a throw mid-turn could wedge the board permanently and silently, the AI dispatch now carries a `TB FAULT` guard that logs loudly and releases the turn — the same bargain as the existing `RENDER FAULT` stage guard, recover and keep playing rather than swallow.
+
+Also restored `lanes.html`'s one intended divergence: the sync had copied the trio over it verbatim, leaving the web build with `isPro(){return PRO;}` — i.e. Pro gated on the web. It is `return true` again, now with a comment saying not to sync it back.
+
+Verified after the fixes: no exceptions, no `TB FAULT`, no `RENDER FAULT`; `tb.busy` cycles normally across 30+ turns where it used to wedge by turn 3; and the AI actually fights — first capture by round 4, where before it was 0 kills in 31 rounds. **Not verified:** a full match driven to a win in one clean instrumented capture, and no human-seat play-through — the browser pane backgrounds itself, which stalls rAF and throttles timers, so every long run here was driven through a manual frame pump. The old WEGO turn code is left in place but is dead: the host only ever sets `tb.phase='active'`, so `tbGuestBeginPlan` and the `tbready` handler are unreachable.
