@@ -2990,3 +2990,26 @@ Paired mean difference **−17.7s**; the sweep is faster in 18 pairs, slower in 
 Regression: all 5 objectives, 25s of AI-vs-AI each, zero errors and zero render faults; turn-based confirmed genuinely inert (the guard is on `tbOn()`, the MODE — an earlier `tbLive()` guard would have left the sweep live through all of TB planning, and was only harmless because of which single line calls this); real-time confirmed still sweeping.
 
 Ships as build 253 + web build. Build 252 (honest search, committed 2026-08-15, never shipped) is the base this sits on and goes out with it.
+
+## 2026-08-15 — Build 254: the sweep's phase stops drawing from Math.random, and build 253's headline number was overstated
+
+**Correction to the 253 entry above, found by review before Ian tuned on it.** `scanSweep` seeded each body's phase with `Math.random()`. That is fine in play, but it silently broke the paired experiment that justified the feature: the sweep-OFF arm returns at `amp<=0` *before* the phase line, so the draw happened in the ON arm only, and from the first sweep-eligible unit onward the two arms consumed the shared RNG stream at different offsets. Same board, then free divergence — i.e. exactly the unpaired comparison the pairing existed to avoid.
+
+Phase now derives from the unit's array index times the golden angle (2.399963 rad). No RNG, so both arms consume an identical stream; verified by counting draws per arm. It also deletes the `_scanPh` field, so there is nothing to keep alive across respawn or reconcile in `mpSnap`. Squad phases confirmed still distinct.
+
+**Re-measured, paired, N=30, with a stream-neutral harness:**
+
+| | mean | median |
+|---|---|---|
+| sweep OFF | 68.3s | 54.3s |
+| sweep ON | **55.3s** | **40.9s** |
+
+Paired mean difference **−13.0s** (not −17.7s), faster in 16 pairs, slower in 9, tied in 5. Runs that never made contact inside the 160s cap: off 2, on 3.
+
+So the sweep is a **real but smaller** win than 253 claimed, and the claim that it *beats* the old omniscient AI is withdrawn: omniscient sat at 40.8s median, the swept honest AI at 40.9s — it **matches** the cheating AI while no longer reading positions through fog, which is still the result worth having, just not the one I wrote down.
+
+`scanArcDeg` 28° and `scanPeriodS` 2.4s are **my starting guesses, not harvested from Ian** — they are on the FEEL DIALS panel precisely so he sets them; arc 0 disables the sweep outright.
+
+Regression re-run after the phase change: guards all hold (human never swept, stops on target, hand-aim exempt, arc-0 disables), squad phases distinct, 5 objectives clean, zero render faults.
+
+Build 253 went to TestFlight before this correction and contains the Math.random phase — functionally equivalent in play, but 254 is the honest one and supersedes it.
