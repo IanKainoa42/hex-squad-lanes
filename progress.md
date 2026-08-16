@@ -3159,3 +3159,21 @@ What actually happened is that **real-time mode could not start at all.** The ch
 Full current status of that class: `myOrderedUnits` fixed here; `tbPlannedAimA` and `tbSeatCanAct` fixed in 259; `tbSerializePlan`, `tbSimResolve` and `tbSanitizePlan` remain undefined but sit behind `tb.phase==='plan'` guards the host never sets; `renderTrooperDock` is undefined but both its call sites are `typeof`-guarded, and it never existed in b257 either, so it is dormant rather than broken.
 
 Also carries build 261 (selection no longer resets to your leftmost trooper every turn), which was committed but never deployed.
+
+## 2026-08-16 — Build 263: armour and body shards come back to turn-based, one hit deep
+
+Ian: *"I think we should add back the armor and the body shards, except make him weaker. I don't know; it should take two shots and a body shot."*
+
+The chess rework had `damageUnit` short-circuit on `tbOn()` straight into `captureUnit` — one hit, dead, no armour, no shards, no facing. That gate is gone, so turn-based runs the same three-layer model as real-time: plate → inner body shard → core. **Facing and flanking matter again**, because which plate you meet is geometry, not a roll.
+
+Thinned to his spec rather than reused at real-time weight. All three layers read through single functions, so one edit each covers ring init, repair and the renderer:
+
+- `ringMaxHp()` → `TUNE.tbPlateHp` (1) in turn-based, real-time keeps `ringPlateHp` (6)
+- `bodyShardHp()` → `TUNE.tbBodyHp` (1), real-time keeps `bodyShardHp` (3)
+- the core is `u.hp`, seeded from `UNIT_HP` (3–6) **before** the mode is chosen, so `tbStart` re-seats it to `TUNE.tbCoreHp` (1) and re-seats any ring already built at real-time plate HP
+
+All three are real sliders in the FEEL DIALS panel, not baked constants — the point is that Ian tunes the number, not me.
+
+Measured, six different approach angles, fresh match each: **3 shots to kill, every time** — plate, body shard, core. Real-time is provably untouched in the same run: plate 6, body 3, core 4, 10 shots.
+
+One honest note on "always 3": that holds while every layer is 1 hit deep. Raise any dial and the count becomes geometric rather than fixed — a fresh angle meets a fresh plate — which is the whole reason the shard model is worth having over a hit-point bar. The first measurement in this session read 4 because it reused one match across angles and the free-spinning bearing had already presented a second plate.
