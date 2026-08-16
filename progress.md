@@ -2969,3 +2969,24 @@ Roughly 8s slower to first contact with a longer tail. The earlier "24.3s median
 **The finding that actually matters, and it is not pathing.** Instrumenting proximity vs spotting: squads spend **tens of seconds within 5 hexes of each other without ever spotting**. Median lag from first-within-5 to first-spot 8.4s, tail 39–72s, and one run sat 33.6s inside 5 hexes and never spotted at all. The omniscient control has a 75s worst case for the same reason. **They are not failing to find each other because they walk badly — they walk into each other and do not look.** That points at vision, not navigation: narrow cones (his own baked `coneMul` 0.75) plus "a marching trooper looks straight down its heading" (the in-game help's own words). The next lever is a dial he owns, which is why this stopped here instead of guessing at a fifth change.
 
 Regression: all 5 objectives init and run 20s of AI-vs-AI, zero errors, zero render faults, no bad hexes; turn-based unaffected (search only feeds real-time planning).
+
+## 2026-08-15 — Build 253: the marching/idle look-around sweep — the AI finally finds people
+
+Ian: "build it" — the head-sweep, chosen over turning `coneMul` up or shipping 252 as-is. This is the fix for the bottleneck 252 identified and could not solve: squads walk into each other and don't look.
+
+**New `scanSweep(u)`**, fed into the AI's FACE TARGET (the auto branch of the real-time facing easing), not into `aimAngleOf`. That placement matters twice over: `tryNotice` reads `aimAngleOf(u)` + `coneHalf(...,isMoving(u))`, so sweeping the eased facing genuinely widens what a trooper DETECTS rather than just what it looks like; and because the swept `faceAngle` is what rides `mpSnap` as `_faceT`, a guest eases toward the host's angle and never recomputes the phase — no host/guest divergence about where a cone points. Guards: AI teams only (a human's aim is never swept), never in turn-based, never when hand-aimed, and it stops the instant the trooper acquires a target. Two dials on the FEEL panel — `scanArcDeg` (28°) and `scanPeriodS` (2.4s) — with a per-body random phase so a squad covers more bearings than any one trooper. Arc 0 disables it entirely.
+
+**The first cut was gated to marching only and was mostly wrong.** The theory was that the watch fan already covered everything else — `coverEligible` excludes anything mid-march ("a route holds its own focus for the whole march, deliberately"), so marching looked like the blind spot. Measured over a real pre-contact run, troopers are marching only **33.2%** of the time and sit **idle with no target 66.7%** of it, and while idle the fan hands them ONE sector they then hold for seconds (it is only re-picked when `aiPlanUnit` runs, ~1/s, shared across the squad). Removing the marching gate took AI sweep coverage from 33.2% to **99.9%** of pre-contact time.
+
+**Measuring this honestly took three attempts, and the first two lied.** Unpaired A/B at N=16 said the sweep helped (mean 79.9 → 61.1); a second unpaired A/B at N=18 said it hurt (median 46 → 58.5) — and the OFF arm disagreed with *itself* between the two runs. Time-to-contact ranges from 10s to 240s on identical settings, so at that N the spread simply swamps the effect. Settled it by seeding `Math.random` with an xorshift and running **paired** trials: same seed builds the same board, then the same board is played twice, sweep off and sweep on.
+
+| paired, N=30 | mean | median |
+|---|---|---|
+| sweep OFF | 67.7s | 54.3s |
+| sweep ON | **50.0s** | **39.3s** |
+
+Paired mean difference **−17.7s**; the sweep is faster in 18 pairs, slower in 9, identical in 3; runs that never made contact inside the 160s cap went 2 → 1. For scale, the old **omniscient** AI (the one that read enemy positions through fog) sat at 40.8s median — so an honest AI that looks around now finds people *slightly faster than the cheating one did*, which is the whole point of the exercise.
+
+Regression: all 5 objectives, 25s of AI-vs-AI each, zero errors and zero render faults; turn-based confirmed genuinely inert (the guard is on `tbOn()`, the MODE — an earlier `tbLive()` guard would have left the sweep live through all of TB planning, and was only harmless because of which single line calls this); real-time confirmed still sweeping.
+
+Ships as build 253 + web build. Build 252 (honest search, committed 2026-08-15, never shipped) is the base this sits on and goes out with it.
