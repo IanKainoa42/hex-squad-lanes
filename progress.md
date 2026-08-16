@@ -3129,3 +3129,17 @@ One self-inflicted detail worth recording: the first cut kept an elapsed-time ga
 Verified: with `requestAnimationFrame` hard-killed on the host so `loop()` executed **zero** times, a guest held a live connection for 22s at 14–81ms snapshot age, no "host away", zero faults. Visible-and-running measures 11Hz, matching the previous loop-driven rate exactly.
 
 **What this does not fix:** a fully suspended iOS app, where timers stop as well. Nothing in JS survives that. It stays covered by the `away` beacon in the `visibilitychange` handler ("Host switched apps — holding your seat…") and by `mpResume`/`mpRejoin` on return.
+
+## 2026-08-16 — Build 261: turn-based kept throwing your selection away
+
+Ian: *"How come it always goes back to the rifleman selected when that's not what I want?"*
+
+`tbBeginTurn` re-selects a piece every turn with `S.sel=tbPickSeatSel(seat)`. That is meant to restore the piece you were last using — `tbSeatLastSel[seat]` — and only fall back to `tbOrderedUnits(seat)[0]` when there is nothing remembered. `tbOrderedUnits` sorts your living troopers by screen x and returns the **leftmost**, which for his squad is the rifleman.
+
+Nothing ever wrote the memory. `tbRememberSeatSel()` had exactly one caller left — `tbGuestBeginPlan`, which is dead WEGO code gated on `tb.phase==='plan'` that the host never sets. Its real callers had lived in the WEGO round-transition functions the chess rework replaced. So `tbSeatLastSel` was permanently `{}`, the fallback fired on **every** turn, and the selection snapped back to the same trooper no matter what you picked.
+
+Fixed by calling `tbRememberSeatSel()` at the top of `tbEndTurn`, while `tb.seat` is still the outgoing seat and `S.sel` still that seat's piece — which is exactly the contract the function was written for. It is guarded on `units[S.sel].team===tb.seat`, so the AI assigning `S.sel` to its own pieces during its turn only ever records against the AI's own seat and cannot corrupt yours.
+
+Verified: picked the burst (neither the leftmost default nor the previous pick), passed, let the AI take its turn, and the burst was still selected on the way back — `tbSeatLastSel` reads `{"0":2}`. Previously this was the leftmost trooper every turn.
+
+**Still open, deliberately not changed here:** during the opponent's turn the board is still scoped to your leftmost trooper rather than the piece you picked, because `tbBeginTurn` re-selects for the incoming seat regardless of whose it is, and turn-based fog is scoped to a single piece. Your own turn now restores correctly; the waiting view does not follow yet.
