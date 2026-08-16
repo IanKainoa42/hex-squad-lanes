@@ -3143,3 +3143,19 @@ Fixed by calling `tbRememberSeatSel()` at the top of `tbEndTurn`, while `tb.seat
 Verified: picked the burst (neither the leftmost default nor the previous pick), passed, let the AI take its turn, and the burst was still selected on the way back — `tbSeatLastSel` reads `{"0":2}`. Previously this was the leftmost trooper every turn.
 
 **Still open, deliberately not changed here:** during the opponent's turn the board is still scoped to your leftmost trooper rather than the piece you picked, because `tbBeginTurn` re-selects for the incoming seat regardless of whose it is, and turn-based fog is scoped to a single piece. Your own turn now restores correctly; the waiting view does not follow yet.
+
+## 2026-08-16 — Build 262: real-time mode was broken outright, which is what "happened to Breach"
+
+Ian: *"Also, what happened to Breach?"*
+
+Nothing happened to BREACH. It is intact and works: verified on a hand-built cluster — two troopers shoulder to shoulder against two adjacent walls — the cluster is detected, the radial ring offers the BREACH wedge, `doBreach` fires, and both walls go from standing to open.
+
+What actually happened is that **real-time mode could not start at all.** The chess rework deleted `myOrderedUnits()` and left three live call sites behind it: `startWave()` (line 2052, so *every* real-time match), the trooper cycling keys, and the 1–9 number-key selection. Starting a real-time battle threw `ReferenceError: myOrderedUnits is not defined` immediately. BREACH is real-time only, so from the player's side the mechanic looked like it had been removed — the mode carrying it was dead. Restored verbatim from b257.
+
+**BREACH remains real-time only, by design and unchanged.** `ringActionsFor` opens with `if(tbOn())return out;` and the dock's BREACH button sits in the non-turn-based branch. b255 shipped it that way and explicitly held turn-based breach for a second pass. That part is not a regression; it is simply still on the list.
+
+**The correction that matters more than the fix.** When `tbPlannedAimA` turned up in build 259 I said I had audited "the whole class" of called-but-undefined functions. I had not — I audited identifiers beginning with `tb`, because that was the failure in front of me. `myOrderedUnits` is the same defect, it was sitting in the same commit, and it broke a larger surface than the bug I did catch. The audit is now prefix-free and run against every identifier, with the candidate list resolved at runtime via `typeof` rather than by regex alone (regex over this file yields ~195 candidates, nearly all prose from `//` comments and CSS function names — `rgba`, `translateX`, `calc`; runtime resolution cuts it to the real handful).
+
+Full current status of that class: `myOrderedUnits` fixed here; `tbPlannedAimA` and `tbSeatCanAct` fixed in 259; `tbSerializePlan`, `tbSimResolve` and `tbSanitizePlan` remain undefined but sit behind `tb.phase==='plan'` guards the host never sets; `renderTrooperDock` is undefined but both its call sites are `typeof`-guarded, and it never existed in b257 either, so it is dormant rather than broken.
+
+Also carries build 261 (selection no longer resets to your leftmost trooper every turn), which was committed but never deployed.
