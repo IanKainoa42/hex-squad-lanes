@@ -3364,3 +3364,65 @@ does show up in the SIM number, that is the cut to make. Hordes are already skip
 used everywhere else in this batch — Ian explicitly asked for the automatic switch to the correct
 outside gun, so the auto-flip is the feature. And movement noise emits per march STEP, so a 6-hex
 march leaves a trail of pings rather than one, each refreshing the hold.
+
+## Build 272 — the ring kills you, and nothing stops to tell you about it
+
+Ian: *"The regroup ring that pauses everybody shouldn't just knock you in, which it used to do,
+tossing you across the map. It should kill you if you're on the ring, and there shouldn't be a
+warning. The only warning should be the orange blinking ring on the outside, but you should be able
+to play through. Nothing changes except that if you're on the edge when the hex blows up, you die,
+fall off, or whatever. There should be no breaks or regroup period during that time."*
+
+**The cascade and the pause were the same event, and that was the bug.** `cascadeActive()` read
+`rt.phase==='regroup'`, so the ring could only fall while the sim was frozen, movement was locked
+and a Ready gate was on screen. The pause was doing the teaching and the ring was doing nothing:
+whoever it caught got scrambled one hex inward and lived. Two earlier models both refused to let it
+be dangerous — the original point-reflected a caught trooper through board centre (read as a random
+teleport bug, 2026-07-29), its replacement added the "ring never kills outright" safety.
+
+Now: the collapse rides its own clock (`rt.cascading`/`rt.cascMs`) inside the live combat tick, the
+phase never changes, and standing on the ring when it goes is fatal. Ring deaths route through
+`captureUnit` with `shooterIndex -1` — the single death chokepoint, so the event feed, flag drop,
+occupancy index and wipe check all fire as they do for a shot kill, and no team is credited because
+the board did it. New `rollWave()` turns the wave over without touching running, orders or aim.
+
+**Deliberately unchanged pace.** `cascadeDur()` is the same 15s-tightening-2.5s-per-shrink-to-a-6s
+floor curve `regroupDur()` always used, and the warning lead stays 15s — both now dials
+(`TUNE.ringCollapseS`, `TUNE.ringWarnS`) rather than re-guessed numbers. The ring falls at exactly
+the speed it always did; only the pause and the lethality changed.
+
+**Three things that would have broken silently:**
+- `shrinkArmed()` needed `||rt.cascading`. The wave clock resets to 0 when the collapse starts, so
+  the `(waveMs()-phaseMs)<warn` test flips false and **the orange blink would have switched off at
+  the exact moment the ring began blowing up** — extinguishing the one warning Ian allows.
+- `finishCascade()` is the only place `rt.shrink++` happens and it was reachable only via
+  `startWave()`, which the shrinking objectives no longer call at a wave boundary. Without
+  `rollWave`'s collapse ending in it, the same ring cascades forever.
+- `rt.cascading`/`cascMs`/`cascDone` ride `mpSnap` now. Only the host simulates, but every client
+  computes `fallenRing`/`liveRadius`/`warnRing` locally — the cascade used to be derivable from
+  `phaseMs+shrink`; on its own clock it is not, and an unsynced guest stands on deleted hexes.
+
+**Measured, not assumed.** `tools/test-ring-collapse.js` drives a full AI-vs-AI TDM match to
+completion (seeded, GT stepped by hand because `updateSim` never advances it): 6 collapses, shrink
+commits exactly once per collapse, 5 ring kills all reaching the event feed, **0 regroup ticks, 0
+paused ticks**, 0 unit-ticks alive on a fallen hex, warning ring lit every collapse tick, match
+terminates. Scenario B proves zomboids/ctf/raid keep their regroup and never cascade. Scenario C
+puts a real human seat mid-collapse and pairs every reading against a no-collapse baseline: reach
+15→15 hexes (movement fully available), never frozen, no banner, no Ready gate, sim running, and the
+blink count drops 42→39 as hexes fall.
+
+Two fixes fell out of the measurement: the collapse now ends **on the last hex rather than on the
+clock** (`cascadeCount` spreads the ring over len+1 slots, so ~350ms per collapse ran with the whole
+ring already down and `shrinkArmed` true with nothing to blink — 102 ticks measured), and
+`warnRing` excludes already-fallen hexes (the draw loop tests it first, so a half-collapsed ring was
+painting as fully intact). `fallenRing` moved from an O(ring) `indexOf` to a Set — it now runs in
+live combat inside every `canStand` in AI scoring and three draw loops per frame, not in a frozen
+regroup.
+
+**Camera:** the `viewCamera`/`stepCamera` regroup freezes go dead in TDM because TDM no longer has a
+regroup. Ian filed three reports about camera motion during the collapse; live combat legitimately
+tracks the squad, so this is deliberate, not an oversight.
+
+**Open question for Ian:** the in-match tip lives inside the regroup toast, so TDM/Wreck no longer
+shows tips. Not replaced with a collapse-time toast on purpose — that would be exactly the warning
+he asked to remove. Zomboids/raid/ctf still show them.
