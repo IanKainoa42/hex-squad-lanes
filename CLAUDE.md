@@ -74,7 +74,8 @@ gh api repos/IanKainoa42/<repo>/pages --jq .html_url                # is this re
 
 **Verify what SHIPPED, not what you committed.** With a second writer, "I committed X" does not imply "build N contains X" — the archive is built from the WORKING TREE, not `HEAD`. After every `ship_upload`:
 ```
-md5 -q "$(ls -dt ~/Library/Developer/Xcode/Archives/*/*.xcarchive | head -1)/Products/Applications/App.app/public/index.html"
+ARCH=$(ls -dt ~/Library/Developer/Xcode/Archives/*/*.xcarchive | head -1)
+md5 -q "$ARCH/Products/Applications/Hex Squad Tactics.app/public/index.html"
 git show HEAD:app/www/index.html | md5 -q
 ```
 Equal means the build is exactly that commit. Also check `fastlane ios asc_build_status` for the real max build number before bumping — another session may have shipped while you worked.
