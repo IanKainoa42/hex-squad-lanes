@@ -48,7 +48,7 @@ user-generated content, so there is nothing for a user to type or upload.
 In-app purchase: one optional non-consumable unlock, "Pro" (hexsquad_pro_unlock, $3.99).
 The core game is fully playable free (2-team battles, preset squads, Wreck/TDM, turn-based,
 and online 1v1 Wreck, plus the Zomboids horde co-op). Pro unlocks extra content: 3–6 player
-free-for-all, 2v2 and 2v2v2, custom squads, and the CTF / Raid / Red Rover objective modes
+free-for-all, 2v2 and 2v2v2, custom squads, and the CTF / Flag Raid / Rover objective modes
 (online too). Purchases run
 through RevenueCat / StoreKit; a Restore Purchase button is provided on the paywall.
 
@@ -95,7 +95,8 @@ Configure ONE in-app purchase to match the shipping build:
 - **Price:** $3.99 (Tier accordingly)
 - **RevenueCat:** entitlement `pro`; public SDK key already wired in code (`RC_API_KEY`, appl_…).
 - **Display name (suggested):** `Hex Squad Tactics — Pro Unlock`
-- **Description (suggested):** `One-time unlock. Adds 3–6 player free-for-all, 2v2 and 2v2v2 team battles, custom squads, and the CTF, Raid, and Red Rover objective modes — playable solo and online.`
+- **Description (45 char max — pushed to ASC 2026-08-16):** `All formats, custom squads, all objectives.`
+- **Display name (30 char max — pushed to ASC):** `Hex Squad Tactics - Pro Unlock`
 - The IAP must be **submitted/approved alongside the app build**, or the paywall shows an empty offering.
 
 ### Free vs. Pro (what the code actually gates — `PRO_GATES`)
@@ -103,7 +104,7 @@ Configure ONE in-app purchase to match the shipping build:
 |---|---|---|
 | Teams | 2-team, plus Zomboids co-op | 3 / 4 / 5 / 6-player FFA, 2v2, 2v2v2 |
 | Squads | Preset loadouts | Custom squads |
-| Objectives | Wreck / TDM **and Zomboids** | CTF, Raid, Red Rover |
+| Objectives | Wreck / TDM **and Zomboids** | CTF, Flag Raid, Rover |
 | Turn-based | ✅ Free | (free) |
 | Multiplayer | ✅ Free — content capped at 1v1 Wreck | All formats/modes online |
 
@@ -148,7 +149,7 @@ The three category values are verified to exist in `GET /appCategories` (2026-08
 `GAMES_ACTION`
 
 ## App Review Phone
-`REPLACE_WITH_YOUR_PHONE`
+`7608597636`
 > App Review contact phone. ASC requires it for a first submission and it is the one field
 > nobody can fill in for you. `build-metadata.py` refuses to run while this reads
-> `REPLACE_WITH_YOUR_PHONE`, so a submit cannot silently go out without it.
+> `REPLACE_WITH_YOUR_PHONE`, so a submit cannot silently go out without it. Supplied by Ian 2026-08-16.
