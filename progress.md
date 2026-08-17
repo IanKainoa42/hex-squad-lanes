@@ -3340,3 +3340,27 @@ outrank it.
 two blind spots logged above). 7 draw frames across the cut's whole lifetime including the MP-applied
 shape and a dead-breacher frame: zero render faults. MP payload scanned for non-finite values (the
 b259 BinaryPack trap): clean.
+
+**Post-review fixes (same build).** Two things a review pass caught before upload:
+
+- **The breach stun exempted the wrong set.** It exempted `men` — the chain `breachChain()` walks —
+  but that function filters on `v.team!==team`, i.e. EXACT team. In co-op (`4-2v2`, `6-2v2v2`,
+  `zomboids`, all of which map two team numbers into one alliance) your partner sits on a different
+  team number in the same alliance, so **every co-op breach would have frozen your own partner for
+  three seconds** — the exact broken-follow-through this batch exists to fix. Now exempts by
+  `allyOf`. Verified in `4-2v2`: ally (team 1, alliance 0) takes 0ms, enemy (team 2, alliance 1)
+  takes 3000ms. Same defect shape as the b155 co-op "bullets stop" bug — exact-team gating where
+  the rule is alliance-based.
+- `brc` is falsy rather than `[]` when no cut is in flight, so the idle case costs nothing on a
+  snapshot that ships ~11x/second.
+
+**Noise perf, measured rather than assumed.** The worry was that `emitNoise` on the fire path is an
+O(n) scan per round, and a volley is several rounds. Measured in-browser: **0.38µs per emit at 12
+units, 4.09µs at 160**. A 3-round shotgun volley at horde scale is ~12µs against a 16,667µs frame
+budget — flat. Left per-round rather than pre-optimised to once-per-volley; if a horde wave ever
+does show up in the SIM number, that is the cut to make. Hordes are already skipped as listeners.
+
+**Known, deliberate:** `breachHandFor` overwrites `u.hand` without the `focusSource==='user'` guard
+used everywhere else in this batch — Ian explicitly asked for the automatic switch to the correct
+outside gun, so the auto-flip is the feature. And movement noise emits per march STEP, so a 6-hex
+march leaves a trail of pings rather than one, each refreshing the hold.
