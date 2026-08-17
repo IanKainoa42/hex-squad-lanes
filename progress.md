@@ -3197,3 +3197,61 @@ Measured shots-to-kill, five approach angles per setting, fresh match each:
 Default is now **3/2/3**. Sliders unchanged, so the number stays Ian's.
 
 Worth recording: the spread widens as the layers thicken — 1/1/1 is a flat 3–4, while 4/2/3 ranges 7–11. That is the shard model doing its job, since a thicker plate makes *which* plate you meet matter more. The "always exactly 3" that 263 measured was not stability, it was the model being squashed until geometry stopped counting.
+
+## 2026-08-16 — build 266–268: battle setup rework, and the 1.0 listing actually filled in
+
+**Battle setup is one screen.** The wizard's three steps (Format / Squad / Arena) collapse into
+Game → Teams → Squad → Play, with seats, AI skill, teammates and walls in Advanced. The order is
+the point: `newGame()` lets the OBJECTIVE overrule format, mode and tempo, so asking for teams
+first meant the second thing you picked could silently throw away the first. That was a real bug —
+Rover and Turn-based could both read as selected while the mode had already been coerced to
+teleport, because `applySetupChange` only re-rendered for format and squad. It re-renders on every
+change now, and a row the objective forbids is not drawn at all rather than drawn stale.
+
+**The cards animate.** New `SETUP_ART` block: each card is a small canvas running a diagram of what
+it selects. Team cards put one pip per squad on the corner it spawns on and blink at 1 Hz, one
+ALLIANCE group per beat — so 1v1 alternates, 2v2 blinks allies together, 6-FFA chases the ring. The
+pattern is derived from `FORMATS[].ally`, not hand-written per card. Squad cards paint the whole
+squad ONE colour that cycles the teams in play (a squad is one team; class is carried by the
+silhouette). It runs on its own rAF off `performance.now()` — deliberate, documented in the block
+header — and self-heals: the loop stops the instant `sheet-open` is gone, by any path.
+
+**Baked, per Ian:** tempo is always Fast (picker gone, CTF's pin to Normal gone with it) and blast
+knockback is no longer a choice. `rrRoundS` was measured at Slow, so Rover rounds now run shorter
+than that dial's own comment claims. **Renamed:** "Red Rover" → "Rover" everywhere, and the
+objective card reads FLAG RAID, which is what `objectiveLabel()` always called it.
+
+**Music trimmed 97MB → 27MB** — one variant of ten songs. Most of the download was duplicate Suno
+takes of the same track.
+
+**Three live-match fixes (268).** Turn start no longer yanks the selection onto a remembered
+trooper (it keeps yours, or selects nothing). New `zoomCalm` dial stops the camera re-zooming for
+every tiny reframe — measured, 20s of sub-threshold jitter now produces exactly 0 drift.
+`wreckTarget()` divides by alliance count instead of sitting at a flat 21 (2→21, 3→14, 4→11, 6→7);
+a 4-way had run ~900 turn-based rounds with the top score on 14.
+
+**NOTE on match length:** the target was only half of it. Turn-based defaults are plate 3 + body 2
++ core 3, i.e. eight hits through the SAME facet to kill, and shots scatter across facets. Ian's
+match scored ~1 point per 26 rounds. The three `Turn-based —` dials are the lever.
+
+### App Store 1.0 — the listing is filled in
+Went from 11 blockers to 1. Age rating declared honestly (cartoon violence Infrequent/Mild → 9+,
+was NONE → 4+), content rights declared, Pro IAP given its $3.99 price schedule, en-US
+localization and App Review screenshot, description/keywords/promo/support+privacy URLs pushed,
+categories and copyright set, review contact + phone filled in, build 268 attached, and 10 fresh
+screenshots (5 iPhone 6.9", 5 iPad 13") shot off 268. **Only the App Privacy questionnaire is
+left, and it is web-UI only.** Nothing has been submitted for review.
+
+**`fastlane deliver` DOES NOT WORK on this app's first version** — it dies in
+`Spaceship::ConnectAPI::Models.parse` with `[!] No data`, and the standalone `deliver` CLI has no
+credentials at all ("Unauthorized Access") because the lanes are what build the api_key from
+AuthKey.json. The whole metadata push therefore goes through the ASC REST API directly. Two traps
+found doing it: `whatsNew` is rejected on a first version (409 STATE_ERROR — there is no previous
+release to describe), and `/v1/apps/{id}/builds` does not return `processingState` in its default
+fieldset, so filter builds via `/v1/builds?filter[app]=…` instead. A `ship_metadata` lane was added
+to the Fastfile for the screenshot staging, but **`app/ios/` is gitignored — that lane is not in
+version control and will vanish if the Capacitor project is regenerated.**
+
+**Simulator note:** WebDriverAgent would not start on an iPad Pro 13 (M4) sim on either the 26.5 or
+27.0 runtime; an iPad Pro 13 **(M5)** on 26.5 worked. Separately, the first synthetic tap after
+`simctl launch` gets eaten and backgrounds the app on every device — relaunch and tap again.
