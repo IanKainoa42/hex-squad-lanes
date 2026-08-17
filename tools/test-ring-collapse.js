@@ -63,6 +63,10 @@ function assert(value, message) {
     const out = {
       shrinkSteps: [],             /* rt.shrink value each time it changes */
       shrinkIncs: 0,               /* collapses that committed a shrink */
+      kills: [], killsWithAnEscape: 0, killsWarned3s: 0,
+      endsCommitted: 0,           /* collapse ended AND committed its shrink */
+      endsByRoundReset: 0,        /* collapse ended because a Wreck round closed under it */
+      endsUnexplained: 0,         /* neither -- a collapse that silently vanished */
       roundResets: 0,              /* Wreck round resets (shrink back to 0) */
       cascadeRuns: 0,              /* rt.cascading false->true transitions */
       cascadeEnds: 0,              /* true->false */
@@ -80,11 +84,23 @@ function assert(value, message) {
     /* count ring kills at the source: shooterIndex -1 is "the board did it" */
     const realCapture = window.captureUnit;
     window.captureUnit = function (vi, si, msg, quiet) {
-      const before = units[vi] && units[vi].alive;
+      const v = units[vi], before = v && v.alive;
+      /* FAIRNESS READ, taken at the instant of death: did this trooper have a way off the ring, and
+         how long had it been standing on a hex it could SEE was about to go? A ring kill only proves
+         lethality works; it does not prove the kill was earned. If a victim had an open inward
+         neighbour and seconds of orange warning, the AI chose to stand there (an AI bug under the
+         "AI is the reference implementation" rule). If it had neither, the warning window is too
+         short and that is Ian's ringWarnS dial to set, not ours. */
+      let esc = 0;
+      if (before) for (const k of adj[v.hex]) if (hexRing(k) < hexRing(v.hex) && canStand(k, vi)) esc++;
+      const warned = before ? Math.round((v._warnMs || 0)) : 0, mcd = before ? Math.round(v.moveCooldown || 0) : 0;
       const evBefore = (typeof eventLog !== 'undefined' && eventLog) ? eventLog.length : 0;
       realCapture(vi, si, msg, quiet);
       if (before && units[vi] && !units[vi].alive && !units[si]) {
         out.ringKills++;
+        out.kills.push({ escapeHexes: esc, warnedMs: warned, moveCooldownMs: mcd });
+        if (esc > 0) out.killsWithAnEscape++;
+        if (warned >= 3000) out.killsWarned3s++;
         if ((typeof eventLog !== 'undefined' && eventLog) && eventLog.length > evBefore) out.ringKillEvents++;
       }
     };
@@ -93,6 +109,7 @@ function assert(value, message) {
     let lastShrink = rt.shrink || 0, lastCasc = !!rt.cascading;
 
     for (let t = 0; t < MAX && !S.over; t++) {
+      const shrinkAtTickStart = rt.shrink || 0, wreckAtTickStart = rt.wreckRound || 1;
       GT += DT;                     /* THE TRAP: updateSim does not advance the virtual clock */
       updateSim(DT);
       out.ticks++;
@@ -105,7 +122,21 @@ function assert(value, message) {
         if ((rt.shrink || 0) > lastShrink) out.shrinkIncs++; else out.roundResets++;
         lastShrink = rt.shrink || 0; out.shrinkSteps.push(lastShrink);
       }
-      if (!!rt.cascading !== lastCasc) { lastCasc = !!rt.cascading; lastCasc ? out.cascadeRuns++ : out.cascadeEnds++; }
+      if (!!rt.cascading !== lastCasc) {
+        lastCasc = !!rt.cascading;
+        if (lastCasc) out.cascadeRuns++;
+        else {
+          /* CLASSIFY every collapse end. A collapse that finished commits exactly one shrink. One
+             interrupted by a Wreck round closing under it commits none -- wreckNextRound resets
+             shrink to 0 and clears the flag, which is correct. Anything in neither bucket is a
+             collapse that silently vanished, i.e. doomedRingR() never advanced and the same ring
+             would cascade forever -- the exact failure the shrink-commit guard exists to catch. */
+          out.cascadeEnds++;
+          if ((rt.shrink || 0) > shrinkAtTickStart) out.endsCommitted++;
+          else if ((rt.wreckRound || 1) !== wreckAtTickStart) out.endsByRoundReset++;
+          else out.endsUnexplained++;
+        }
+      }
       if ((rt.wave || 0) > out.maxWave) out.maxWave = rt.wave || 0;
       if (doomedRingR() <= 3) out.shrinkFloorReached = true;
 
@@ -114,7 +145,8 @@ function assert(value, message) {
         for (let k = 0; k < cells.length; k++) if (warnRing(k)) lit++;
         if (lit > 0) out.warnLitTicks++; else out.warnRingDarkDuringCascade++;
       }
-      for (const u of units) if (u.alive && fallenRing(u.hex)) out.standingOnFallen++;
+      for (const u of units) { if (u.alive && fallenRing(u.hex)) out.standingOnFallen++;
+        if (u.alive && warnRing(u.hex)) u._warnMs = (u._warnMs || 0) + DT; else u._warnMs = 0; }
     }
 
     out.over = !!S.over; out.winner = S.over ? S.winner : null;
@@ -131,12 +163,21 @@ function assert(value, message) {
   assert(errors.length === 0, `page/console errors:\n${errors.join('\n')}`);
   assert(r.cascadeRuns > 0, 'the ring never started collapsing in a full TDM match');
   assert(r.shrinkIncs > 0, 'rt.shrink never advanced -- the same ring would cascade forever');
-  assert(r.shrinkIncs === r.cascadeEnds,
-    `shrink must commit exactly once per finished collapse: ${r.cascadeEnds} ended vs ${r.shrinkIncs} shrinks`);
+  assert(r.endsUnexplained === 0,
+    `${r.endsUnexplained} collapse(s) ended without committing a shrink and without a round reset -- doomedRingR() never advances and the same ring cascades forever`);
+  assert(r.endsCommitted + r.endsByRoundReset === r.cascadeEnds,
+    `every collapse end must be classified: ${r.endsCommitted}+${r.endsByRoundReset} != ${r.cascadeEnds}`);
+  assert(r.endsCommitted === r.shrinkIncs,
+    `a shrink committed outside a finishing collapse: ${r.shrinkIncs} shrinks vs ${r.endsCommitted} finished collapses`);
   assert(r.regroupTicks === 0, `TDM entered the regroup phase for ${r.regroupTicks} ticks -- there must be no break`);
   assert(r.pausedTicks === 0, `combat stopped running for ${r.pausedTicks} ticks mid-match`);
   assert(r.ringKills > 0, 'no trooper was ever killed by the ring -- lethality is not reachable');
   assert(r.ringKillEvents === r.ringKills, `ring kills must all reach the event feed: ${r.ringKillEvents}/${r.ringKills}`);
+  /* Reported, deliberately NOT asserted: these are Ian's feel numbers, not correctness. Printed so a
+     future change that makes the ring unfair (nobody ever had an out) is visible instead of silent. */
+  console.log(`  fairness: ${r.killsWithAnEscape}/${r.ringKills} ring kills had an open inward hex, `
+    + `${r.killsWarned3s}/${r.ringKills} had 3s+ of orange warning underfoot`);
+  console.log('  per-kill: ' + JSON.stringify(r.kills));
   assert(r.standingOnFallen === 0, `${r.standingOnFallen} unit-ticks spent alive on a fallen hex`);
   assert(r.warnLitTicks > 0, 'the orange warning ring was never lit during a collapse');
   assert(r.warnRingDarkDuringCascade === 0,
@@ -220,6 +261,59 @@ function assert(value, message) {
     assert(st.ready === false, `Ready gate shown ${label} the collapse`);
     assert(st.lit > 0, `warning ring dark ${label} the collapse -- it is the only warning there is`);
   }
+
+
+  /* ---- SCENARIO D: a network event must never execute a squad ----
+     Regression for a bug introduced in build 272 and fixed in 273. enterRegroup() called
+     finishCascade() to avoid stranding a half-fallen ring, but finishCascade's remainder loop runs
+     hexFalls() over the rest of the ring -- and hexFalls now KILLS. mpMigrateReform() -> enterRegroup()
+     is reachable mid-collapse, so a host dropping during the collapse window instantly killed every
+     trooper still standing on the ring. Migration is supposed to RESET the fields a regroup resets;
+     killing squads is destruction, not a reset. */
+  const dScen = await page.evaluate(() => {
+    let seed = 4242; Math.random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    setPro(true);
+    settings.objective = 'tdm'; settings.mode = 'march'; settings.board = 7; settings.players = 2;
+    settings.seats = [false, false, true, true, true, true]; mp.active = false;
+    newGame(); cullLobbyDummies(); setScreen('battle'); S.ai[0] = true; S.ai[1] = true;
+    startWave(); rt.countdownMs = 0; rt.running = true;
+    for (let t = 0; t < 30; t++) { GT += 50; updateSim(50); }
+    rt.phaseMs = waveMs() - 100;
+    for (let t = 0; t < 40 && !rt.cascading; t++) { GT += 50; updateSim(50); }
+    /* park a living trooper squarely on a not-yet-fallen hex of the collapsing ring */
+    const doomed = doomList().filter(k => !fallenRing(k) && !cells[k].wall);
+    const vi = units.findIndex(u => u.alive);
+    if (vi < 0 || !doomed.length) return { setupFailed: true, cascading: !!rt.cascading, doomed: doomed.length };
+    units[vi].hex = doomed[Math.floor(doomed.length / 2)]; occTouch();
+    const out = {
+      cascadingBefore: !!rt.cascading, onRing: hexRing(units[vi].hex) === doomedRingR(),
+      aliveBefore: units.filter(u => u.alive).length,
+      shrinkBefore: rt.shrink || 0, victimAliveBefore: units[vi].alive
+    };
+    enterRegroup();                    /* exactly what mpMigrateReform does on a host drop */
+    out.aliveAfter = units.filter(u => u.alive).length;
+    out.victimAliveAfter = units[vi].alive;
+    out.shrinkAfter = rt.shrink || 0;
+    out.cascadingAfter = !!rt.cascading;
+    out.phaseAfter = rt.phase;
+    /* with the collapse abandoned rather than committed, the ring must read WHOLE again */
+    out.ringWholeAgain = doomList().every(k => !fallenRing(k));
+    out.victimOnFallenHex = fallenRing(units[vi].hex);
+    return out;
+  });
+  console.log('D ' + JSON.stringify(dScen));
+  assert(!dScen.setupFailed, 'scenario D could not park a trooper on a collapsing ring');
+  assert(dScen.cascadingBefore && dScen.onRing, 'scenario D victim was not on a live collapsing ring');
+  assert(dScen.victimAliveAfter === true,
+    'a host-migration regroup KILLED a trooper standing on the collapsing ring -- a network event must never execute a squad');
+  assert(dScen.aliveAfter === dScen.aliveBefore,
+    `host-migration regroup killed ${dScen.aliveBefore - dScen.aliveAfter} trooper(s)`);
+  assert(dScen.cascadingAfter === false, 'the collapse flag survived enterRegroup');
+  assert(dScen.shrinkAfter === dScen.shrinkBefore,
+    'an abandoned collapse committed its shrink -- the ring would vanish without ever finishing');
+  assert(dScen.ringWholeAgain, 'the ring did not read whole again after the collapse was abandoned');
+  assert(dScen.victimOnFallenHex === false, 'the victim was left standing on a hex the board still calls fallen');
+  console.log('  migration mid-collapse: nobody died, ring reads whole, shrink uncommitted');
 
   console.log('\nPASS  live lethal ring collapse: '
     + `${r.cascadeRuns} collapses, shrink ${r.shrinkSteps.join('->')}, ${r.ringKills} ring kills, `

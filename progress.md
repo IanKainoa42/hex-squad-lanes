@@ -3426,3 +3426,50 @@ tracks the squad, so this is deliberate, not an oversight.
 **Open question for Ian:** the in-match tip lives inside the regroup toast, so TDM/Wreck no longer
 shows tips. Not replaced with a collapse-time toast on purpose — that would be exactly the warning
 he asked to remove. Zomboids/raid/ctf still show them.
+
+## Build 273 — a network event must never execute a squad
+
+**A bug 272 introduced, caught in review before Ian played it.** 272's `enterRegroup()` opened with
+`finishCascade()` so a regroup entered mid-collapse wouldn't strand a half-eaten ring. But
+`finishCascade()`'s remainder loop runs `hexFalls()` over the rest of the ring — and `hexFalls` now
+KILLS. The only caller that reaches there mid-collapse is `mpMigrateReform()`, so **a host dropping
+during the ~15s collapse window instantly executed every trooper still standing on the ring.** The
+wave-end branch can't hit it (`!ringShrinks()` there, so `cascadeActive()` is false), which made
+migration the single path and the fix clean.
+
+`enterRegroup` now ABANDONS a collapse in flight rather than resolving it — drop the flags, don't
+commit `rt.shrink`. The ring reads whole again, nothing strands, the next wave-end re-collapses it,
+and deaths that already happened during live play stand. Migration's own premise is landing on a
+boundary that *resets* the fields a regroup resets; killing squads is destruction, not a reset, and
+before the lethality change that same path slid them inward.
+
+Scenario D in `tools/test-ring-collapse.js` is the regression: park a living trooper on a
+not-yet-fallen hex of a live collapsing ring, call `enterRegroup()` (exactly what a host drop does),
+and assert nobody died, the ring reads whole, and the shrink stayed uncommitted.
+
+**Also hardened the shrink-commit assertion.** It was `shrinkIncs === cascadeEnds`, which failed
+once a Wreck round happened to close mid-collapse — `wreckNextRound` legitimately clears the flag
+without committing a shrink. Every collapse end is now *classified* as committed / ended-by-round-
+reset / unexplained, and `unexplained` must be 0. That is the assertion that actually catches
+"doomedRingR() never advanced and the same ring cascades forever"; the old one was just noisy.
+
+**Fairness, measured rather than assumed** (reported by the test, deliberately not asserted — these
+are feel numbers): across a full match, **11 of 14 ring kills had an open inward hex** and **10 of 14
+had 3s+ of orange warning underfoot**, with `moveCooldown` 0 in almost every case. Two victims had
+been standing on a blinking hex for **18 seconds**. So the ring is not killing trapped troopers, it
+is killing bots that never re-planned: `warnRing(h)` gives `sc-=40` on *destination* scoring, so a
+bot already in a good firing position has no trigger to leave the ground about to vanish. Under the
+"AI is the reference implementation" rule that is an AI defect, not a difficulty setting — flagged
+for Ian rather than fixed here, because how hard a bot should flee is a feel call.
+
+**Verified visually on the real frame loop**, not just `updateSim` (headless Chromium throttles rAF;
+the existing tests all drive the sim by hand, which is why this needed
+`--disable-renderer-backgrounding`). Mid-collapse at 18/42 fallen: the gone arc is fully dark, the
+surviving arc still blinks amber, combat clock running at 84s, no banner, no Ready gate, tracers and
+fire lanes live, and "Rose Rifle goes down with the collapsing ring" in the feed.
+
+**Pre-existing, not from this batch:** `#eventFeed` and `#phasePod` overlap (both anchored x=10,
+y≈8). Confirmed by giving both builds identical feed content — byte-identical rects on each. This
+change only makes it *visible* more often in TDM, because the wave rollover adds a feed line where
+there used to be a regroup banner. `tools/test-turn-simultaneous.js` and
+`tools/test-shape-sheet-ports.js` also fail on main, identically before and after this change.
