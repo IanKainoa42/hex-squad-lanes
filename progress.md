@@ -3288,3 +3288,55 @@ banking ~7 points (so 21 ≈ three rounds), but variance is enormous — one see
 130s, another completed none in 300s. That spread swamps any class-vs-class signal, so loadout
 balance is **not measurable this way at current lethality**. Same conclusion as the 268 match-length
 work, reached from the other end.
+
+## Build 271 — being shot makes you alert, breach follows through, and the board has ears
+
+Three asks from Ian in one pass (2026-08-17).
+
+**1. "When a trooper gets shot ... it should know the direction it was shot from and look and
+inspect that direction."** The knowing half already worked — `damageUnit` has stored
+`lastThreatHex`/`lastThreatShooter` and pinned facing for a long time. The *inspecting* half was
+blocked by exactly one line in `scanSweep`: it bailed to 0 while `underFireMs` was live, on the
+reasoning that "being shot at points you at the threat; that outranks looking around". Half right —
+the pin is correct, but bailing made the pin the WHOLE reaction: snap to one exact hex, stare dead
+still for four seconds, resume idling. Measured before/after at `scanPanPct=0`: **0° of sweep under
+fire → 28°** (calm is 14.8°). The two never conflicted, because `scanSweep` returns an OFFSET that
+the easing block adds to `aimAngle(u.facing)` — the body holds the threat bearing while the eyes
+work the ground around it. Stun still bails (rocked = frozen). New dials `searchArcMul` (1.9) and
+`searchPeriodMul` (0.55). Cannot touch a hand-aimed trooper: `focusSource==='user'` still returns 0,
+so b237 is intact — Ian confirmed he was watching AI + his uncommanded squad.
+
+**2. Breach follow-through.** Four separate defects, all confirmed:
+- *"They don't even look the right way"* — the code took `interior[0]` and `interior[last]` under a
+  comment claiming each breacher took "the hex furthest from the other's side". But `interior` is a
+  **BFS flood in ring order**, so the last element is just the deepest hex straight ahead. Both
+  breachers stared down the middle. `breachPosts()` now projects every interior hex onto the axis
+  perpendicular to the breach and hands each breacher the extreme on its own side — verified, the
+  two posts land at lateral signs −1 and +1.
+- *Handedness* — nothing ever touched `u.hand`. `breachHandFor()` picks the shoulder whose barrel
+  bends AWAY from the wall being hugged (ground truth: `gunBendFacets`, 'R' bends clockwise).
+- *"Ready to suppress"* — breachers now actually suppress into their arc on the blow.
+- *The cut* — the wall no longer vanishes on the press. Both breachers burn lasers into their own
+  wall hex for `TUNE.breachCutS` (1.2s) and only then does it blow. **Interruptible** (Ian's pick):
+  killing, stunning or displacing either breacher kills the breach — both verified, wall stays up.
+- *Stun* — `TUNE.breachStunS` = **3s**, anyone against an opened wall, verified at exactly 3000ms.
+  This deliberately departs from the "all stuns are one 2s dial" rule of 2026-08-13; his newer
+  number wins and gets its own dial rather than dragging every other stun up with it. The breaching
+  chain is exempt — stunning your own stack as it files in would gut the follow-through.
+- The cut rides `mpSnap` (`brc`), `t0` rebased like `animT0`. Host-only tick, guests only draw.
+
+**3. Noise — the board has ears.** New system; there was no hearing mechanic anywhere in the file.
+`emitNoise(hex,radius,src)` on every march step, every dash arrival, every shot (from the SHOOTER's
+hex), and a breach (heard 3 hexes further than a gunshot, by both sides). Ian chose **rough bearing
+with error** over full acquisition: a heard noise sets `noiseHex`/`noiseMs` and **never touches
+`u.seen` and never sets `u.watch`** — verified `seenLeaked:false`. They turn, they search that
+ground, and they still have to spot you with their cone before a round comes back, so the
+no-sixth-sense rule survives intact. Error scales with distance (near = near-exact, edge of earshot
+= the full `noiseErrHex`), which is what keeps flanking alive against an alerted enemy. Only the
+other side hears you; a hand-set aim is never stolen; a real sighting and a real incoming round both
+outrank it.
+
+**Verification** was in-browser against the live build, not a headless sim harness (which has the
+two blind spots logged above). 7 draw frames across the cut's whole lifetime including the MP-applied
+shape and a dead-breacher frame: zero render faults. MP payload scanned for non-finite values (the
+b259 BinaryPack trap): clean.
