@@ -3255,3 +3255,36 @@ version control and will vanish if the Capacitor project is regenerated.**
 **Simulator note:** WebDriverAgent would not start on an iPad Pro 13 (M4) sim on either the 26.5 or
 27.0 runtime; an iPad Pro 13 **(M5)** on 26.5 worked. Separately, the first synthetic tap after
 `simctl launch` gets eaten and backgrounds the app on every device — relaunch and tap again.
+
+## 2026-08-17 — build 269: seats, colour, and a per-team dev sheet
+
+**Seats came back out of Advanced.** Filing it there in 266 was wrong — Ian couldn't find how to
+set which teams are AI. Who you're playing against isn't a set-once-and-forget toggle.
+
+**Local colour pick.** A "You are" row under Seats, six swatches. Stored as a PALETTE index and
+applied by swapping onto seat 0, so `_pal` stays a clean permutation (`applyPalette` rejects
+anything else) and `SIT_COL` rebuilds with it. Re-seated at the top of `newGame()` before anything
+reads `COLORS`. Hidden in multiplayer, where colour is claimed from the lobby pool and rides the
+host snapshot. This is the follow-up the 2026-08-08 shuffle-revert comment said was coming.
+
+**Per-team loadouts, dev only.** `DEV_SQUADS[team]` overrides `settings.squad` per team, so
+asymmetric matchups are askable for the first time; absent means nothing changes. Sheet lives in
+the experiments panel, not `CONTROL_GROUPS`. **Indexed by TEAM, never by position in `deployTeams`**
+— those diverge as soon as Zomboids skips a seat. It persists in localStorage, so the rule summary
+flags an active override in amber.
+
+### Simulation: harness built, and it found two blind spots before it found anything else
+Both failures **look like a clean null result**, which is why they're worth writing down.
+1. `updateSim()` does not advance `GT` — `loop()` does. Driving updateSim alone freezes the game
+   clock, so reloads never finish and nobody fires: 20k steps, zero casualties, every matchup a
+   "perfect draw". Advance `GT += dt` per step.
+2. Alive-counts are blind to a resolved round, because a wipe runs `finishWreckRound` →
+   `wreckNextRound` and **revives everyone**. Count `rt.wreckRound` / `S.score` instead.
+
+Also: `u.al` is a bitmask of destroyed shards, not a damage counter — sum it and you get ~10^7.
+
+**Result:** real-time 1v1 trios reach first contact ~40s and complete a Wreck round in ~130s
+banking ~7 points (so 21 ≈ three rounds), but variance is enormous — one seed completed a round in
+130s, another completed none in 300s. That spread swamps any class-vs-class signal, so loadout
+balance is **not measurable this way at current lethality**. Same conclusion as the 268 match-length
+work, reached from the other end.
