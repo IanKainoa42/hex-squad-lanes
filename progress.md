@@ -3473,3 +3473,17 @@ y≈8). Confirmed by giving both builds identical feed content — byte-identica
 change only makes it *visible* more often in TDM, because the wave rollover adds a feed line where
 there used to be a regroup banner. `tools/test-turn-simultaneous.js` and
 `tools/test-shape-sheet-ports.js` also fail on main, identically before and after this change.
+
+### Settled: the ring teaches itself, no tip replaces it
+
+The open question from 272 is closed. Ian, 2026-08-17: *"people will realize once they die and if
+they dont learn, they will eventually."*
+
+So TDM/Wreck showing no in-match tips is the ANSWER, not a gap to patch. Dying on the ring is the
+lesson, and the orange blink is the whole curriculum. **Do not add a collapse-time toast, a "get off
+the edge" banner, a first-death hint, or relocate the regroup tip into TDM** — every one of those is
+the warning he explicitly removed, re-entering through the tutorial door. The event-feed line is the
+most that belongs there, and it reports rather than warns.
+
+Zomboids/raid/ctf keep their regroup and therefore keep their tips; that is incidental to their
+having a between-waves beat at all, not a decision to show tips there.
