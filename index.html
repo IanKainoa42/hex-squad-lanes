@@ -401,11 +401,16 @@
   #wizBody{overflow-y:auto;padding:10px 2px 2px;display:flex;flex-direction:column;gap:8px}
   .scroll-hint{display:none;align-self:center;margin-top:3px;color:#8eddeb;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}
   .scroll-hint.show{display:block}
+  .wgroup{display:flex;flex-direction:column;gap:5px;margin-bottom:2px}
+  .wgroup-head{display:flex;align-items:center;gap:7px;padding:2px 2px 0}
+  .wgroup-lab{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .wgroup-line{flex:1;height:1px;background:rgba(255,255,255,.07)}
   .wcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px}
-  .wcard{appearance:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:11px;color:var(--ink);padding:9px 7px;display:flex;flex-direction:column;gap:2px;align-items:center}
+  .wcard{appearance:none;cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:11px;color:var(--ink);padding:9px 7px;display:flex;flex-direction:column;gap:2px;align-items:center;position:relative;transition:border-color .15s,box-shadow .15s,background .15s}
   .wcard:active{filter:brightness(1.3)}
-  .wcard b{font-size:14px}.wcard span{font-size:10px;color:var(--muted)}.wcard span.pro{border:1px solid var(--line);border-radius:99px;padding:1px 7px;letter-spacing:.5px}   /* PRO lock reads as a quiet outline pill, not plain muted text -- outline only per the visual language; the cap-lock "Max N" and flavor subs stay plain */
-  .wcard.active{border-color:var(--acc);background:rgba(34,211,238,.1);box-shadow:0 0 22px -7px var(--acc),inset 0 0 20px -14px var(--acc)}
+  .wcard b{font-size:14px;transition:color .15s}.wcard span{font-size:10px;color:var(--muted)}.wcard span.pro{border:1px solid var(--line);border-radius:99px;padding:1px 7px;letter-spacing:.5px}   /* PRO lock reads as a quiet outline pill, not plain muted text -- outline only per the visual language; the cap-lock "Max N" and flavor subs stay plain */
+  .wcard.active{border-color:var(--cc,var(--acc));background:color-mix(in srgb,var(--cc,var(--acc)) 12%,var(--panel2));box-shadow:0 0 20px -7px var(--cc,var(--acc)),inset 0 0 18px -12px var(--cc,var(--acc))}
+  .wcard.active b{color:var(--cc,var(--acc))}
   .wart{display:block;margin:0 auto 1px;pointer-events:none}   /* the animated diagram on a setup card -- drawn by setupArtFrame, never by draw() */
   .wcards.tight{grid-template-columns:repeat(auto-fit,minmax(50px,1fr))}   /* Teams: six small pip-hexes want to sit on one row, not three per row like the game cards */
   .wcards.three{display:flex;flex-wrap:wrap;justify-content:center}.wcards.three>.wcard{flex:0 0 calc(33.333% - 4px)}   /* Game: five modes on an auto-fit grid broke 4+1 and left ROVER stranded on its own row. Three across gives 3+2 with the short row centred, and the extra width is what lets FLAG RAID sit on one line. */
@@ -951,10 +956,10 @@ function squadSlotsFor(t){const ov=DEV_SQUADS&&DEV_SQUADS[t];
   if(!Array.isArray(ov)||!ov.length)return squadSlots();
   return ov.slice(0,6).map((ty,i)=>({type:WEAP[ty]?ty:'rifle',...CUSTOM_SLOT_POS[i]}));}   // fallback is Fireteam now that Standard is gone
 const CONTROL_GROUPS=[
-  {key:'format',label:'Teams',options:[['1v1','2'],['4-2v2','2v2'],['6-2v2v2','2v2v2'],['3-ffa','3'],['4-ffa','4'],['5-ffa','5'],['6-ffa','6']]},   // shown as team-count 2/3/4/5/6 (6 re-added 2026-07-19 -- one squad per hex corner). '4-2v2' = four squads in TWO alliances (0,0,1,1) -- a teamed match, allies spawn same-side / enemies opposite (twoVTwoSlots)
-  {key:'squad',label:'Squad',options:[['duo','Duo'],['trio','Trio'],['quad','Quad'],['fireteam','Fireteam'],['breach','Breach'],['allRifle','All Rifle'],['allSniper','All Sniper'],['custom','Custom']]},
-  {key:'objective',label:'Objective',options:[['tdm','WRECK'],['ctf','CTF'],['raid','FLAG RAID'],['zomboids','ZOMBOIDS'],['redrover','ROVER']]},   /* 'tdm' key kept for save-compat; label is "Wreck"/"Team Wreckmatch" (Ian: not Death -- treat these as robots/Hexbox) */
-  {key:'mode',label:'Mode',options:[/*['realtime','Real-time'],*/['turns','Turn-based'],['teleport','Teleport']],when:()=>!zomboidsOn()&&!redroverOn()},   /* hidden under ZOMBOIDS: newGame force-sets mode to teleport there, so leaving the row visible means tapping Turn-based appears to do nothing and the card never goes active -- a control that silently overwrites itself reads as broken (same bug the Teams row has under Zomboids) */   // Real-time retired as a pickable mode (Ian, 2026-07-15: "teleport should be the default now, and real time is a goner") -- left commented, not deleted, for reference; all the marching/setMoveOrder code underneath still runs fine if 'realtime' is ever set directly (e.g. old saved settings)
+  {key:'format',label:'Match format',options:[['1v1','2'],['4-2v2','2v2'],['6-2v2v2','2v2v2'],['3-ffa','3'],['4-ffa','4'],['5-ffa','5'],['6-ffa','6']]},   // shown as team-count 2/3/4/5/6 (6 re-added 2026-07-19 -- one squad per hex corner). '4-2v2' = four squads in TWO alliances (0,0,1,1) -- a teamed match, allies spawn same-side / enemies opposite (twoVTwoSlots)
+  {key:'squad',label:'Squad type',options:[['duo','Duo'],['trio','Trio'],['quad','Quad'],['fireteam','Fireteam'],['breach','Breach'],['allRifle','All Rifle'],['allSniper','All Sniper'],['custom','Custom']]},
+  {key:'objective',label:'Game mode',options:[['tdm','WRECK'],['ctf','CTF'],['raid','FLAG RAID'],['zomboids','ZOMBOIDS'],['redrover','ROVER']]},   /* 'tdm' key kept for save-compat; label is "Wreck"/"Team Wreckmatch" (Ian: not Death -- treat these as robots/Hexbox) */
+  {key:'mode',label:'Movement mode',options:[/*['realtime','Real-time'],*/['turns','Turn-based'],['teleport','Teleport']],when:()=>!zomboidsOn()&&!redroverOn()},   /* hidden under ZOMBOIDS: newGame force-sets mode to teleport there, so leaving the row visible means tapping Turn-based appears to do nothing and the card never goes active -- a control that silently overwrites itself reads as broken (same bug the Teams row has under Zomboids) */   // Real-time retired as a pickable mode (Ian, 2026-07-15: "teleport should be the default now, and real time is a goner") -- left commented, not deleted, for reference; all the marching/setMoveOrder code underneath still runs fine if 'realtime' is ever set directly (e.g. old saved settings)
   {key:'board',label:'Board',options:[[9,'Huge']]},   // ONE fixed field size (Ian 2026-07-19: "one size field" that suits 6 corner starting zones) -- Huge (9). Picker removed from the Battlefield step; entry kept single-option for save-compat / any stray reference. Large/Giant dropped.
   {key:'difficulty',label:'AI skill',options:[['recruit','Recruit'],['regular','Regular'],['veteran','Veteran']],when:()=>settings.mode!=='turns',adv:true},
   {key:'teamFollow',label:'Teammates',options:[['follow','Follow'],['hold','Hold position']],when:()=>settings.mode!=='turns',adv:true},   /* SQUAD REGROUP, squad-wide switch (Ian 2026-08-01: "if people aren't fighting or being commanded, after a time they should slowly crawl back toward the nucleus -- unless hold or stand-down commands are active"). Follow = a trooper that has been quiet for TUNE.regroupIdleS and sits more than the permanent four-hex comfortable spacing from the squad nucleus MARCHES a hex or two back toward it (never warps, even in Teleport). Hold = nobody ever self-moves. Fighting, any live order, a carrier's march, suppression, a pin, and the per-trooper HOLD all veto it, and it gives up entirely past TUNE.regroupMaxDist. Superseded the 2026-07-27 "smart follow", which measured distance to the NEAREST TEAMMATE and so never noticed a squad splitting in two, and the 2026-07-31 revision, which rolled dice. */   /* lives on the Squad step next to the Human/AI seat picker -- that step had room, and this is the row you want beside "who's AI". Hidden (not greyed) in turn-based: the levers it drives are the real-time command budget and reaction beat, and the turn-based AI runs its own tbAITurn/tbSimAIPlan path that reads none of them. Showing a control that does nothing is worse than not showing it. */
@@ -4264,6 +4269,7 @@ const WIZ=[
    could silently throw away the first. Everything below it just reflows. The old Format/Squad/Arena
    steps are gone; seats, AI skill, teammates, walls and the Rover dials sink into Advanced. */
 const CARD_SUBS={'1v1':'duel · 2','4-2v2':'teams · 2v2','6-2v2v2':'three duos · 6','3-ffa':'free-for-all · 3','4-ffa':'free-for-all · 4','5-ffa':'free-for-all · 5','6-ffa':'free-for-all · 6',duo:'two-man · 2',trio:'skirmish · 3',quad:'mid-size · 4',fireteam:'compact · 5',breach:'close quarter · 5',custom:'your pick · 6',tdm:'first to 21',zomboids:'co-op horde',ctf:'one flag',raid:'steal & bank',redrover:'get through',turns:'plan, then resolve',teleport:'continuous'};
+const GROUP_COLORS={objective:'#22d3ee',format:'#fb7185',squad:'#ffc400',mode:'#b26bff'};
 function applySetupChange(){newGame();renderWizard();}   /* ALWAYS re-renders. It used to take a
    `rerender` flag that only format and squad passed, so changing the OBJECTIVE left every other row
    painted from pre-coercion state: pick Turn-based, then pick Rover, and Turn-based stayed lit while
@@ -4379,16 +4385,15 @@ function _saTrooper(g,x,y,r,cls,col,t,ph,A){
 function _saSquad(v,g,w,h,t,A){
   const slots=v==='custom'?settings.customSquad.map(ty=>({type:WEAP[ty]?ty:'rifle'})):(SQUAD_PRESETS[v]||SQUAD_PRESETS.trio);
   const n=slots.length,r=n>4?4.1:5.2,gap=n>4?11:13.5,x0=w/2-(n-1)*gap/2;
-  const np=Math.max(1,(FORMATS[settings.format]||FORMATS['1v1']).np||2);
-  const col=A>.6?(COLORS[_saBeat(t)%np]||COLORS[0]).c:SA_DIM;   /* selected squads cycle the teams actually in play */
+  const col=A>.6?(GROUP_COLORS.squad||'#ffc400'):SA_DIM;   /* active squad cards draw in squad section amber */
   for(let i=0;i<n;i++)_saTrooper(g,x0+i*gap,h/2,r,slots[i].type,col,t,i*1.2,A);}
 
 /* ---- MODE ---- */
 const SA_MODE={
-  turns(g,w,h,t,A){const b=Math.sin(t/500)>0?0:1;g.save();g.strokeStyle=A>.6?SA_ACC:SA_DIM;g.lineWidth=1.3;
+  turns(g,w,h,t,A){const b=Math.sin(t/500)>0?0:1;g.save();g.strokeStyle=A>.6?(GROUP_COLORS.mode||'#b26bff'):SA_DIM;g.lineWidth=1.3;
     g.globalAlpha=A*(b?.32:1);g.strokeRect(w/2-13,h/2-6,7,12);
     g.globalAlpha=A*(b?1:.32);g.strokeRect(w/2+6,h/2-6,7,12);g.restore();},
-  teleport(g,w,h,t,A){g.save();g.strokeStyle=A>.6?SA_ACC:SA_DIM;g.lineWidth=1.5;
+  teleport(g,w,h,t,A){g.save();g.strokeStyle=A>.6?(GROUP_COLORS.mode||'#b26bff'):SA_DIM;g.lineWidth=1.5;
     for(let i=0;i<3;i++){const ph=((t/1300+i*.33)%1);g.globalAlpha=A*Math.max(0,1-Math.abs(ph-.5)*1.5);
       const x=w/2-12+ph*22;g.beginPath();g.moveTo(x,h/2-4);g.lineTo(x+4,h/2);g.lineTo(x,h/2+4);g.stroke();}
     g.restore();}
@@ -4438,10 +4443,18 @@ function renderWizard(){const st=WIZ[0];if(!st)return;wizStep=1;
   for(const key of st.groups){const cfg=CONTROL_GROUPS.find(g=>g.key===key)||ADVANCED_GROUPS.find(g=>g.key===key);if(!cfg)continue;
     if(cfg.when&&!cfg.when())continue;   /* a row the current objective forbids is NOT DRAWN -- never drawn stale, which is the whole Rover/turn-based bug */
     const disabled=cfg.disabled&&cfg.disabled();
-    if(CARD_G[key]){const wrap=document.createElement('div');wrap.className='wcards'+(key==='format'?' tight':key==='objective'?' three':'');wrap.dataset.group=key;
+    if(CARD_G[key]){
+      const gCol=GROUP_COLORS[key]||'var(--acc)';
+      const gBox=document.createElement('div');gBox.className='wgroup';gBox.style.setProperty('--gc',gCol);
+      const gHead=document.createElement('div');gHead.className='wgroup-head';
+      const gLab=document.createElement('span');gLab.className='wgroup-lab';gLab.textContent=cfg.label;gLab.style.color=gCol;
+      const gLine=document.createElement('span');gLine.className='wgroup-line';gLine.style.background=`color-mix(in srgb, ${gCol} 25%, rgba(255,255,255,.07))`;
+      gHead.appendChild(gLab);gHead.appendChild(gLine);gBox.appendChild(gHead);
+      const wrap=document.createElement('div');wrap.className='wcards'+(key==='format'?' tight':key==='objective'?' three':'');wrap.dataset.group=key;
       cfg.options.forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.dataset.v=String(v);
         const lk=proLocked(key,v),capLk=key==='squad'&&squadCapLocked(v);
         b.className='wcard';if(lk||capLk)b.style.opacity='.6';
+        b.style.setProperty('--cc',gCol);
         setupArtAttach(b,key,String(v),b);   /* the canvas goes in FIRST so the diagram sits above its name */
         const nm=document.createElement('b');nm.textContent=l;b.appendChild(nm);
         const sub=document.createElement('span');if(lk)sub.className='pro';
@@ -4452,10 +4465,11 @@ function renderWizard(){const st=WIZ[0];if(!st)return;wizStep=1;
           if(key==='format'){settings.players=(FORMATS[settings.format]||FORMATS['1v1']).np;if(squadCapLocked(settings.squad))settings.squad=squadWithinCap(settings.players);}
           applySetupChange();});
         wrap.appendChild(b);});
-      body.appendChild(wrap);
-      if(key==='squad'&&settings.squad==='custom'){const row=document.createElement('div');row.className='wrow';const lab=document.createElement('label');lab.textContent='Loadout';row.appendChild(lab);
+      gBox.appendChild(wrap);
+      body.appendChild(gBox);
+      if(key==='squad'&&settings.squad==='custom'){const row=document.createElement('div');row.className='wrow';const lab=document.createElement('label');lab.textContent='Loadout';lab.style.color=gCol;row.appendChild(lab);
         const seg=document.createElement('div');seg.className='seg';const CYCLE=['rifle','sniper','shotgun','shield','burst'],MARK={sniper:'SN',rifle:'RF',shotgun:'MG',shield:'SH',burst:'BR'};
-        settings.customSquad.forEach((ty,ix)=>{const b=document.createElement('button');b.type='button';b.className='active';b.textContent=MARK[ty]||'RF';b.title=WEAP[ty]?WEAP[ty].label:'Rifle';
+        settings.customSquad.forEach((ty,ix)=>{const b=document.createElement('button');b.type='button';b.className='active';b.style.color=gCol;b.textContent=MARK[ty]||'RF';b.title=WEAP[ty]?WEAP[ty].label:'Rifle';
           b.addEventListener('click',()=>{const nt=CYCLE[(CYCLE.indexOf(settings.customSquad[ix])+1)%CYCLE.length];settings.customSquad[ix]=nt;saveCustomSquad();applySetupChange();});seg.appendChild(b);});
         row.appendChild(seg);body.appendChild(row);}}   /* CUSTOM squad picker: six slot buttons, tap to cycle a slot through the 5 classes; the dimmed board behind the sheet re-deploys live on every tap */
     else{const group=document.createElement('div');group.className='wrow'+(disabled?' disabled':'');const lab=document.createElement('label');lab.textContent=cfg.label;group.appendChild(lab);
