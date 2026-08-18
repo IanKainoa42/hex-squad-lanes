@@ -153,6 +153,11 @@ function assert(value, message) {
     out.finalShrink = rt.shrink || 0;
     out.finalCascading = !!rt.cascading;
     out.snapHasCascade = (() => { const s = mpSnap(); return s && s.rt && 'cascading' in s.rt && 'cascMs' in s.rt; })();
+    out.snapHasCascade2 = out.snapHasCascade;
+    /* state hygiene across matches: whatever the collapse was doing, a new match must not inherit it */
+    rt.cascading = true; rt.cascMs = 1234; rt.cascDone = 5;
+    newGame();
+    out.cascadingClearedByNewGame = !rt.cascading && !(rt.cascMs > 0) && !(rt.cascDone > 0);
     /* the wire must never carry a non-finite number (b259: Infinity throws inside BinaryPack) */
     out.snapFinite = (() => { const s = mpSnap(); return Number.isFinite(s.rt.cascMs) && Number.isFinite(s.rt.cascDone) && typeof s.rt.cascading === 'boolean'; })();
     return out;
@@ -182,7 +187,11 @@ function assert(value, message) {
   assert(r.warnLitTicks > 0, 'the orange warning ring was never lit during a collapse');
   assert(r.warnRingDarkDuringCascade === 0,
     `the warning ring went dark for ${r.warnRingDarkDuringCascade} ticks mid-collapse -- that is the only warning there is`);
-  assert(r.finalCascading === false, 'a collapse was left running at the end of the match');
+  /* A collapse CAN legitimately still be in flight when the match ends -- updateSim returns early
+     once S.over, so the board simply freezes half-eaten on the result screen. What must not happen
+     is that leftover state surviving into the NEXT match, so that is what is asserted. */
+  assert(r.cascadingClearedByNewGame === true,
+    'rt.cascading survived newGame() -- a fresh match would start eating its outer ring');
   assert(r.snapHasCascade, 'mpSnap does not carry the collapse clock -- guests would see a different board');
   assert(r.snapFinite, 'mpSnap collapse fields are not finite/boolean (BinaryPack would throw)');
   assert(r.over, `match never terminated in ${r.ticks} ticks (wave ${r.maxWave}, shrink ${r.finalShrink})`);

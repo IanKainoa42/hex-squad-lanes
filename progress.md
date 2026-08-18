@@ -3487,3 +3487,66 @@ most that belongs there, and it reports rather than warns.
 
 Zomboids/raid/ctf keep their regroup and therefore keep their tips; that is incidental to their
 having a between-waves beat at all, not a decision to show tips there.
+
+## Build 274 — bots were never asked whether to leave the collapsing ring
+
+Ian, after seeing the 273 fairness numbers: *"Yeah, code it."*
+
+**The cause was not the scoring, and not the plant bonus.** The obvious suspect was arithmetic:
+`score()` docks a warning hex `-40`, but `stay` adds `+45` for having a firing lane, so a dug-in
+trooper would net `+5` to stand on ground about to vanish. Measured: **wrong**. Of 173 planning calls
+made for a bot standing on the collapsing ring, **not one** of the hold decisions had a lane
+(`heldWithLane: 0`).
+
+What the instrumentation actually found: **145 of those 173 calls returned at the very first line of
+`aiPlanUnit`**, the fire-and-movement bounding gate. `noPaths: 0` (11–12 hexes always reachable),
+inward neighbours open 245 times against 50 blocked, **zero** blocked by zone-of-control, and when
+the planner did reach its scoring it moved **28 times out of 28**. The `-40` ring penalty works
+perfectly. It just never got a vote. Bots were not choosing to die on the ring — they were never
+asked.
+
+**`boundHeld`'s own comment was wrong.** It claims *"It cannot deadlock ... nobody is ever refused
+permanently, only asked to wait a beat."* True of any single beat, false over a match: the gate is a
+race, not a queue, with no aging. At `boundFrac .3` / `boundRange 4`, a knot of three holds whenever
+ANY one neighbour is moving — and bots are almost always moving — so a trooper that keeps losing the
+race starves. Measured worst case: **89.8 seconds** without a single re-plan.
+
+That also silently voided a rule Ian already asked for. The anti-staleness check (`aiIdleMaxS`, his
+literal "they should never sit for more than 10 seconds", 2026-07-31) lives at the BOTTOM of
+`aiPlanUnit` — the bounding gate returns long before it, so for any trooper standing in a crowd the
+10-second rule was unenforceable.
+
+**Two exemptions, both on the existing gate line**, alongside the carrier/runner exemptions already
+there for exactly this reason:
+- `_onDoomedGround` — standing on a hex that is counting down to nothing. Same class as a carrier:
+  waiting for a bounding slot is how you stall forever, except here stalling is fatal. It frees only
+  the DECISION; `score()` still has to like the destination, so it buys no free advance.
+- `_stale` — hoisted from the bottom of the function so a starving trooper is let through. Restores
+  the 10-second rule; bounding still governs everyone who is not starving.
+
+**No new dial, deliberately.** The fix was removing a gate, not choosing a number — there was no
+value to guess, and `-40`/`aiIdleMaxS` were already right.
+
+**Measured A/B, 4 seeds per build, march-mode TDM to completion:**
+
+| | b273 | b274 |
+|---|---|---|
+| max idle while on the ring | **89.8s** | **9.8s** |
+| max time on doomed ground | 25.8s | 10.3s |
+| unit-ticks spent on the ring | 7001 | 3801 |
+| ring kills with 3s+ warning | 9 | **3** |
+| ring kills | 12 | 10 |
+
+The 89.8 → 9.8 is the 10-second cap finally being enforced. Total kills barely moved, but their
+CHARACTER did: the ring now kills troopers caught out, not troopers loitering — which is the whole
+point, since the ring is supposed to punish bad position, not bad planner plumbing.
+
+**Note for whoever touches bounding next:** this fix exempts two cases from the starvation, it does
+not fix the starvation. `boundHeld` still has no fairness or aging, so a non-stale trooper in a busy
+knot can still be skipped many times in a row. The 10s staleness override now bounds the damage at
+10 seconds instead of unbounded, which is why this was left as the smaller change.
+
+Test assertion corrected too: `finalCascading === false` was over-strict — a match can legitimately
+end mid-collapse and the board simply freezes half-eaten on the result screen. Replaced with the
+invariant that actually matters, that `newGame()` clears the collapse state so a fresh match does
+not inherit it and start eating its own outer ring.
