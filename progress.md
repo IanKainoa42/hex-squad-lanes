@@ -3587,3 +3587,43 @@ shot refused with zero damage and no tb.busy leak; aim→TAKE inside one turn; A
 9 rounds with 15 shots, every one down a TAKE lane, no wedge. Note for future headless TB runs:
 a hidden Browser-pane tab freezes rAF AND throttles setTimeout — the turn chain stalling at
 "X is thinking..." with document.hidden=true is the harness, not the game.
+
+## Build 280 — the aim you set is the gun that fires
+
+Three live reports from Ian while 279 uploaded, all landed here:
+
+**"I can clearly see this person in my range, but I can't shoot at them."** Two causes, both cut out:
+(1) TB target candidacy ran the REAL-TIME hit model (coverInfo: cone, muzzle-port exposure,
+partial-cover fractions), which can score a plainly-rendered enemy at zero — right for real-time
+dice, unreadable in a deterministic mode. Chess candidacy is now seen + in range; the physical ray
+(tbOutcome) is the only other law. (2) A 279 regression: lineFireSpec follows the live hand-aim for
+focusSource='user', so the new ray guard/labels tested along wherever the trooper was CURRENTLY
+pointed instead of at the tapped enemy — an aimed trooper was refused on everything off its aim
+line. tbOutcome now stashes aimA during the preview, and tbExecuteShoot stamps the fired aim onto
+the trooper so the drawn cone agrees with the shot.
+
+**"Every person shoots once instead of its allotted shots per trigger pull."** tbExecuteShoot now
+fires the whole portVolley — damage per bolt through the same 3-layer model (WEAP.bite keeps the
+sniper's single round heavy), visuals staggered on each bolt's own delay, bolts after the kill held.
+Class attack power in chess is now the shape-sheet number the player already tunes.
+
+**"When somebody crosses my line of sight when it's not my turn, my trooper should shoot."**
+tbReactionShots: automatic overwatch. Any non-suppressing, non-stunned trooper snap-fires a full
+volley at the FIRST enemy crossing its sight lane during that enemy's move — judged at the crossing
+hex by the same ray, once per trooper per round, no reaction chains, host-side. Knight-jumps are
+only catchable at the landing hex. SUPPRESS keeps its dedicated intercept. Symmetric: AI lanes
+react to the player identically.
+
+**Off-turn inspection** (the request that opened this batch): tapping your own trooper during any
+other seat's turn selects it — the Battleship-scoped vision overlays follow, so you can read each
+piece's view while you wait. The selection survives the seat change, and the AI's acting-piece
+spotlight no longer steals it. Stun answer: the icy-blue stuttering core IS the stun tell (white
+double-blink = just a hit); it reads correctly now that 279 made stuns actually expire.
+
+**Found by the A/B this forced:** the chess AI never re-aimed — a 48-round AI-vs-AI standoff with
+every intel check reading seen:false, both squads staring at nothing (chicken-and-egg: see to aim,
+aim to see). The AI now spends its free aim every turn — lock on squad-visible enemy, else turn to
+a last-seen ghost, else sweep 60°/turn (no sixth sense: intel and ghosts only). Measured: 1 shot in
+96 turns before, 16 shots + 5 reactions in ~10 turns after, every shot down a TAKE lane, rounds
+wipe and respawn into the next Wreck round cleanly. Target rings also stopped drawing on enemies
+the Battleship view isn't rendering (squad intel could ring bodies the screen didn't draw).
