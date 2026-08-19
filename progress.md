@@ -3660,3 +3660,34 @@ Ruled out on the way: guest-side DOM churn as a direct tap-killer (guest rewrite
 mutations/s vs the host's 3/s — 16Hz unconditional re-renders from the mpApply tail — but
 30/30 realistic-duration taps landed through it on the simulator). That churn is still real
 waste on old iPhones; left as a follow-up, not touched here.
+
+## Build 282 — a capture is two, and the horde hides again
+
+Two Ian reports:
+
+**CTF "sometimes three."** Real: since 08-13 kept the flag live after a wipe, the wipe's +1 (written
+for rounds that ENDED by wipe, per the 08-01 rule) became a guaranteed bonus on top of the
+now-inevitable capture — every wiped round quietly paid 1+2=3. The wipe now scores ZERO: it latches
+once per round, counts on the results card (ctf.wrecks), and the event line says "Walk it home
+for 2." The ledger only ever moves by the capture's 2 (or 0 on mutual annihilation); first-to-6 is
+exactly three flags. Verified headless: wipe → score unchanged/wrecks+1/no double-count; capture →
++2, round resets, wreck latch re-arms. Test gotcha for next time: newGame() alone leaves the
+practice-range lobby dummies alive as a third "alliance," which silently skips checkWipe — call
+cullLobbyDummies() in any wipe test.
+
+**Zomboid fog, take two.** "Zombies should not be seen outside the cone — I just didn't want them
+invisible at the start, like the invincibility, four or five seconds." The 08-13 blanket fog
+exemption (never invisible) also X-rayed the whole established horde. Now each zomboid carries an
+ENTRY REVEAL: globally visible for its first visionGraceS (~5 s, his existing dial — no new number)
+after entering on the outer ring, then it's a normal body under cone fog. Per-body, not per-wave,
+because the horde trickle-spawns all wave — entries always announce themselves, the standing horde
+can flank through your blind side again. MP guests stamp the reveal clock the first snapshot a horde
+slot arrives alive (zBornT rides each client's own virtual GT, which is never synced).
+
+Also: audio is muted in every scripted/simulated run from now on (Ian: "if you're going to simulate
+the game, make sure you mute the sound") — TUNE volumes zeroed in browser harnesses, in-game mute
+before sim-device runs.
+
+Concurrent-session note: a peer session shipped 281 (guest-press queue work) from this working copy
+mid-batch; verified its archive md5 equals its own commit exactly — none of this in-flight work rode
+along — and this batch is rebased cleanly on top as 282.
