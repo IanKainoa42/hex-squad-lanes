@@ -3691,3 +3691,24 @@ before sim-device runs.
 Concurrent-session note: a peer session shipped 281 (guest-press queue work) from this working copy
 mid-batch; verified its archive md5 equals its own commit exactly — none of this in-flight work rode
 along — and this batch is rebased cleanly on top as 282.
+
+## Build 283 — cone fog is the only zomboid rule, and a wipe resolves the flag round
+
+Two corrections from Ian on 282, same day:
+
+**Zomboid fog, take three.** "Fresh spawns should not be visible. You should only be visible if you
+are seen through a cone... before, the round starts, five seconds later they're on us, and we had no
+idea, even though we were looking down where they should have been." The 282 per-body entry reveal
+over-read his note — what he wanted killed was only the wave-open BLIND WINDOW hiding zomboids from
+cones already pointed at their entrance. Now: the horde is under cone fog at all times, fresh spawns
+included (hordeRevealed/zBornT removed outright), and the blind-window exemption stays so a cone on
+the rim sees them from second zero. Verified both halves headless.
+
+**CTF, third ruling — a wipe ends the round again.** "You shouldn't have to take the flag to a spot
+unless it was timed... if you have the flag you get two points. If you don't have the flag, it's
+just one point for the wipe." 08-18's walk-it-home-for-2 was homework with nobody left to stop you.
+Now the wipe resolves the round on the spot: 2 if an allied hand holds the flag at that moment,
+1 without it, mutual annihilation still 0, live-defense capture the same 2 as ever. No stacking is
+possible because the round closes with the award. PARKED (his suggestion): a round TIMER as the
+alternative that would justify keeping the round open after a wipe. Verified: +1 / +2 / +2 across
+three rounds, each closing.
