@@ -3550,3 +3550,40 @@ Test assertion corrected too: `finalCascading === false` was over-strict — a m
 end mid-collapse and the board simply freezes half-eaten on the result screen. Replaced with the
 invariant that actually matters, that `newGame()` clears the collapse state so a fresh match does
 not inherit it and start eating its own outer ring.
+
+## Build 279 — turn-based teaches the game it actually is now
+
+Ian: "polish turn-based and make sure everything is clear for the user who uses it for the first
+time, and polish some of the 'Oh, I wish I could aim.'"
+
+The whole TB teaching layer still described the retired WEGO pool mode — banner taught "SPENDS 1 /
+FREE TO TEAM", coach cards pointed at removed NEXT/READY buttons and showed "∞ LEFT", the top-left
+ledger rendered the literal string "0 taken · 0s/all players out" and no action ever logged into it.
+All rewritten for chess mode: banner says ONE ACTION / free aim / class movement (rounds 1–2, your
+turn only), ledger is a rolling score-sheet across all seats ("Round 3 · Crimson to move", rows
+tagged free/turn), dock line is chess truth.
+
+Three real bugs found underneath, all fixed:
+- **Permanent stun.** stunUnit queues tbStunTurns=1 but the only decrementer (tbRefreshUnitActions)
+  lost its last caller in the chess rework — a surprise-stunned trooper froze for the rest of the
+  match. Consume-then-decrement now lives in tbBeginTurn.
+- **Shots through walls.** tbExecuteShoot dealt its damage unconditionally; the WALL/BLOCKED label
+  was decoration and the AI happily fired non-TAKE lanes for full effect. The executor now enforces
+  the ray (host-side, so MP-tamper-safe) and the AI only takes TAKE shots.
+- **Aim didn't refresh intel.** tbUpdateIntel ran only at turn boundaries, so aiming straight at an
+  enemy still left them unshootable until next turn — the literal "I wish I could aim" complaint.
+  tbAfterAim busts that unit's laneHexes soft-memo (150ms staleness window) and refreshes intel on
+  every aim commit, so aim → fire works inside one turn.
+
+Aim/fire clarity: tapping an unshootable enemy now says WHY (out of range with numbers / wall /
+body in the way / last-known ghost) and spends the tap on a free aim toward them; a fog-hidden
+enemy's hex behaves exactly like empty ground so refusals can't be used as sonar. Labels are now
+three true words — TAKE (green, fires), WALL, BLOCKED (grey, tap explains) — replacing CLEAR, which
+said the opposite of what it meant. "takes X!" is only said on a kill; a surviving piece is
+"hits X — armour takes it."
+
+Verified headless (localhost, fresh cb): stun consumed on exactly one turn then recovery; walled
+shot refused with zero damage and no tb.busy leak; aim→TAKE inside one turn; AI-vs-AI ran 18 turns /
+9 rounds with 15 shots, every one down a TAKE lane, no wedge. Note for future headless TB runs:
+a hidden Browser-pane tab freezes rAF AND throttles setTimeout — the turn chain stalling at
+"X is thinking..." with document.hidden=true is the harness, not the game.
