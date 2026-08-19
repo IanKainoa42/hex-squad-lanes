@@ -3627,3 +3627,36 @@ a last-seen ghost, else sweep 60°/turn (no sixth sense: intel and ghosts only).
 96 turns before, 16 shots + 5 reactions in ~10 turns after, every shot down a TAKE lane, rounds
 wipe and respawn into the next Wreck round cleanly. Target rings also stopped drawing on enemies
 the Battleship view isn't rendering (squad intel could ring bodies the screen didn't draw).
+
+## 2026-08-18 · Build 281 — a guest's press must land or say why it didn't (App: b281)
+
+Ian relayed a real-player report: the MP guest on iPhone "has to press every button 4-5 times,"
+map orders included. Reproduced/diagnosed live with a desktop host + iOS-simulator guest joined
+to a real room. Two mechanisms found, both guest-only, both silent:
+
+**1. The link eats orders during every wobble.** `mpSendInput` was `if(conn.open) send` — a
+closed pipe silently ATE the order while the battle UI stayed fully interactive. Observed
+directly: guest pressed READY, its own UI flipped to "READY ✓ · WAITING," the host heard
+nothing. Every reconnect window (host switches apps, cellular blip, epoch rotation, the
+pre-assign gap of a join) turned every press into a no-op that told nobody. Now: orders are
+HELD (last press per action+unit wins, readiness never ages out, movement expires at 30s),
+a "⚠ Reconnecting — order held" banner names the state, and the assign handler flushes the
+queue the moment the seat comes back. Verified end-to-end: a READY pressed on a dead pipe
+survived the disconnect + mp-object rebuild and landed on the host after the auto-rejoin.
+Seatless presses (myTeam null mid-rejoin — they die before mpSendInput by design) flash
+"⚠ Reconnecting to the host…" instead of reading as broken buttons.
+
+**2. iOS never clicks a second finger.** WebKit synthesizes mouse events — and therefore
+`click` — ONLY for the first touch of a multi-touch sequence. A button pressed while the other
+thumb is on the glass (mid route-drag, or just holding the phone) gets pointer events but no
+click: measured on the simulator, single-finger presses on READY went 30/30 while a
+second-finger press delivered zero activation. Every DOM control here is click-driven, so for
+a two-thumbed player "all of the buttons" go dead. New LAYER 3 in the touch stack: a
+non-primary tap that lands AND lifts on the same enabled button (≤14px travel) becomes the
+click WebKit refused to make. Primary taps stay 100% native — no double-fire possible. Canvas
+untouched (the second finger there IS the aim control).
+
+Ruled out on the way: guest-side DOM churn as a direct tap-killer (guest rewrites ~300 DOM
+mutations/s vs the host's 3/s — 16Hz unconditional re-renders from the mpApply tail — but
+30/30 realistic-duration taps landed through it on the simulator). That churn is still real
+waste on old iPhones; left as a follow-up, not touched here.
