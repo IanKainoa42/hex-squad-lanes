@@ -3724,3 +3724,79 @@ Seven improvements from Ian across movement, targeting HUD, overwatch, animation
 5. **Turn-based suppression (lane lock + 2-burst interrupt)**: Suppression is discrete per round/turn overwatch. An enemy entering or crossing any hex in the suppressed lane triggers an immediate 2-shot burst interrupt (double trigger pull with staggered volleys).
 6. **CTF & FFA spawn invisibility / round 1 protection**: Initialized spawn protection turns (2 turns in CTF/FFA, 1 default) in turn-based mode so freshly spawned units are invisible and untargetable during opening turns to prevent instant Turn 1 spawn kills.
 7. **Experimental manual slingshot aiming toggle**: Added slingshotAim toggle in experiments panel (EXP.slingshotAim). Pulling back from a selected unit aims in the opposing forward direction and releasing past the threshold fires a manual shot.
+
+## Build 285 — alertness tiers: a trooper's reaction speed now depends on its situation
+
+Reaction speed was one flat number for every situation. Difficulty already scaled the
+notice/react window (`AI_SKILL.spot`/`.react`), but nothing asked whether *this* trooper
+was mid-firefight, on patrol, or caught cold — and difficulty is AI-only besides. Three
+tiers now multiply the same two numbers difficulty does: the time an enemy must be held
+in cone before it registers, and the reaction beat after it does.
+
+- **ALERT** — in contact, or was within `alertHoldS`. `alertPaceAlert` (0.6) → ~210ms.
+- **PATROL** — the default, deliberately left at **1.0x, exactly today's speed**. The spec
+  this came from wants patrol at 0.5–1.0s, but the shipped window is already ~350ms and
+  slowing it would have undone the faster acquisition harvested in `_ian1`. Ian's call.
+- **SURPRISED** — cold **and** (neglected **or** the enemy appeared in the outer arc).
+  `alertPaceSurprise` (3) → ~1.05s. Slider reaches 9 so the spec's 1.5–3.0s is dialable.
+
+Symmetric — both sides, not gated on `S.ai` the way difficulty is.
+
+**Neglect is the player-attention axis** (Ian: "if the user's focus was on the other
+troopers the neglected trooper's reaction should be slower too"). Moving or aiming a
+trooper refreshes its attention fully; a squad order refreshes only half, so ALL SQUAD
+cannot keep six troopers permanently sharp. A trooper already in contact is ALERT
+regardless, so this never punishes one for being busy. Bots are exempt — their scarcity
+is already the `aiCmdMs` command cap.
+
+**Two traps avoided, both measured rather than reasoned about.**
+1. The obvious "spotted from outside the front arc" trigger, copying `damageUnit`'s
+   `Math.PI*0.6` stun test, **cannot fire here**: `noticeEyeInfo` discards any sightline
+   wider than the cone, so `eye.angle` at a fresh spot is at most ~28° (shield) against a
+   108° threshold. It would have shipped as dead code. The honest in-envelope signal is
+   *where in the cone* the sighting lands — the exact mirror of the dead-centre bonus.
+2. The arc threshold was then **swept against 304 real sightings** from 18 AI-vs-AI
+   matches. Only 20% of sightings happen while a trooper is cold at all (once a fight
+   starts, holding anyone in sight keeps everyone ALERT — correct). At 0.7 the tier caught
+   4% of sightings and was effectively dead; **0.35 sits on the median of the cold
+   distribution** — 54% of cold sightings, ~11% overall. Verified after the change: tiers
+   land ALERT 87% / PATROL 8% / SURPRISED 5%.
+
+Clocks are dt-decremented ms like `underFireMs`, never `gnow()`. `vigilMs` is *derived*
+from signals the sim already maintains rather than stamped at five call sites, so no
+future contact path can forget to refresh alertness. `attendMs` seeds lazily on first
+tick, which covers every spawn path — without it, `attendMs` was undefined at spawn and
+every player trooper started **neglected**, i.e. surprised on first contact of every match.
+
+Turn-based is excluded outright, gated on `tbOn()` not `tbLive()` (scanSweep's precedent).
+12 direct assertions cover tier selection, the busy-beats-neglect rule, AI exemption, the
+TB gate, and both dial-off cases.
+
+Five dials: `alertPaceAlert`, `alertPaceSurprise`, `alertHoldS`, `neglectS`, `surpriseArc`.
+
+## 2026-08-20 · Build 285 — MP guest DOM churn, cut ~25x (App: b285)
+
+Follow-up to build 281's guest-input fix: measured the guest's own render cost while
+investigating that bug and found it separately worth fixing. An MP guest's HUD render
+tail (mpApply's `ensureSelection();renderSeats();renderScore();renderAP();renderRuleSummary();renderStatus();`,
+firing off every ~90ms host snapshot) was rewriting scoreboard chips, the ESPN bar, the
+tempo dots, phase label/clock, the pass button, the live-connection pill, and four
+banner classes UNCONDITIONALLY every call — measured **~300 DOM mutations/sec on a
+guest against ~3/sec on the host**, same visible content, because a JS DOM write fires
+its MutationObserver record even when the new value equals the old one (`textContent=`
+always replaces child nodes; `classList.add/remove/toggle` always re-serializes the
+class attribute at the end, per spec, regardless of whether the token set changed).
+
+Added `_setText`/`_setHTML` micro-helpers and per-function signature/shown-state guards
+(same principle as the existing `_dockSig`/`_lobbySeatsHtml`/regroupTip `innerHTML!==_h`
+pattern already in this file) to `renderScore`, `renderEspn`, `renderAP`,
+`renderLiveIndicator`, `renderMpBanner`, `updatePhaseUI`'s combat-branch writes and its
+`regroupBanner`/`setupBanner`/`banner` classList calls, and `lobbyFeedTick`'s off-screen
+tick. `renderEspn`'s signature guard also collapsed the double call renderScore+renderAP
+were each making on it every single guest tick down to one real write. Measured after:
+**~12-19 mutations/sec** on the same guest in the same live combat — what's left is real
+content changing (kills, HP, tempo dots), not waste. Verified the caching isn't stale
+(forced a kill mid-match, confirmed the guest's scoreboard updated the alive count
+correctly) and that solo play and turn-based mode both run error-free through the same
+render paths. No behavior change anywhere — only when the DOM gets touched, never what
+it shows.
