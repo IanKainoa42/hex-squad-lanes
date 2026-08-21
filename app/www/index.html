@@ -4250,13 +4250,13 @@ function tbPointerUp(up,wasDraw,path,wasUnit,gestureUnit=-1,sweptAim=false){if(!
   const activeUnit=(gestureUnit>=0&&units[gestureUnit])?gestureUnit:S.sel;
   const h=nearestHexWithin(up.x,up.y,HEXR);
   const targetEnemy=(activeUnit!=null&&units[activeUnit])?findEnemyAtPoint(up,units[activeUnit].team,true):-1;
-  const hu=targetEnemy>=0?units[targetEnemy]:(h>=0?unitAt(h):null),hui=hu?units.indexOf(hu):-1;
+  const _rawHu=h>=0?unitAt(h):null;
+  const hu=targetEnemy>=0?units[targetEnemy]:(_rawHu&&_rawHu._vis?_rawHu:null),hui=hu?units.indexOf(hu):-1;   /* a fogged unit on the tapped hex must read as nothing tapped, not as a rejected target -- a distinct "no eyes on that hex" message here would let a player probe blank ground and map invisible enemy positions by which taps say something different (the exact defect shape the wall-flash fog gate above exists to prevent). Own units are unaffected: tbMineView bypasses the fog gate entirely, so they are always _vis. */
   if(tutorialHandlePointer({h,hui,wasDraw,path,wasUnit,activeUnit}))return;
   if(hu&&activeUnit!=null&&units[activeUnit]&&allyOf(hu.team)!==allyOf(units[activeUnit].team)&&tbCanCommand(units[activeUnit])){
     stagedMoveHex=-1;
     if(nzCanKick(activeUnit,hui)){nzOrderKick(activeUnit,hui);return;}
-    const _shTB=units[activeUnit];
-    if(!hu._vis){lastEvent="Can't fire — you don't have eyes on that hex.";renderStatus();draw();return;}
+    const _shTB=units[activeUnit];   /* hu is only ever set here when it is a currently-visible enemy (see the hu computation above) -- an unseen enemy falls through silently instead of reaching this block at all, so there is nothing left to check but this shooter's own geometry */
     if(coverageInfo(_shTB,hu.hex,dirToward(_shTB.hex,hu.hex))){tbExecuteShoot(activeUnit,hui);return;}
     lastEvent="No clean line of fire from here.";renderStatus();draw();return;
   }
@@ -4299,9 +4299,8 @@ function tbPointerUp(up,wasDraw,path,wasUnit,gestureUnit=-1,sweptAim=false){if(!
     renderStatus();return;
   }
   if(hu&&nzCanKick(S.sel,hui)){stagedMoveHex=-1;nzOrderKick(S.sel,hui);return;}
-  if(hu&&allyOf(hu.team)!==allyOf(su.team)){
+  if(hu&&allyOf(hu.team)!==allyOf(su.team)){   /* hu is only ever set here when it is a currently-visible enemy -- see the hu computation above */
     stagedMoveHex=-1;
-    if(!hu._vis){lastEvent="Can't fire — you don't have eyes on that hex.";renderStatus();draw();return;}
     if(coverageInfo(su,hu.hex,dirToward(su.hex,hu.hex))){tbExecuteShoot(S.sel,hui);return;}
     lastEvent="No clean line of fire from here.";renderStatus();draw();return;
   }
