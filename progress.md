@@ -3800,3 +3800,15 @@ content changing (kills, HP, tempo dots), not waste. Verified the caching isn't 
 correctly) and that solo play and turn-based mode both run error-free through the same
 render paths. No behavior change anywhere — only when the DOM gets touched, never what
 it shows.
+
+## Build 284 — turn-based move cancel, two-tap staging, 2-burst suppress interrupt, deferred damage, CTF/FFA spawn invisibility, and slingshot aim toggle
+
+Seven improvements from Ian across movement, targeting HUD, overwatch, animation sync, and experimental controls:
+
+1. **Move cancellation & touch drag rules**: Dragging back to origin hex resets route and cancels move cleanly without committing. Releasing on non-reachable hex or off-board cancels move. Two-tap move confirmation in turn-based mode: tap 1 previews/stages the destination with a pulsing confirmation indicator; tap 2 on the same hex commits; tapping elsewhere cancels staged move.
+2. **Off-turn inspection & looking**: Tapping friendly troopers off-turn selects and displays their live line of sight. Dragging sweeps view and facing angles off-turn without triggering accidental moves or spending actions.
+3. **Unconditional target selection & clean reticle**: Tapping any spotted enemy in range fires unconditionally down the line of fire. Removed deterministic pre-shot spoiler badges (, , , , , ) in favor of a clean dashed target reticle. Bullets interact organically with walls and obstacles along the physical raycast.
+4. **Projectile & kill animation synchronization**: In turn-based mode, damage, armor ring shatter, and unit death are deferred until the bullet tracer physically arrives at the target hex.
+5. **Turn-based suppression (lane lock + 2-burst interrupt)**: Suppression is discrete per round/turn overwatch. An enemy entering or crossing any hex in the suppressed lane triggers an immediate 2-shot burst interrupt (double trigger pull with staggered volleys).
+6. **CTF & FFA spawn invisibility / round 1 protection**: Initialized spawn protection turns (2 turns in CTF/FFA, 1 default) in turn-based mode so freshly spawned units are invisible and untargetable during opening turns to prevent instant Turn 1 spawn kills.
+7. **Experimental manual slingshot aiming toggle**: Added  toggle in experiments panel (). Pulling back from a selected unit aims in the opposing forward direction and releasing past the threshold fires a manual shot.
