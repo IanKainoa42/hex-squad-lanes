@@ -2431,7 +2431,7 @@ function checkFlag(){if(settings.objective!=='ctf'||!flag)return;if(flag.carrier
 function raidCarrying(ui){return raid?(raid.tokens.find(tk=>tk.carrier===ui)||null):null;}
 function raidAllyBanked(team){const out=new Set();if(!raid||!S)return out;for(let t=0;t<S.players;t++){if(allyOf(t)!==allyOf(team))continue;for(const h of (raid.banked[t]||[]))out.add(h);}return out;}   /* THE RAID LEDGER IS THE SIDE'S, NOT THE TEAM'S (Ian 2026-08-13, 2v2v2: "I've captured three, and now my teammate is capturing one of the ones I've already caught"). raidNeed always counted ENEMY-ALLIANCE flags, so the intended win was "your side banks one of each" -- but every read of raid.banked[] was per-team, so a partner's banks counted for nothing: the win demanded one team solo all four, the steal gate let allies re-grab flags their side already held, and the AI targeted them too. Storage stays per-team (mpSnap shape, espn per-pod sums, banker credit all unchanged); every RULE read goes through this union. */
 function raidRespawnTick(dt){if(!raid||!S||S.over)return;for(let i=0;i<units.length;i++){const u=units[i];if(u.alive||u.horde)continue;
-  if(tbOn()){u.respTurns=u.respTurns??Math.max(1,Math.round(TUNE.tbRaidRespawn??4));if(u.respTurns>0)continue;u.respTurns=null;u.respMs=null;}   /* TURN-BASED COUNTS TURNS, NOT SECONDS (Ian 2026-07-31: "the respawn rate is 20 seconds in teleport, but in turn-based I feel like it was two turns, which should be much more than that ... four or five turns"). Ticking the real-time clock between turns made the death penalty however long the players happened to dawdle -- a fast table got a trooper back in two turns, a slow one in one. The counter is decremented once for every simultaneous round in tbSimBeginPlanning, so "4 turns" means the same thing at any team count. Initialised lazily here, which is safe ONLY because this tick runs every frame in both TB paths -- a trooper is stamped within a frame of dying, long before its side's round ends, so it never loses a turn to the round boundary. */
+  if(tbOn()){u.respTurns=u.respTurns??Math.max(1,Math.round(TUNE.tbRaidRespawn??4));if(u.respTurns>0)continue;u.respTurns=null;u.respMs=null;}   /* TURN-BASED COUNTS TURNS, NOT SECONDS (Ian 2026-07-31: "the respawn rate is 20 seconds in teleport, but in turn-based I feel like it was two turns, which should be much more than that ... four or five turns"). Ticking the real-time clock between turns made the death penalty however long the players happened to dawdle -- a fast table got a trooper back in two turns, a slow one in one. The counter is decremented once per the dead trooper's own team's turn, in tbBeginTurn (2026-08-20 fix: this used to point at tbSimBeginPlanning, which the build-258 chess rework deleted without moving the decrement anywhere -- respTurns was stamped on death and never ticked down, so TB Raid respawn was permanently broken until this note was corrected). Initialised lazily here, which is safe ONLY because this tick runs every frame in both TB paths -- a trooper is stamped within a frame of dying, long before its side's round ends, so it never loses a turn to the round boundary. */
   else{u.respMs=(u.respMs??Math.min(30000,RAID_RESPAWN_S*1000+((rt.wave||1)-1)*1500))-dt;if(u.respMs>0)continue;u.respMs=null;}   /* Raid death penalty is permanently 25s, still +1.5s per wave with the existing 30s cap: dying costs real time off the flag race */
   /* RESPAWN IN YOUR OWN DEPLOY ZONE (Ian 2026-07-19: "the raid moshpit where the respawn is in the center and everyone just gets
      stuck is dumb"). This REVERSES the 2026-07-16 centre-respawn: dropping every dead trooper from every team onto the same few
@@ -3802,6 +3802,7 @@ function tbBeginTurn(seat){
   tb.seat=seat;tb.phase='active';tb.busy=false;S.current=seat;stagedMoveHex=-1;
   units.forEach(u=>{if(u&&u.team===seat){u.tbMovedTurn=false;u.tbAp=1;u.tbActivated=false;
     if((u.spawnProtTurns||0)>0)u.spawnProtTurns--;
+    if(!u.alive&&(u.respTurns||0)>0)u.respTurns--;   /* Raid TB respawn was permanently stuck: this counter was set in raidRespawnTick but never decremented anywhere after the build-258 chess rework dropped tbSimBeginPlanning, which used to do it. Mirrors spawnProtTurns above -- ticks once per the dead trooper's own team's turn. */
     if((u.tbWarpLock||0)>0){u.tbWarpLockedThisTurn=true;u.tbWarpLock--;}else u.tbWarpLockedThisTurn=false;
     if((u.tbStunTurns||0)>0){u.tbStunTurns--;u.tbStunnedThisTurn=true;u.tbAp=0;u.state='stunned';if(u.alive)tbLogAction(u,'stunned — misses this turn',0,'turn lost');}
     else{u.tbStunnedThisTurn=false;if(u.state==='stunned')u.state='hold';}}});
@@ -4254,7 +4255,9 @@ function tbPointerUp(up,wasDraw,path,wasUnit,gestureUnit=-1,sweptAim=false){if(!
   if(hu&&activeUnit!=null&&units[activeUnit]&&allyOf(hu.team)!==allyOf(units[activeUnit].team)&&tbCanCommand(units[activeUnit])){
     stagedMoveHex=-1;
     if(nzCanKick(activeUnit,hui)){nzOrderKick(activeUnit,hui);return;}
-    tbExecuteShoot(activeUnit,hui);return;
+    const _shTB=units[activeUnit];
+    if(coverageInfo(_shTB,hu.hex,dirToward(_shTB.hex,hu.hex))){tbExecuteShoot(activeUnit,hui);return;}
+    lastEvent="No line of sight — can't fire on a target you can't see.";renderStatus();draw();return;
   }
   if(wasUnit&&activeUnit!=null&&units[activeUnit]&&units[activeUnit].team===tb.seat&&isHumanTeam(tb.seat)){
     const uHex=units[activeUnit].hex;
@@ -4295,9 +4298,10 @@ function tbPointerUp(up,wasDraw,path,wasUnit,gestureUnit=-1,sweptAim=false){if(!
     renderStatus();return;
   }
   if(hu&&nzCanKick(S.sel,hui)){stagedMoveHex=-1;nzOrderKick(S.sel,hui);return;}
-  if(hu&&allyOf(hu.team)!==allyOf(su.team)&&_tbKnown(su,hu)){
+  if(hu&&allyOf(hu.team)!==allyOf(su.team)){
     stagedMoveHex=-1;
-    tbExecuteShoot(S.sel,hui);return;
+    if(coverageInfo(su,hu.hex,dirToward(su.hex,hu.hex))){tbExecuteShoot(S.sel,hui);return;}
+    lastEvent="No line of sight — can't fire on a target you can't see.";renderStatus();draw();return;
   }
   if(h>=0&&cells[h]&&cells[h].wall&&adj[su.hex]&&adj[su.hex].includes(h)&&!cells[h].hard){
     stagedMoveHex=-1;
