@@ -4256,8 +4256,9 @@ function tbPointerUp(up,wasDraw,path,wasUnit,gestureUnit=-1,sweptAim=false){if(!
     stagedMoveHex=-1;
     if(nzCanKick(activeUnit,hui)){nzOrderKick(activeUnit,hui);return;}
     const _shTB=units[activeUnit];
+    if(!hu._vis){lastEvent="Can't fire — you don't have eyes on that hex.";renderStatus();draw();return;}
     if(coverageInfo(_shTB,hu.hex,dirToward(_shTB.hex,hu.hex))){tbExecuteShoot(activeUnit,hui);return;}
-    lastEvent="No line of sight — can't fire on a target you can't see.";renderStatus();draw();return;
+    lastEvent="No clean line of fire from here.";renderStatus();draw();return;
   }
   if(wasUnit&&activeUnit!=null&&units[activeUnit]&&units[activeUnit].team===tb.seat&&isHumanTeam(tb.seat)){
     const uHex=units[activeUnit].hex;
@@ -4300,8 +4301,9 @@ function tbPointerUp(up,wasDraw,path,wasUnit,gestureUnit=-1,sweptAim=false){if(!
   if(hu&&nzCanKick(S.sel,hui)){stagedMoveHex=-1;nzOrderKick(S.sel,hui);return;}
   if(hu&&allyOf(hu.team)!==allyOf(su.team)){
     stagedMoveHex=-1;
+    if(!hu._vis){lastEvent="Can't fire — you don't have eyes on that hex.";renderStatus();draw();return;}
     if(coverageInfo(su,hu.hex,dirToward(su.hex,hu.hex))){tbExecuteShoot(S.sel,hui);return;}
-    lastEvent="No line of sight — can't fire on a target you can't see.";renderStatus();draw();return;
+    lastEvent="No clean line of fire from here.";renderStatus();draw();return;
   }
   if(h>=0&&cells[h]&&cells[h].wall&&adj[su.hex]&&adj[su.hex].includes(h)&&!cells[h].hard){
     stagedMoveHex=-1;
