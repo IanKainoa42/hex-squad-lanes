@@ -3589,7 +3589,7 @@ function groupMove(th){if(!S||!S.selGroup)return;const g=S.selGroup.filter(i=>un
    same way. Coverage on arrival is no longer this function's job either -- coverLanes fans the whole squad continuously, which is what fanGroupCover only
    ever did once, at the end of a move. */
 /* ===================== BOARD INPUT — ONE RULE: DRAG MOVES, TAP DOES EVERYTHING ELSE (Ian 2026-08-07). A move = press began on your own trooper and released on a different legal hex, whether the finger traced a route or barely left the hex. TAP a trooper = select / flip; TAP an object (adjacent wall, encroacher, TB target) = act on it; TAP anywhere else = aim. One gesture grammar for finger, Apple Pencil, and Mac trackpad/mouse (all pointer events). ===================== */
-function findEnemyAtPoint(p,myTeam){if(!p||myTeam==null)return -1;let best=-1,bestD=HEXR*1.65;for(let i=0;i<units.length;i++){const u=units[i];if(!u||!u.alive||allyOf(u.team)===allyOf(myTeam))continue;const c=unitRenderPos(u);if(!c)continue;const d=Math.hypot(p.x-c.x,p.y-c.y);if(d<bestD){bestD=d;best=i;}}if(best<0){const h=nearestHexWithin(p.x,p.y,HEXR*1.3);if(h>=0){const u=unitAt(h);if(u&&u.alive&&allyOf(u.team)!==allyOf(myTeam))best=units.indexOf(u);}}return best;}
+function findEnemyAtPoint(p,myTeam,requireVis){if(!p||myTeam==null)return -1;let best=-1,bestD=HEXR*1.65;for(let i=0;i<units.length;i++){const u=units[i];if(!u||!u.alive||allyOf(u.team)===allyOf(myTeam)||(requireVis&&!u._vis))continue;const c=unitRenderPos(u);if(!c)continue;const d=Math.hypot(p.x-c.x,p.y-c.y);if(d<bestD){bestD=d;best=i;}}if(best<0){const h=nearestHexWithin(p.x,p.y,HEXR*1.3);if(h>=0){const u=unitAt(h);if(u&&u.alive&&allyOf(u.team)!==allyOf(myTeam)&&(!requireVis||u._vis))best=units.indexOf(u);}}return best;}   /* requireVis (TB only, see tbPointerUp): a fogged unit sitting nearer to the tap than the VISIBLE one the player meant to hit would otherwise win on raw proximity and misfire "no eyes on target" against a plainly visible enemy -- skip it at the source instead of only rejecting after the wrong unit is already picked. Third arg defaults falsy so the pointerdown call at down= (real-time + TB press highlight) is untouched. */
 let _downAlreadySel=false,_downKickIdx=-1,_downGroup=null,_downEnemyIdx=-1;
 
 function boardMovePath(ui,dest){const u=units[ui];if(!u||dest==null||dest<0||dest===u.hex||!cells[dest]||cells[dest].wall||fallenRing(dest))return null;
@@ -4249,7 +4249,7 @@ function tbAIBestMove(i){
 function tbPointerUp(up,wasDraw,path,wasUnit,gestureUnit=-1,sweptAim=false){if(!tb||tb.busy||!S||S.over)return;
   const activeUnit=(gestureUnit>=0&&units[gestureUnit])?gestureUnit:S.sel;
   const h=nearestHexWithin(up.x,up.y,HEXR);
-  const targetEnemy=(activeUnit!=null&&units[activeUnit])?findEnemyAtPoint(up,units[activeUnit].team):-1;
+  const targetEnemy=(activeUnit!=null&&units[activeUnit])?findEnemyAtPoint(up,units[activeUnit].team,true):-1;
   const hu=targetEnemy>=0?units[targetEnemy]:(h>=0?unitAt(h):null),hui=hu?units.indexOf(hu):-1;
   if(tutorialHandlePointer({h,hui,wasDraw,path,wasUnit,activeUnit}))return;
   if(hu&&activeUnit!=null&&units[activeUnit]&&allyOf(hu.team)!==allyOf(units[activeUnit].team)&&tbCanCommand(units[activeUnit])){
