@@ -3934,3 +3934,21 @@ Renderer hygiene: `_lensSaved` is module-level, not a local, so a throw escaping
 **Two measurement traps worth recording.** Canvas paint is *deferred*, so a JS timer around `fill`/`drawImage` bills command recording, not rasterisation — that is how the blit got reported at "0.07ms" when its real cost was ~50x that. Force a flush (`getImageData`) or `gl.finish()` before believing any canvas or GPU number. And a banding detector that returns ~1.0 for the banded *and* the clean build is measuring nothing: a null from a metric never validated against a known positive is not evidence, and it led to telling Ian the lens was ruled out when it wasn't.
 
 **Not a bug:** a perf HUD reading 38fps with SIM 0.3ms + DRAW 4.1ms is healthy. `FRAME_MS = 1000/40` caps the loop at 40fps deliberately ("phone is hot after a while"). Check that constant before investigating any low-fps report.
+
+## Build 294 — the fractured-wall firefight stall
+
+Ian, from TestFlight 293 on device, mid 4-way FFA round 3: **`SIM 78.1ms · DRAW 36.1ms · 7fps`**. Entirely a regression from the fractured-wall work, and the diagnosis is worth keeping because two obvious suspects were both wrong.
+
+**Ruled out by measurement, not reasoning.** (1) `wallFaceIntact` inside `coverAt`/`exposureAt`/`braced` — the AI calls these per candidate hex, so an `atan2` per adjacent wall looked damning. Measured: 1.2–1.5x slower, 0.059ms for all 206 open hexes. Not it. (2) `wallPortOpen` losing its `!c.wbrk` fast path once walls are chipped — by round 3 every wall is damaged, so the full ray-circle maths would run per wall per ray. Measured pristine vs all-damaged: 0.8x / 1.0x. Also not it.
+
+**The actual cause: `_wallGen++` on every shard break.** That counter is the invalidation key for *every* LOS, lane, fog and peek memo on the board, and it also keys the barrier geometry cache. Shards are 4hp, so in a firefight something breaks most frames and nothing ever stays cached. Measured on a 22-unit board with a break every tick: SIM 7.35 → **22.0ms** (+14.7), DRAW 4.98 → **28.0ms** (+23.0). ~50ms a frame here, ~114ms on his device.
+
+**Two fixes.**
+
+*Only the first hole in a wall bumps `_wallGen`.* A wall goes from certainly-opaque to possibly-passable exactly once — the first break. Later breaks only widen an opening the memos already know about, and all three memos self-refresh anyway (`laneHexes` and `_peekMemo` on a 180ms bucket, `spotClarity` on a 300ms TTL), so a finer change lands a frame or two later instead of costing a full board-wide recompute every time. Bounded staleness bought back 14.7ms of sim.
+
+*Per-wall geometry cache.* `wallCellArt()` caches each barrier's paths against that wall's own `wgen`; `wallArt()` recombines cached per-wall paths with `addPath`. Measured: rebuild all = 1.473ms, recombine 65 cached = **0.013ms**, rebuild one wall = 0.0017ms. A shard break only ever changes one wall, and it was rebuilding all 65.
+
+Result on the same 22-unit board with a shard breaking every single frame: **50ms → 4.3ms**, and the break-vs-quiet delta is now ~0 on both sim and draw.
+
+Sixteen assertions re-verified after: 90 total HP, the 8-round oblique lane, head-on still blocked by a live core, first-break-bumps / second-break-doesn't, chips rebuilding geometry but not LOS, untouched walls reusing cached geometry, exactly 90 to level a wall, the WebGL lens, and taps still landing.
