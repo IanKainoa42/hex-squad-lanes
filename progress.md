@@ -3848,3 +3848,26 @@ Deleted it. Camping is already handled by the spawn push-off in `updateSim`, sco
 `pathReach` has seven AI callers, so the AI can now target its own zone too. Checked for a camp/oscillation loop against the push-off with a 60s AI-vs-AI Rover run: own-zone dwell ≤6% of unit-ticks (the push-off was accepted at 14.4%) and 3 zone flips per unit, which is just leaving spawn at round start. No loop.
 
 **Still open:** Ian also reported not being able to move online. A *seated* guest has normal reach (verified 12/12/5 in TB online), so that is not a reach bug — the likely candidate is the known seatless/reconnect window where orders are held. Needs his mode + host/guest + whether the screen said anything on the press.
+
+## Build 291 — per-trooper actions move to the long-press ring; a third zoom level
+
+Ian, on build 290: "the ui still has the unecessary trooper, supress, hold, on me buttons when they should all be in the long press menu instead" — the same de-cluttering he asked for in 290, one layer further in — plus "the team and map zoom need one more zoom level that pushes in to the team a little tighter with some of the range cut off".
+
+**The dock.** GUARD / SUPPRESS / SPIN / ON ME / HOLD / BREACH and the shoulder flip are gone from the trooper card. What is left in the tray is squad-wide only — ALL SQUAD, DESELECT, REGROUP (PASS TURN in turn-based) — because those act on the squad, not on a trooper, and have nowhere contextual to live.
+
+The long-press radial ring has been the better home for these since 2026-08-03 ("contextual — UI only where you touch") and was already carrying most of them, so this was mostly deletion. Two real gaps had to be closed first, or emptying the dock would have made commands unreachable:
+
+- **ON ME was never in the ring.** Added, behind the same `aliveUnits(u.team).length>1` gate the dock button used.
+- **Turn-based had no ring at all.** `ringActionsFor` bailed on `tbOn()`, and its comment explained why: the shoulder flip was TB's only per-trooper action and Ian had removed flip from the ring. That stopped being true when TB gained SUPPRESS and SPIN — both dock-only, both about to be deleted. TB now gets a ring with those two, gated on `tbCanCommand`.
+
+Flip stays out of the ring per Ian's own 2026-08-03 ruling and needs no button: tapping an already-selected trooper flips it, verified at both input sites (`3689` real-time, `4320` turn-based) before the button was removed rather than assumed from the comment.
+
+Because the ring is a hidden gesture, the card now carries a quiet `hold for actions` label where the buttons were, and the Guide's Controls entry was rewritten off the buttons and onto the long-press.
+
+**Third zoom level.** `cameraMode` cycles `team → tight → full → team`. TIGHT is the same squad framing with a smaller collar: the pad around each trooper drops from 2.5 hexes to 1, and the zoom ceiling rises, which is what actually pushes the camera in — the pad, not the cap, is what decides how much dead board surrounds the squad. Range rings crop, which is the trade Ian asked for, so `drawPotentialRange` deliberately keeps drawing in this mode.
+
+Two feel dials rather than baked guesses, per the standing rule: `zoomTightPad` (the collar — the one that moves the feel) and `zoomTight` (the ceiling).
+
+One trap worth recording: `viewCamera`'s turn-based line read `if(tbOn()&&cameraMode!=='team')return tbFitCam()`, so a new squad-framing mode would have been answered with the whole board — the *exact* bug that line was written to fix on 2026-08-04, one mode later. Any future camera mode that frames the squad has to be added to that guard.
+
+Verified live rather than by eye: RT ring = GUARD/SUPPRESS/SPIN/ON ME/HOLD with all three tested actions actually firing (rally count 0→2, `focusSource`→`user`, `rgHold` toggling); TB ring = SUPPRESS/SPIN and opens; **0 `.dact` buttons left in either dock**; zoom cycle measures 1.5 → 2.4 → 1.0 and wraps, and TB reports squad framing for `tight` instead of `tbfit`. No console errors.
