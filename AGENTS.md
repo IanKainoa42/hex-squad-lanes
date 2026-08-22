@@ -29,6 +29,8 @@ There is no automated build, lint, or test script configured. Verification is ma
 
 The generated iOS project is **SPM, not CocoaPods** — there is no `.xcworkspace`. Build from `app/ios/App` with `xcodebuild -project App.xcodeproj -scheme 'Hex Squad Tactics' ...`. The tracked post-sync configurator keeps the generated target, scheme, and `.app` product on that name while preserving the installed display name `Hex Squad`. Piping through `tail` masks the exit code; check `PIPESTATUS[0]`.
 
+**Do NOT auto-ship to TestFlight (Ian, 2026-08-22, superseding the 2026-07-26 auto-ship rule): build locally and accumulate.** Verify, commit, push, and stop — `ship_upload` is an explicit per-instance ask now, and several changes ride one build. Never auto-submit for App Store review either; that was always separate.
+
 TestFlight ships run through fastlane in `app/ios/App` (`ship_upload`). Because `app/ios` is git-ignored, the build number lives only in the pbxproj — and `Info.plist`'s `CFBundleVersion` has drifted out of sync with `CURRENT_PROJECT_VERSION` before, so set both explicitly. Check the real App Store Connect build state before bumping; the local file has lied.
 
 ## Key Flags and Tuning Surface
