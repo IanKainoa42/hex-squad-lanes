@@ -3952,3 +3952,23 @@ Ian, from TestFlight 293 on device, mid 4-way FFA round 3: **`SIM 78.1ms · DRAW
 Result on the same 22-unit board with a shard breaking every single frame: **50ms → 4.3ms**, and the break-vs-quiet delta is now ~0 on both sim and draw.
 
 Sixteen assertions re-verified after: 90 total HP, the 8-round oblique lane, head-on still blocked by a live core, first-break-bumps / second-break-doesn't, chips rebuilding geometry but not LOS, untouched walls reusing cached geometry, exactly 90 to level a wall, the WebGL lens, and taps still landing.
+
+## Build 294 — walls read as walls again, in fog too
+
+Ian, from the device: *"The walls are too dark now, and they blend in with the background. It looks like I can't move, when really it's just a wall in front of me."* Then, narrowing it: *"they're bright when you're watching the simulation, but when you're in the game with the fog, it's covering. Or there's no outline."* Two separate defects, both introduced by the fractured-wall work, and the second is the one that actually bit.
+
+**The wall's fill polarity was inverted by accident.** The old one-piece slab filled `#39414f` and then stroked a **7.76px** `#9099ad` border on a hex of radius 17.7 — light covered **~69% of the hex by area**. A wall was a pale slab with a dark middle; that is what "five times as thick borders, so you know it's a wall" (Ian 2026-07-20) actually bought. When barriers fractured, the rim inherited *seam* width (`_wLw` ≈ 1.23px, a 6x drop) and the whole hex went dark slate — lum **63** against a floor of 23.
+
+Restoring the border literally is not available: its inner edge sat at r≈9.9 and `Rin` is 10.35, so it spanned the *entire* shard band and would bury the fracture — the b293 masonry-donut complaint in new clothes. So the fill was inverted instead: **the live shard band is the light area, the core is the dark middle.** Same composition as the old slab, no geometry change, every cached path reused. Measured: wall band **63 → 153** against floor 23. And a broken shard is now a hole punched in the light rather than a slightly-darker patch of dark — the absence reads harder than it ever did.
+
+Three fills had to move together and only two are adjacent: `_wA.ring` and `_wA.core` shared one `fillStyle`, and `_wA.chipped` carries its own — miss the third and every damaged shard turns dark against a light wall.
+
+**The real one: fog paints over walls.** The shroud at `drawWorld`'s tail fills `rgba(6,10,22,.62)` across every unseen hex, and walls are drawn ~40 lines earlier. A fogged wall landed on **(25,31,43)** against fogged floor **(12,12,38)** — near enough to identical that the only way to find a barrier was to fail to walk into it. That is the whole "it looks like I can't move" report, and it explains why the board looked fine in an AI-vs-AI sim (no fog) and wrong in a real match.
+
+Fixed with a rule worth keeping: **fog hides a wall's condition, never its existence.** Terrain is map knowledge — you have always been able to see the board. Which shards are gone is intel, so a fogged wall draws as one plain outline and never the fractured art. Built inside the shroud's own loop, which already visits every cell, so there is no second sweep. Measured fogged wall vs fogged floor: **31 vs 13 → 99 vs 13.**
+
+The outer rim stroke also had to flip from light to **dark**. It was light to make the wall pop off a dark body; against a light body it would only paint over the gaps — a wall shot half open would still stroke a complete bright ring and hide the break that is the tell.
+
+**Verification trap hit twice while measuring this.** `__toCanvas` was solved from `xy()` at one camera and then reused after `cameraMode` changed — every board→canvas sample after that was silently off, and it reported whole shards as gaps. A pixel probe is only valid for the camera it was built against; re-solve it after any camera change, and keep a sanity sample (the wall core must read dark slate) in the same call as the measurement.
+
+Not shipped — local only, riding build 294.
