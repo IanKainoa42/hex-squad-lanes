@@ -2234,12 +2234,8 @@ function pathReach(ui,maxSteps=rtMoveRange(ui)){
     }
     front.splice(0,front.length,...next);
   }
-  if(rr&&redroverOn()&&u&&!u.horde){
-    const z=deploymentZoneFor(u.team);
-    if(z)for(const h of z.cells)paths.delete(h);
-  }
   return paths;
-}   /* Rover routes may CROSS every zone, but the green destination map removes your own end-zone cells: you start there and move out; you never choose it as a camping endpoint. BFS finishes first, so deleting endpoints does not make any hex beyond the zone unreachable. */
+}   /* ROVER OWN-ZONE DESTINATION VETO DELETED 2026-08-21 (Ian: "I couldn't move my people" -- Rover, reproduced). This was the surviving half of the veto retired on 2026-08-14 in setMoveOrder: rrNoCampDestination stopped rejecting the ORDER, but this block kept stripping your own end-zone cells out of the GREEN MAP, and in Rover every trooper SPAWNS inside that zone under a 2-hex march cap. Measured at round start, 1v1 Rover: all six troopers lost 4 destinations each and two were left with 2 legal hexes out of 6 -- the breakout move, at exactly the moment the mode is a footrace. Its own comment ("BFS finishes first, so deleting endpoints does not make any hex beyond the zone unreachable") was true and beside the point: the hexes it deleted were the only ones inside a two-hex reach. Camping is already handled by the SPAWN PUSH-OFF in updateSim, which is scoped to your own zone and nudges an IDLE trooper out after a grace beat -- that is the mechanism Ian's "I shouldn't be able to stay there" asked for, and it needs no help from the destination map. */
 function ensureSelection(){if(!S||S.over)return;const u=S.sel!=null?units[S.sel]:null;if(!u||!u.alive||!isMyTeam(u.team)){const mine=units.filter(x=>x.alive&&isMyTeam(x.team));S.sel=mine.length?units.indexOf(mine[0]):null;}if(S.sel!=null&&units[S.sel])S.current=units[S.sel].team;}
 function isHumanTeam(t){return S&&S.ai&&S.ai[t]===false;}
 function isMyTeam(t){if(mp.active)return t===mp.myTeam&&isHumanTeam(t);return isHumanTeam(t);}   // "can THIS device see/control this team" -- distinct from isHumanTeam ("is anyone controlling it") once real opponents exist over the network
