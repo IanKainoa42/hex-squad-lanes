@@ -1975,7 +1975,48 @@ function lensBuffer(){const B=lensBufFactor(lensMaxK()),W=Math.max(1,Math.ceil(C
   if(!_lensBuf){_lensBuf=document.createElement('canvas');_lensCtx=_lensBuf.getContext('2d');}
   if(_lensBuf.width!==W||_lensBuf.height!==H){_lensBuf.width=W;_lensBuf.height=H;}   /* SIZED FROM THE TARGET, NEVER THE EASED VALUE (Ian 2026-08-22: "at the beginning of every match, I get 5 to 10 frames per second"). Sizing off the eased k reallocated the backing store EVERY FRAME while the lens opened -- measured 27 reallocations in 27 frames, 851x1914 growing to 1080x2430, a fresh ~10MB buffer each time with the last one left for the GC. Desktop swallowed it in 75ms; on device that is the multi-second crawl he hit at every match start. Assigning canvas.width is a full reallocation even when the value is unchanged, hence the guard. The eased value still drives the MAPPING, so the animation is identical -- the buffer is simply always big enough for where the ease is going. */
   return _lensBuf;}
-function lensBlit(k){const buf=_lensBuf;if(!buf)return;const SW=buf.width,SH=buf.height,DR=lensDR(),flat=lensFlat();
+/* ===== THE BEND, DONE PER PIXEL (Ian 2026-08-22) =====
+   "I still see the fisheye seams" / "the outer ring should just bend, like it's kind of working so that more of it fits on screen, just with less detail." He likes the effect; the BANDS were the problem.
+   The annulus blit below can only ever band: each ring copies the buffer at ONE scale, so the image is slightly wrong inside a band and steps at every boundary. More rings shrinks the step but never removes it, and every ring is another full-buffer read. A continuous warp needs a per-pixel remap, which is a fragment shader. One texture, one pass, one sample per output pixel -- exact curve, no seams, and far less work than 44 full-buffer reads.
+   Same g() as the renderer's fallback and as xy(), so the bend, the hit-test and the maths cannot drift apart. */
+let _lensGLCv=null,_lensGL=null,_lensGLProg=null,_lensGLTex=null,_lensGLLoc=null,_lensGLOk=null;
+function lensGLSetup(){if(_lensGLOk!==null)return _lensGLOk?_lensGL:null;
+  try{const cv2=document.createElement('canvas');
+    const gl=cv2.getContext('webgl',{alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true})
+          ||cv2.getContext('experimental-webgl',{alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true});
+    if(!gl){_lensGLOk=false;return null;}   /* preserveDrawingBuffer so the drawImage that copies this onto the board canvas is guaranteed to see the frame we just rendered -- without it the copy is timing-dependent and shows up as an intermittently black board */
+    const vs=gl.createShader(gl.VERTEX_SHADER);
+    gl.shaderSource(vs,'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}');gl.compileShader(vs);
+    const fs=gl.createShader(gl.FRAGMENT_SHADER);
+    gl.shaderSource(fs,'precision highp float;uniform sampler2D uTex;uniform vec2 uScreen;uniform vec2 uBuf;uniform vec2 uMargin;uniform float uK;uniform float uFlat;uniform float uDR;\nvoid main(){vec2 sp=vec2(gl_FragCoord.x,uScreen.y-gl_FragCoord.y);vec2 c=uScreen*0.5;vec2 d=sp-c;float rd=length(d);float u=clamp((rd/uDR-uFlat)/max(1e-6,1.0-uFlat),0.0,1.0);float rs=rd*(1.0+uK*u*u);vec2 src=rd>1e-6?c+(d/rd)*rs:c;gl_FragColor=texture2D(uTex,(src+uMargin)/uBuf);}');
+    gl.compileShader(fs);
+    if(!gl.getShaderParameter(vs,gl.COMPILE_STATUS)||!gl.getShaderParameter(fs,gl.COMPILE_STATUS)){_lensGLOk=false;return null;}
+    const pr=gl.createProgram();gl.attachShader(pr,vs);gl.attachShader(pr,fs);gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){_lensGLOk=false;return null;}
+    gl.useProgram(pr);
+    const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);   /* one oversized triangle covers the screen with no seam down a quad's diagonal */
+    const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);   /* LINEAR is what turns the compression into "less detail" rather than aliased crunch out at the rim */
+    _lensGLCv=cv2;_lensGL=gl;_lensGLProg=pr;_lensGLTex=tex;
+    _lensGLLoc={screen:gl.getUniformLocation(pr,'uScreen'),buf:gl.getUniformLocation(pr,'uBuf'),margin:gl.getUniformLocation(pr,'uMargin'),k:gl.getUniformLocation(pr,'uK'),flat:gl.getUniformLocation(pr,'uFlat'),dr:gl.getUniformLocation(pr,'uDR')};
+    _lensGLOk=true;return gl;
+  }catch(e){_lensGLOk=false;return null;}}
+function lensBlitGL(k){const gl=lensGLSetup(),buf=_lensBuf;if(!gl||!buf)return false;
+  try{
+    if(_lensGLCv.width!==CW||_lensGLCv.height!==CH){_lensGLCv.width=CW;_lensGLCv.height=CH;}   /* sized to the SCREEN and only on a real resize -- reallocating a drawing buffer per frame is the exact stall that cost a match start */
+    gl.viewport(0,0,CW,CH);gl.useProgram(_lensGLProg);gl.bindTexture(gl.TEXTURE_2D,_lensGLTex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,buf);   /* no UNPACK_FLIP_Y: v=0 is the buffer's top row, which is what the shader's y-down maths expects */
+    gl.uniform2f(_lensGLLoc.screen,CW,CH);gl.uniform2f(_lensGLLoc.buf,buf.width,buf.height);
+    gl.uniform2f(_lensGLLoc.margin,(buf.width-CW)/2,(buf.height-CH)/2);
+    gl.uniform1f(_lensGLLoc.k,k);gl.uniform1f(_lensGLLoc.flat,lensFlat());gl.uniform1f(_lensGLLoc.dr,lensDR());
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(_lensGLCv,0,0);ctx.restore();
+    return true;
+  }catch(e){_lensGLOk=false;return false;}}   /* any GL fault drops us onto the banded blit for good rather than killing the frame */
+function lensBlit(k){if(lensBlitGL(k))return;const buf=_lensBuf;if(!buf)return;const SW=buf.width,SH=buf.height,DR=lensDR(),flat=lensFlat();
   const K=Math.max(8,Math.min(72,Math.round(TUNE.lensRings??44)));   /* the bend is drawn as concentric annuli, each one a uniformly scaled copy of the buffer clipped to its own ring. Within a ring this thin the local scale is near enough constant that the seams do not read, and it costs ~0.07ms for 48 rings -- a per-pixel remap would need WebGL for no visible gain. */
   ctx.save();ctx.setTransform(1,0,0,1,0,0);
   for(let i=K;i>=1;i--){const d1=DR*(i-1)/K,d2=DR*i/K,s=d2/(lensG(d2,k,flat)||1);
