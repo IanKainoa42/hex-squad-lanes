@@ -3812,3 +3812,11 @@ Seven improvements from Ian across movement, targeting HUD, overwatch, animation
 5. **Turn-based suppression (lane lock + 2-burst interrupt)**: Suppression is discrete per round/turn overwatch. An enemy entering or crossing any hex in the suppressed lane triggers an immediate 2-shot burst interrupt (double trigger pull with staggered volleys).
 6. **CTF & FFA spawn invisibility / round 1 protection**: Initialized spawn protection turns (2 turns in CTF/FFA, 1 default) in turn-based mode so freshly spawned units are invisible and untargetable during opening turns to prevent instant Turn 1 spawn kills.
 7. **Experimental manual slingshot aiming toggle**: Added  toggle in experiments panel (). Pulling back from a selected unit aims in the opposing forward direction and releasing past the threshold fires a manual shot.
+
+## Build 289 — in-app weapon/trooper stat sheet, retired the standalone balance tools
+
+`tools/balance-editor.html` and `tools/stat-editor.html` were two separate hand-edit-and-paste-back tools for the same `WEAP`/`UNIT_HP`/`AIM_PRECISION` tables, both stale (still referencing `HIT_TABLE`, renamed to `AIM_PRECISION` weeks ago) and redundant with each other. Both deleted.
+
+Replaced with `renderStatSheet()`, a panel appended to the Experiments sheet, wired the same way the shape sheet's `BODYPAT` already works: `WEAP`/`UNIT_HP`/`AIM_PRECISION` are now live objects seeded from `*_DEFAULTS` and merged with a device-saved `STATPAT` override (`localStorage: hsl_statpat`) on every boot. Editing a field in the panel updates the live object and `localStorage` immediately — no rebuild, no copy/paste back into the source — and a reset button clears the override back to shipped defaults. Gated behind `DEV_TOOLS` (already `false` by default), so it never ships live; same ship-safety pattern as the Pro dev toggle. Standing rule going forward: harvest + bake `STATPAT` into the `*_DEFAULTS` tables before shipping, same as `TUNE`.
+
+Verified live in-browser: edited sniper range through the panel, confirmed the change took effect immediately, survived a reload, reset cleared it, and a full battle (deploy → combat) ran clean with no console errors.
