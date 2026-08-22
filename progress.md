@@ -3898,3 +3898,27 @@ One measured render fix worth recording: at the default zoom `HEXR` is ~20.7, so
 `wsh` rides the MP wire as two packed 24-bit ints (12 shards × 4 bits) plus the core — plain finite numbers, never an array and never `Infinity`. `wallSigWire`/`wallSigCell` bump the guest's `_wallGen` on a *break* but deliberately not on a chip, since a shard losing 1 of 4 changes no sightline and an 11Hz bump would defeat the cache. A shoved wall carries its scars (`wallStateOf`/`wallStateApply`), and `clearWall` nulls the ledger so a wall rebuilt on that hex never inherits holes.
 
 Verified live in-browser, 24/24 assertions: HP totals, the bearing→wedge map for all 12, the damage order, the 8-round oblique lane, all four ray walkers honouring the port, head-on still blocked, cover 1.0→.75→.5→0, the exact 90 to level a wall, the wire round-trip, and push carry-over. Render verified by pixel: whole shard = slate, damage darkens monotonically 4/4→1/4, a broken shard is a genuine hole, a caved core is hollow. Live AI-vs-AI fire could not be driven headlessly — an `updateSim`-only loop produces zero shots **on the unmodified HEAD build too**, so that is the known harness blind spot, not a regression.
+
+## Build 293 (local, not shipped) — edge lens: a flat centre that bends at the rim
+
+Ian: *"I like the zoom in, team, but to account for the enemy being just a little bit outside, what if we put a visual warp on the edge of the screen? So it's like a pretty flat lens, but then the edges start to become quadratically convex or concave and fisheye a little bit, so you can see more of the outer area — just visually, so we don't have to recalculate everything."* Then, mid-build: *"This would be for the zoomed-in look."*
+
+**Purely a render pass.** No sim, no hex math, no MP state knows it exists. The board draws exactly as before; the frame is bent on the way to the screen.
+
+**The fact that shaped the whole design: warping an already-rendered frame cannot reveal what was never drawn.** Squeezing the periphery inward would just leave empty margins. So the world renders into a buffer `(1+k)×` the screen — a wider field at unchanged centre resolution — and the lens compresses that surplus into the edge band. That is the difference between "a shader on top" and "render more first," and it is why this needed the buffer rather than a filter.
+
+**The map is defined dest → source on purpose.** `g(rd) = rd·(1 + k·u²)`, `u` = how far past the flat pane, clamped 0..1. Written this direction it is closed form in the direction *input* needs, so a tap inverts with one multiply instead of solving a cubic per touch — and the renderer and the hit-test then share one function by construction, which is the only way they cannot drift apart. Verified: slope is exactly 1.0 inside the flat pane and 1.0015 just past the seam (continuous — a linear ramp would have creased there), rising to 3.31 at the rim, monotonic everywhere so the image never folds.
+
+**Measured field gain**, counted in hexes rather than eyeballed, on a TIGHT frame (z=2.4): 123 visible → **142 / 149 / 156** at k = .35 / .5 / .7. In `team` (z=1.5) it adds almost nothing because that frame already holds most of the board, and in the full-board mode `lensK()` returns 0 outright — there is nothing outside left to reveal. That is exactly why Ian scoped it to the zoomed-in look.
+
+**Taps.** `xy()` un-bends the pointer through the same `g()` before inverting the camera. Round-tripped every on-screen hex through the real `xy()` at k = 0, .35, .5, .7: **0px error, 100% resolved to the correct hex, including every hex out in the bent rim band** (28/28 at k=.7). Without this, drag-to-move and the long-press ring would have broken at precisely the edge the feature exists to expose.
+
+**Why a blit and not a geometry warp.** `centers[]` has a single writer so warping positions was tempting — but `HEXR` is read in **357 places** and is global, so a hex at the compressed rim could not be drawn smaller without touching all of them. Worse, warped geometry depends on screen position, which would have invalidated the `wallArt` cache every frame the camera eases — handing back the 1.3ms build 292 just recovered. The blit leaves every cache, `HEXR` read and `centers[]` read untouched.
+
+**Cost: +0.12ms/frame** (2.03 → 2.15). The wider buffer is nearly free because this board is geometry-bound, not fill-bound — 2.25× the pixels measured within noise of 1×. The bend is drawn as 44 concentric annuli, each a uniformly scaled clipped `drawImage`; ~0.07ms at 48 rings, and a per-pixel remap would need WebGL for no visible gain.
+
+Three dials: `lensK` (edge strength, **ships at 0.35** — a look Ian asked to *see*, so a zeroed default would have hidden it behind a slider he has to find; 0 kills it), `lensFlat` (0.45 — how much of the centre stays perfectly flat), `lensRings` (44 — smoothness).
+
+Renderer hygiene: `_lensSaved` is module-level, not a local, so a throw escaping `draw()` mid-lens cannot strand the renderer on an invisible buffer forever — the next frame takes it back. Screen-space UI (shape sheet, press flashes, perf HUD) draws after the blit and is deliberately unbent.
+
+**Not shipped.** Per Ian's 2026-08-22 call to stop auto-shipping and accumulate, this is local only; build numbers are pre-bumped to 293 so the working tree is not mislabelled as the shipped 292.
