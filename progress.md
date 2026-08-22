@@ -3871,3 +3871,30 @@ Two feel dials rather than baked guesses, per the standing rule: `zoomTightPad` 
 One trap worth recording: `viewCamera`'s turn-based line read `if(tbOn()&&cameraMode!=='team')return tbFitCam()`, so a new squad-framing mode would have been answered with the whole board — the *exact* bug that line was written to fix on 2026-08-04, one mode later. Any future camera mode that frames the squad has to be added to that guard.
 
 Verified live rather than by eye: RT ring = GUARD/SUPPRESS/SPIN/ON ME/HOLD with all three tested actions actually firing (rally count 0→2, `focusSource`→`user`, `rgHold` toggling); TB ring = SUPPRESS/SPIN and opens; **0 `.dact` buttons left in either dock**; zoom cycle measures 1.5 → 2.4 → 1.0 and wraps, and TB reports squad framing for `tight` instead of `tbfit`. No console errors.
+
+## Build 292 — fractured barriers: 12-shard ring around a solid core
+
+Walls stop being one slab with one `dmg` counter. A barrier is now built exactly like a trooper: a **solid core** filling the inner half of the hex (the same `.5` split `shardPieceInto` uses to divide a trooper's outer plates from its inner body), ringed by **12 even shards** on the same rim wedges the being art uses.
+
+Ian's split, in his words: *"It should have half the HP in solid core, and then the rest should be divvied up"* / *"you can make the center whatever the difference is, so you can make each shard even."* So `WALL_SHARD_HP=4` × 12 = 48, and `wallCoreHp()` returns `WALL_HP - 48` = **42**. Total is still exactly **90** — a fractured wall is no tougher or softer than the slab it replaces. The core takes the remainder by derivation, never by a typed constant: change `WALL_HP` and the shards stay even.
+
+**The ring is chipped piece by piece; the core is not.** The core is one solid unit that takes damage as a whole and goes altogether — it is never split into pieces.
+
+**Damage order along a round's line** (`wallHit`, driven by the same ray-vs-circle math the body-collision sweep uses, so a wall and a trooper are hit by the same geometry):
+
+1. entry shard intact → it eats the round
+2. entry gone, line crosses the core, core intact → the core eats it
+3. entry gone, core dead *or* the line clears it → the exit shard eats it from the inside
+4. all three gone → the round flies on to the next wall
+
+**A live core stops every line that crosses it**, no matter how stripped the ring is — so breaking shards opens the *oblique* lanes around the core, never a straight-on hole. Measured: 8 rounds carve an oblique firing lane (one near shard + one far), and a head-on line through that same wall stays cut. From one *fixed* firing position you get a loophole and nothing more — 4 rounds for the near shard, 42 more for the core, after which every further round passes clean through and the wall never falls. Varied fire still levels it in exactly 90 and the hex becomes walkable.
+
+**Cover degrades with the face that got shot out.** `wallFaceIntact(wall, toward)` = half the two shards on your shared edge, half the core: 1.0 whole → .75 one shard gone → .5 bare core → 0 gutted. `coverAt`/`wallsAdj` went fractional; `braced`/`wallAdjacent` now read false only on a genuinely gutted wall. `isBlocked`/`canStand` deliberately untouched — rubble is still unwalkable. This does reach the AI: `coverAt` and `wallAdjacent` feed positioning scores, standoff bands and `tacticalDefense`, so bots will lean off barricades they have shot open.
+
+**Perf, measured rather than assumed.** The naive version rebuilt 744 quads of `Path2D` every frame: **1.45ms construction, ~0.001ms to actually paint it** — the entire cost was construction. `wallArt()` now caches the whole barrier pass, keyed on `_wallGen` (layout + breaks), a new `_wallArtGen` (chip damage), and the radii (zoom/layout). Direct A/B against the old slab renderer at 70 walls: **+1.317ms/frame before caching, +0.084ms after.** The chip-flare still reads `gnow()` per frame off the cached list, so caching geometry does not freeze the animation.
+
+One measured render fix worth recording: at the default zoom `HEXR` is ~20.7, so the band between core and rim is only ~7px. A 2.5px seam stroked on all four sides of every wedge covered the fill completely — the wall read as bare wire and per-shard damage shading was invisible underneath. Seam is now `1.9*(HEXR/32)`, and the chip darkening paints *over* its own seam rather than under it.
+
+`wsh` rides the MP wire as two packed 24-bit ints (12 shards × 4 bits) plus the core — plain finite numbers, never an array and never `Infinity`. `wallSigWire`/`wallSigCell` bump the guest's `_wallGen` on a *break* but deliberately not on a chip, since a shard losing 1 of 4 changes no sightline and an 11Hz bump would defeat the cache. A shoved wall carries its scars (`wallStateOf`/`wallStateApply`), and `clearWall` nulls the ledger so a wall rebuilt on that hex never inherits holes.
+
+Verified live in-browser, 24/24 assertions: HP totals, the bearing→wedge map for all 12, the damage order, the 8-round oblique lane, all four ray walkers honouring the port, head-on still blocked, cover 1.0→.75→.5→0, the exact 90 to level a wall, the wire round-trip, and push carry-over. Render verified by pixel: whole shard = slate, damage darkens monotonically 4/4→1/4, a broken shard is a genuine hole, a caved core is hollow. Live AI-vs-AI fire could not be driven headlessly — an `updateSim`-only loop produces zero shots **on the unmodified HEAD build too**, so that is the known harness blind spot, not a regression.
