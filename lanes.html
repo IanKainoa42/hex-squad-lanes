@@ -1194,16 +1194,17 @@ function wallWedgePath(P,c,t,Rin,Rout){const a1=subRimPt(Rout,t),a2=subRimPt(Rou
 function wallCorePath(P,c,R){for(let k=0;k<WALL_SHARDS;k++){const p=subRimPt(R,k);k?P.lineTo(c.x+p.x,c.y+p.y):P.moveTo(c.x+p.x,c.y+p.y);}P.closePath();}
 function wallArt(Rin,Rout){const mkKey=()=>_wallGen+'|'+_wallArtGen+'|'+Rin+'|'+Rout+'|'+cells.length+'|'+(rt.shrink||0);
   if(_wallArt&&_wallArt.key===mkKey())return _wallArt;   /* THE WHOLE BARRIER PASS, BUILT ONCE PER CHANGE. Measured: constructing this is 1.45ms for 62 walls and painting it is ~0.001ms, so rebuilding per frame was 100% of the cost and cached it is ~0. Key covers wall layout (_wallGen), chip damage (_wallArtGen), zoom/layout (Rin/Rout) and the ring cascade (rt.shrink, which changes which hexes are still on the board). */
-  const ring=new Path2D(),core=new Path2D(),hollow=new Path2D(),chipped=[],cored=[];
+  const ring=new Path2D(),core=new Path2D(),hollow=new Path2D(),rim=new Path2D(),chipped=[],cored=[];
   for(let i=0;i<cells.length;i++){const cc=cells[i];if(!cc.wall||cc.hard||warnRing(i)||fallenRing(i))continue;const c=centers[i];if(!c)continue;
     if(!cc.wsh)wallShardsInit(cc);
+    for(let k=0;k<WALL_SHARDS;k++){const p=subRimPt(Rout,k);k?rim.lineTo(c.x+p.x,c.y+p.y):rim.moveTo(c.x+p.x,c.y+p.y);}rim.closePath();   /* THE WALL'S OWN SILHOUETTE, one light outline for the whole hex -- what makes it read as a barrier from across the board, exactly as the old slab did */
     if((cc.wcore|0)>0){wallCorePath(core,c,Rin);
       if((cc.wcore|0)<wallCoreHp()){const p=new Path2D();wallCorePath(p,c,Rin);cored.push({c,p,hp:cc.wcore|0,chip:cc.wcoreChip||0});}}
     else wallCorePath(hollow,c,Rin);
     for(let t=0;t<WALL_SHARDS;t++){const hp=cc.wsh[t]|0;if(hp<=0)continue;   /* a broken shard is drawn as nothing at all -- the absence IS the tell */
       if(hp>=WALL_SHARD_HP)wallWedgePath(ring,c,t,Rin,Rout);
       else{const p=new Path2D();wallWedgePath(p,c,t,Rin,Rout);chipped.push({c,t,p,hp,chip:cc.wchip?cc.wchip[t]:0});}}}
-  return(_wallArt={key:mkKey(),ring,core,hollow,chipped,cored});}   /* the key is taken AFTER the loop, not before it: the loop itself calls wallShardsInit on any wall that has no ledger yet, and that bumps _wallArtGen -- storing the entry-time key meant the very first build was filed under a generation that no longer existed, so it rebuilt again the next frame for nothing */   /* HOW MUCH WALL IS STILL FACING YOU, 0..1: half the value is the two shards on your edge, half is the core behind them. A stripped face still reads .5 because the core is there; a fully gutted wall reads 0 and stops bracing entirely. */
+  return(_wallArt={key:mkKey(),ring,core,hollow,rim,chipped,cored});}   /* the key is taken AFTER the loop, not before it: the loop itself calls wallShardsInit on any wall that has no ledger yet, and that bumps _wallArtGen -- storing the entry-time key meant the very first build was filed under a generation that no longer existed, so it rebuilt again the next frame for nothing */   /* HOW MUCH WALL IS STILL FACING YOU, 0..1: half the value is the two shards on your edge, half is the core behind them. A stripped face still reads .5 because the core is there; a fully gutted wall reads 0 and stops bracing entirely. */
 let BODYPAT={};try{const _bp=localStorage.getItem('hsl_bodypat');if(_bp)BODYPAT=JSON.parse(_bp)||{};}catch(e){}   /* hand-edited 24-shard silhouettes from the shape sheet: BODYPAT['rifle|s']={relOffset:mask} (1=outer rim piece, 2=inner core piece), offsets relative to the facing facet. 's' = facing out a side, 'c' = out a corner */
 function saveBodyPat(){try{localStorage.setItem('hsl_bodypat',JSON.stringify(BODYPAT));}catch(e){}}
 function bodyPat(type){return mp.active?null:BODYPAT[type+'|s'];}   /* MULTIPLAYER PLAYS THE SHIPPED SHAPES, ALWAYS (Ian 2026-08-12: "shipped defaults only"). A silhouette is a HITBOX and a port layout, and the snapshot deliberately carries no shape data -- so a device edit used to fork reality: the host's sim resolved hits with the host's shapes while every guest rendered and computed exposure with its OWN. Same disease the BUILD_ID warning and the tn flight-dial sync exist for. One gate here covers every reader (mask, fire, ports, bolts, hinge plates); solo play keeps live edits untouched. */
@@ -5555,12 +5556,15 @@ function drawWorld(){const vis=visibleHexSet();_lastVis=vis;_selLaneSet=new Set(
       if(hard){ctx.save();ctx.strokeStyle=cells[i].wtype?'rgba(15,23,42,.68)':'rgba(248,250,252,.74)';ctx.lineWidth=1.9;ctx.beginPath();ctx.moveTo(c.x-HEXR*.28,c.y);ctx.lineTo(c.x+HEXR*.28,c.y);ctx.moveTo(c.x-HEXR*.1,c.y-HEXR*.2);ctx.lineTo(c.x-HEXR*.1,c.y+HEXR*.2);ctx.moveTo(c.x+HEXR*.1,c.y-HEXR*.2);ctx.lineTo(c.x+HEXR*.1,c.y+HEXR*.2);ctx.stroke();ctx.restore();}
     }
   }
-  ctx.save();ctx.lineJoin='round';ctx.lineWidth=_wLw;
-  ctx.fillStyle='#39414f';ctx.fill(_wA.ring);ctx.strokeStyle='#9099ad';ctx.stroke(_wA.ring);   /* the ring: same slate the slab wore, but every shard now carries its own seam -- the fracture IS the read */
-  ctx.fillStyle='#2b3340';ctx.fill(_wA.core);ctx.stroke(_wA.core);   /* the core sits a shade darker so a stripped wall still reads as having something solid left in it */
+  ctx.save();ctx.lineJoin='round';
+  /* A WALL IS A SLAB WITH CRACKS, NOT BRICKWORK (Ian 2026-08-22: "What's with the lines? ... it just looks rough. It looks very weird" -- "the concentric seams"). The first pass stroked all 12 shards AND the core in light slate, so every barrier drew two bright concentric hexagons with radial seams between them and read as a masonry donut. Now: one fill for the whole body, DARK hairline seams for the fracture, and the single light outline the old slab always had on its outer rim -- so a wall still reads as a wall at a glance and the fracture is something you notice on the hex you are looking at, per the quiet-board language. */
+  ctx.fillStyle='#39414f';ctx.fill(_wA.ring);ctx.fill(_wA.core);   /* one continuous body: no seam between core and ring while both are whole */
+  ctx.lineWidth=Math.max(.6,_wLw*.5);ctx.strokeStyle='rgba(10,14,24,.5)';ctx.stroke(_wA.ring);   /* the fracture, as dark hairline cracks */
+  ctx.lineWidth=_wLw;ctx.strokeStyle='#9099ad';ctx.stroke(_wA.rim);   /* the wall's own outer edge, exactly as before */
+  ctx.lineWidth=Math.max(.6,_wLw*.5);
   for(const d of _wA.chipped){const f=d.hp/WALL_SHARD_HP;
     ctx.fillStyle='#39414f';ctx.fill(d.p);
-    ctx.strokeStyle='#9099ad';ctx.stroke(d.p);
+    ctx.strokeStyle='rgba(10,14,24,.5)';ctx.stroke(d.p);   /* same dark hairline as the whole shards -- a damaged one must not suddenly outline itself in bright slate */
     ctx.globalAlpha=.6*(1-f);ctx.fillStyle='#080d17';ctx.fill(d.p);ctx.globalAlpha=1;   /* a chewed shard darkens toward the void it is about to become -- painted OVER its own seam, not under it, so the damage still reads at the zoom where the seam is most of the shard */
     const age=_wNow-(d.chip||0);if(d.chip&&age<260){ctx.globalAlpha=.75*(1-age/260);ctx.strokeStyle='#e8eeff';ctx.lineWidth=_wLw*1.5;ctx.stroke(d.p);ctx.lineWidth=_wLw;ctx.globalAlpha=1;}}   /* gnow(), not performance.now(): the flare is an animation the player watches, so it slows with the game-speed dial -- and it reads the clock every frame off the CACHED list, so caching the geometry never freezes it */
   for(const d of _wA.cored){const f=Math.max(0,d.hp)/wallCoreHp(),cracks=Math.min(8,Math.ceil((1-f)*8));
