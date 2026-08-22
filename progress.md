@@ -3972,3 +3972,11 @@ The outer rim stroke also had to flip from light to **dark**. It was light to ma
 **Verification trap hit twice while measuring this.** `__toCanvas` was solved from `xy()` at one camera and then reused after `cameraMode` changed — every board→canvas sample after that was silently off, and it reported whole shards as gaps. A pixel probe is only valid for the camera it was built against; re-solve it after any camera change, and keep a sanity sample (the wall core must read dark slate) in the same call as the measurement.
 
 Not shipped — local only, riding build 294.
+
+### Build 294, continued — the green move map now says WHY it stops
+
+Ian, narrowing the wall report a third time: *"I think it was because the walls are there, but I can't see them on the green hexagons. They don't outline the walls clearly."* This is where the missing-wall problem was actually felt, and it explains why Red Rover specifically — `mustMarch` returns true for **everyone** in Rover ("it's a footrace/juke, not a teleport-plug"), and `refreshReach` only builds a reach map for a marching trooper. In warp modes there is no green map at all. So Rover is the mode where the reach boundary *is* the movement interface.
+
+Every edge of that boundary was one glowing green line, so **"my range ran out here" and "there is a barrier here" were the same mark.** An edge whose blocker is a wall is now stroked in slate — thicker, no glow — reading as hard structure rather than a soft range limit. Measured across 60 boundary segments: range edges G−R **55** (green), wall edges G−R **8** (neutral slate). Not fog-gated, deliberately: where the barriers are is map knowledge, the same rule the fogged-wall outline follows.
+
+Free perf win on the way past: the perimeter did `beginPath`+`stroke` **per segment** with `shadowBlur=4` set for the whole loop — a shadow pass on each of ~40 segments, exactly the per-item `shadowBlur` this file warns against. Now batched into two `Path2D`s and stroked once each.
