@@ -3820,3 +3820,31 @@ Seven improvements from Ian across movement, targeting HUD, overwatch, animation
 Replaced with `renderStatSheet()`, a panel appended to the Experiments sheet, wired the same way the shape sheet's `BODYPAT` already works: `WEAP`/`UNIT_HP`/`AIM_PRECISION` are now live objects seeded from `*_DEFAULTS` and merged with a device-saved `STATPAT` override (`localStorage: hsl_statpat`) on every boot. Editing a field in the panel updates the live object and `localStorage` immediately — no rebuild, no copy/paste back into the source — and a reset button clears the override back to shipped defaults. Gated behind `DEV_TOOLS` (already `false` by default), so it never ships live; same ship-safety pattern as the Pro dev toggle. Standing rule going forward: harvest + bake `STATPAT` into the `*_DEFAULTS` tables before shipping, same as `TUNE`.
 
 Verified live in-browser: edited sniper range through the panel, confirmed the change took effect immediately, survived a reload, reset cleared it, and a full battle (deploy → combat) ran clean with no console errors.
+
+## Build 290 — the battle top bar collapses to one quiet row; Rover troopers can move again
+
+Two reports from Ian on a live TestFlight phone, one screenshot: the online turn-based top bar was "layered in tears", and separately "I couldn't move my people" in Rover.
+
+**Top bar.** Measured before touching anything: 10 overlapping element pairs on a 390px phone, with top chrome reaching 161px down the board. Four separately-positioned overlays (`phasePod`, `scorePod`, `espnBar`, the wait pill, plus `tbLog`) each carried a hand-tuned `top:calc(Npx + var(--sat))`, so every past fix added a seventh magic number and re-broke a neighbour.
+
+Shrink first, then merge rows — in that order, because `body.mplive #scorePod{top:96px}` was not decoration: it guarded a real b174 regression where the pod measured 259x69 and *wrapped* in a live room. The pod only lost its extra row after it stopped wrapping.
+
+- score bar: numerals 22px→13px, pips inline instead of a forced second row per team pod, mode+round side by side. **107px tall → 33px, and it stays 33px at 6 teams.** Plate dimmed, not deleted — Ian asked for that bezel on 2026-08-05, and "barely visible" is a shrink instruction, not a delete instruction.
+- `.players` setup chips shrunk to match; they are the same readout in setup/regroup and were stacking into the same pile.
+- **deleted the `.live-indicator` pill.** It was a third copy of connection state next to the `.epres` dots and `#mpBanner`, and its "WAITING FOR OPPONENT…" sat two lines from the phase pod's "YOUR TURN" saying the opposite.
+- SOUND chip → battle-menu row (`mSound`); MAP chip deleted (the menu's Zoom row is the same `cameraMode` toggle). Both clicked and verified after the move, since a relocated control that renders but isn't wired is the exact "present but not wired" trap.
+- `DEV_SHAPE_SHEET_SHORTCUT` was still `true` — the PORTS dev chip has been shipping to TestFlight. Now `false`.
+- **the espn width cap is row-aware now.** It treated any pod above mid-screen as a horizontal blocker regardless of row, squeezing the bar to its 180px floor — and *that squeeze* is what made each team pod wrap tall. A pod only blocks the bar if it vertically overlaps it.
+- `tbLog` and the wait pill now ride the measured pod stack (same pattern `setupBanner`/`turnPhaseGuide`/`eventFeed` already use) instead of static offsets, so this stops re-breaking whenever the bar resizes.
+
+Result, by rect audit rather than by eye: **0 overlapping pairs** across 1v1 / 4-ffa / 6-ffa / 6-2v2v2, portrait and landscape, setup and live.
+
+**Rover movement.** Reproduced immediately: `pathReach` deleted your own deployment-zone cells from the green destination map, and in Rover every trooper *spawns* inside that zone under a 2-hex forced-march cap. Measured at round start, 1v1 Rover: all six troopers lost 4 destinations each; two were left with **2 legal hexes out of 6** — the breakout move, in the mode that is a footrace.
+
+This was the surviving half of the veto retired on 2026-08-14. That pass stopped `setMoveOrder` rejecting the *order* (Ian: "I should be able to [enter my own end zone], but I shouldn't be able to stay there") and left this copy stripping the *destination map*. Its own comment — "BFS finishes first, so deleting endpoints does not make any hex beyond the zone unreachable" — was true and beside the point: the deleted hexes were the only ones inside a two-hex reach.
+
+Deleted it. Camping is already handled by the spawn push-off in `updateSim`, scoped to your own zone — verified it still fires: an idle trooper is nudged out and clears the zone within 500ms of sim time. Reach 2/4/5/2/3/5 → 6/9/9/6/9/9. Swept all 12 mode × objective combinations: no zero-reach anywhere. Turn-based is untouched (`pathReach` returns `tbClassReach` before this block).
+
+`pathReach` has seven AI callers, so the AI can now target its own zone too. Checked for a camp/oscillation loop against the push-off with a 60s AI-vs-AI Rover run: own-zone dwell ≤6% of unit-ticks (the push-off was accepted at 14.4%) and 3 zone flips per unit, which is just leaving spawn at round start. No loop.
+
+**Still open:** Ian also reported not being able to move online. A *seated* guest has normal reach (verified 12/12/5 in TB online), so that is not a reach bug — the likely candidate is the known seatless/reconnect window where orders are held. Needs his mode + host/guest + whether the screen said anything on the press.
