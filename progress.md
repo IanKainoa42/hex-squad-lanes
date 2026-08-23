@@ -4149,3 +4149,21 @@ Two halves, and the second is the one he actually named.
 Measured end to end: ON ME issued, mover picks up `rallyMs 18260` and starts drifting (`rgDrift`, a live non-user order); the instant it is selected `rallyMs 0`, `rallyHex null`, order emptied, `rgDrift false`, state back to `hold`; **four seconds later, still held, it has moved 0 hexes.** Meanwhile an *unselected* squadmate answered the same ON ME normally — moved 2 hexes and stayed engaged in the rally. 2000-frame soak with a selection held, no exceptions.
 
 **Still not cancelled by a selection:** a march the player ordered themselves (above), and the spawn-zone push. If "all commands to move" should include his own march, that is one more line.
+
+## GUARD and HOLD are one command now, and it shows on the board
+
+Ian: *"i thought i said to make the guard and hold command the same command why do i still see 2 commands. and i dont see a color after i command hold or gaurd"*
+
+Two corrections, and the first one is mine. His earlier *"They shouldn't be the same thing"* meant **make them one thing**; I read it as "they shouldn't look alike" and spent the last pass separating their colours instead of merging the commands. Wrong end of the sentence.
+
+**HOLD is now both halves.** GUARD locked the lane, HOLD locked the ground, and they were always pressed together — so HOLD is *stand here and keep watching that way*: it sets `rgHold`, cancels a rally in flight, and locks the lane the trooper is already on. Pressing it again releases both — `rgHold` off and the aim back to `auto`, which matters because with GUARD gone there is no other button left to clear a hand aim. It falls back to the hex straight ahead when the trooper has no focus at all, and refuses to stamp a focus on its own feet (`setFocusHex` would take it and `gazeFloor` would read it as staring at the floor).
+
+The ring is four commands now — SUPPRESS, SPIN, ON ME, HOLD — and HOLD is amber, the only amber on it, because the merged command carries the watching half and the board's golds have always meant watching. Nothing is lost with GUARD gone: a free-aim drag still sets a hand aim on its own without pinning the feet.
+
+**The missing colour was a real hole: `rgHold` had no rendering anywhere on the board.** Its only readers were gameplay gates and the ring's own label, so the state existed and became invisible the instant the ring closed — press HOLD, watch the menu vanish, and nothing on the board says it took. Now a held trooper wears a **sparse dashed amber hex** in the ring button's own colour: outline only, no fill and no `shadowBlur` per the board language, and dashed so it can never be confused with the solid white selection ring sitting just outside it.
+
+Measured with a pixel probe against the live board: a trooper with HOLD off has **0** amber pixels around it and with HOLD on has **164–170**. An **enemy** holding paints nothing on your board — 47 amber pixels either way — because standing orders are yours to read, not theirs.
+
+**It also had to ride the multiplayer snapshot.** `rgHold` was host-only state: a guest presses HOLD, the host toggles the flag, and the guest's own copy never changes — so the guest would have got the same invisible command back again. Now sent as `rh` and rebuilt guest-side, the host-only-state rule that has bitten this file before.
+
+Local only, build 295. Trio + `lanes.html` synced.
