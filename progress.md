@@ -4131,3 +4131,21 @@ Verified: with a trooper **selected** its hand aim is KEPT through a landed roun
 **Still automatic on a selected trooper, and NOT changed here** — these predate today and moving them is a bigger call: `autoTrack` swinging the body onto an enemy it spots, the always-on cover fan (`coverLanes`/`coverEligible`) claiming a lane when the trooper has no hand-set aim, and `gazeFloor` picking a lane when it has no focus at all. If "under my control" should mean a selected trooper never turns itself at all, that is the next cut.
 
 Local only, build 295. Trio + `lanes.html` synced.
+
+## …and the same for moving — a held trooper stays put
+
+Ian: *"same thing with moving, if i have my trooper selected, you can assume that i have him where i want him, and all commands to move that are ongoing should stop to, in case i select him mid on me or regroup."*
+
+Two halves, and the second is the one he actually named.
+
+**Refusing to START an automatic move** is one gate: `contactAssistEligible` now fails for a held trooper, and that single predicate is what `contactAssistTick`, `losCoverageTick` and `flankCoverTick` all share — so none of the three can order a selected trooper anywhere. The squad-regroup/rally loop checks `playerHeld` directly and skips him.
+
+**Stopping one already under way** needed its own tick, because that order was issued before the player reached for him. `playerHoldTick` clears the rally (`rallyMs`/`rallyHex`), the regroup drift, and any automatic order in flight, and zeroes the quiet clock so he does not simply set off again a second later. Selecting a trooper mid-ON-ME now stops him where he stands.
+
+**Only AUTOMATIC orders are cancelled.** `u.userOrder` is a route the player drew themselves, and tapping a trooper to look at him is not a reason to throw it away — in Teleport a player move is instant anyway, so the only ongoing user marches are the ones being steered deliberately (Rover). Verified: a player-issued march survives its trooper being selected, order and `userOrder` flag both intact.
+
+**The spawn-zone push is deliberately exempt.** That one is a rule — do not loiter in a spawn — not a reflex, and letting a selection pin a trooper inside its own spawn would turn holding the dock into camping cover.
+
+Measured end to end: ON ME issued, mover picks up `rallyMs 18260` and starts drifting (`rgDrift`, a live non-user order); the instant it is selected `rallyMs 0`, `rallyHex null`, order emptied, `rgDrift false`, state back to `hold`; **four seconds later, still held, it has moved 0 hexes.** Meanwhile an *unselected* squadmate answered the same ON ME normally — moved 2 hexes and stayed engaged in the rally. 2000-frame soak with a selection held, no exceptions.
+
+**Still not cancelled by a selection:** a march the player ordered themselves (above), and the spawn-zone push. If "all commands to move" should include his own march, that is one more line.

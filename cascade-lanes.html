@@ -3264,7 +3264,7 @@ function coverLanes(team){const _g=allyOf(team);
     const h=rangeHex(u.hex,pick.dir,WEAP[u.type].range||3);
     if(h>=0&&h!==u.hex&&u.focus!==h){setUnitFocus(u,h);u.focusSource='auto';u.facing=dirToward(u.hex,h);}}   /* set the 12-step facing via dirToward, NEVER from pick.dir: a sector dir is a 0-5 DIRS index and u.facing is a 12-step aim index -- two different angle spaces that both run fine and point the wrong way. The turn itself is eased by rotateToward in the phase loops, so this is a smooth swing, not a snap. */
 }
-function contactAssistEligible(ui){const u=units[ui];if(!u||!u.alive||u.horde||u.dummy)return false;if(u.watch!=null)return false;if((u.stunMs||0)>0||(u.underFireMs||0)>0||(u.contactMs||0)>0)return false;if(u.order&&u.order.length>1)return false;if(mustMarch(ui))return false;if(u.userOrder||u.rgHold||(u.rgHoldMs||0)>0)return false;if((u.aimHoldMs||0)>0)return false;return true;}   // same "is this body actually spoken for" gate coverEligible uses -- a trooper already fighting, marching, held or hand-aimed is not a candidate to peel off and go assist
+function contactAssistEligible(ui){const u=units[ui];if(!u||!u.alive||u.horde||u.dummy)return false;if(playerHeld(u,ui))return false;   /* IN THE PLAYER'S HAND -- the single gate contactAssistTick, losCoverageTick and flankCoverTick all share, so refusing here stops all three from ever ordering a held trooper anywhere */if(u.watch!=null)return false;if((u.stunMs||0)>0||(u.underFireMs||0)>0||(u.contactMs||0)>0)return false;if(u.order&&u.order.length>1)return false;if(mustMarch(ui))return false;if(u.userOrder||u.rgHold||(u.rgHoldMs||0)>0)return false;if((u.aimHoldMs||0)>0)return false;return true;}   // same "is this body actually spoken for" gate coverEligible uses -- a trooper already fighting, marching, held or hand-aimed is not a candidate to peel off and go assist
 function contactAssistTick(dt){for(let t=0;t<(S.players||0);t++){let dup=false;for(let k=0;k<t;k++)if(allyOf(k)===allyOf(t)){dup=true;break;}if(dup)continue;   // one pass per alliance, same as coverLanes
     const g=allyOf(t),contacts=[];for(const u of units)if(u.alive&&!u.horde&&allyOf(u.team)===g&&u.watch!=null)contacts.push(u.hex);
     for(let i=0;i<units.length;i++){const u=units[i];if(!u||!u.alive||u.horde||allyOf(u.team)!==g)continue;
@@ -3400,6 +3400,24 @@ function playerHeld(u,ui){
   if(!mp.active||mp.isHost){if(isMyTeam(u.team)&&(S.sel===ui||(S.selGroup&&S.selGroup.includes(ui))))return true;}   /* this device's own hand -- the only selection that exists at all in a solo match */
   if(mp.active&&mp.isHost){const a=mp.selBy&&mp.selBy[u.team];if(a&&a.indexOf(ui)>=0)return true;}
   return false;}
+/* A TROOPER IN HAND DOES NOT MOVE ITSELF (Ian 2026-08-23: "same thing with moving, if i have my trooper selected, you can assume that i have him where i want him, and all commands to move that are ongoing should stop to, in case i select him mid on me or regroup").
+   Two halves, and the second is the one he actually asked for. Refusing to START an automatic move is handled at the source
+   -- contactAssistEligible now fails for a held trooper, which is the single gate contactAssistTick, losCoverageTick and
+   flankCoverTick all share, and the regroup/rally loop checks it directly. But a move already UNDER WAY was issued before
+   the player reached for that trooper, and selecting him has to stop it where he stands: answering an ON ME, drifting home
+   to the nucleus, or walking off to assist a squadmate.
+   Only AUTOMATIC orders are cancelled. u.userOrder is a route the player drew themselves, and tapping a trooper to look at
+   him is not a reason to throw it away -- in Teleport a player move is instant anyway, so the only ongoing user marches are
+   the ones being steered deliberately (Rover).
+   The spawn-zone push is deliberately exempt: that one is a RULE (do not loiter in a spawn), not a reflex, and letting a
+   selection pin a trooper inside its own spawn would turn holding the dock into camping cover. */
+function playerHoldTick(ui,u){
+  if(!u||!u.alive||u.horde||u.dummy||tbOn())return;
+  if(!playerHeld(u,ui))return;
+  if((u.rallyMs||0)>0||u.rallyHex!=null){u.rallyMs=0;u.rallyHex=null;}   /* mid ON ME: the call is answered by standing still, because the player just put a hand on him */
+  if(u.rgDrift)u.rgDrift=false;
+  u.rgQuietMs=0;                                                        /* and he does not immediately start drifting again the moment the quiet clock matures */
+  if(!u.userOrder&&u.order&&u.order.length>1&&!spawnZoneAt(u.hex)){u.order=[];u.orderLen0=0;u.sprinting=false;if(u.state==='maneuver')u.state='hold';}}
 function returnFireTick(ui,u){
   if(!u||!u.alive||u.horde||u.dummy||tbOn())return;   /* turn-based excluded on the MODE, like scanSweep and alertTierOf: a TB aim is a committed plan the replay is contracted to fire along, not a reflex */
   if(u.focusSource!=='user')return;                   /* nothing to release -- the auto path already answers in ~330ms */
@@ -3596,7 +3614,7 @@ function updateSim(dt){if(!S||S.over)return;
     if(u.glidePath&&(gnow()-(u.glideT0||0))>=(u.glideDur||0))u.glidePath=null;   // teleport dash finished -- drop the glide path so it can't override a later knockback/march glide
     if(u.faceAngle==null)u.faceAngle=aimAngle(u.facing);u.faceAngle=rotateToward(u.faceAngle,(EXP.freeAim&&u.aimA!=null&&u.focusSource==='user')?u.aimA:aimAngle(u.facing)+scanSweep(u),FACE_TURN_RATE*dt);}   /* the scan rides the AUTO branch only, so a hand-held aim is never swept -- see scanSweep */   /* free aim: while the player is holding a manual look (focusSource user), ease toward the continuous cursor angle u.aimA; auto-notice/scan clears back to the snapped facing */
   const NOTICE_STAGGER=3;rt.noticeSlot=((rt.noticeSlot||0)+1)%NOTICE_STAGGER;   /* PERF (4-team FFA slowdown): re-evaluate each unit's notice/spotting on a rotating 1-in-3 schedule instead of every tick. tryNotice is the dominant per-tick cost -- it raycasts LOS against every in-range enemy for every unit (~O(n^2)), and an FFA doubles the unit count AND makes every other team an enemy (no ally culling), so it dominates the sim budget. Spotting takes SPOT_BASE_MS (520ms)+, so ~75ms notice granularity is imperceptible; u.noticeAcc carries the skipped dt so the spot-timer integration stays byte-for-byte exact. aimSettle/rapidMs still decrement every tick (timing-sensitive, cheap). */
-  for(let i=0;i<units.length;i++){const u=units[i];if(!u.alive)continue;u.aimSettle=Math.max(0,(u.aimSettle||0)-dt);aimStanceTick(u,dt);spinTick(u,dt);trackExtraTick(i,u,dt);gazeFloor(i,u);u.rapidMs=Math.max(0,(u.rapidMs||0)-dt);u.aimHoldMs=Math.max(0,(u.aimHoldMs||0)-dt);u.rfMs=Math.max(0,(u.rfMs||0)-dt);returnFireTick(i,u);u.noticeAcc=(u.noticeAcc||0)+dt;if((i%NOTICE_STAGGER)===rt.noticeSlot){tryNotice(i,u.noticeAcc);u.noticeAcc=0;}}   /* aimHoldMs rides THIS loop, not the regroup one: that loop is gated on settings.teamFollow!=='hold', so a squad set to Hold Position would never expire the protection and its troopers would never fan again. */
+  for(let i=0;i<units.length;i++){const u=units[i];if(!u.alive)continue;u.aimSettle=Math.max(0,(u.aimSettle||0)-dt);aimStanceTick(u,dt);spinTick(u,dt);trackExtraTick(i,u,dt);gazeFloor(i,u);u.rapidMs=Math.max(0,(u.rapidMs||0)-dt);u.aimHoldMs=Math.max(0,(u.aimHoldMs||0)-dt);u.rfMs=Math.max(0,(u.rfMs||0)-dt);returnFireTick(i,u);playerHoldTick(i,u);u.noticeAcc=(u.noticeAcc||0)+dt;if((i%NOTICE_STAGGER)===rt.noticeSlot){tryNotice(i,u.noticeAcc);u.noticeAcc=0;}}   /* aimHoldMs rides THIS loop, not the regroup one: that loop is gated on settings.teamFollow!=='hold', so a squad set to Hold Position would never expire the protection and its troopers would never fan again. */
   if(!tbLive()){const _cvMs=Math.max(120,TUNE.coverMs??800);rt.coverMs=rt.coverMs||{};rt.coverT=((rt.coverT||0)+dt);
     for(let t=0;t<(S.players||0);t++){let dup=false;for(let k=0;k<t;k++)if(allyOf(k)===allyOf(t)){dup=true;break;}if(dup)continue;   /* ONE FAN PER ALLIANCE, NOT PER TEAM (Ian 2026-08-10: "I want them to be scanning, but not scanning individually. I want the entire group, if they're together"). coverLanes used to be called once per TEAM and only ever looked at u.team===team, so in any allied format -- co-op zomboids, 2v2, the new 2v2v2 -- your squad and your partner's squad each fanned in ignorance of the other and were free to claim the same lane. That is the third time exact-team has been used where alliance was meant. Running it once for the lowest seat in each alliance also stops a two-team side re-deciding its whole rota twice per interval and fighting itself. */
       const due=(rt.coverMs[t]||0)+dt;if(due<_cvMs+t*37){rt.coverMs[t]=due;continue;}rt.coverMs[t]=0;coverLanes(t);}
@@ -3611,6 +3629,7 @@ function updateSim(dt){if(!S||S.over)return;
      active." Human teams only; the AI has its own planner. */
   if(!tbLive())for(let i=0;i<units.length;i++){const u=units[i];
     if(!u||!u.alive||u.horde||!isHumanTeam(u.team))continue;
+    if(playerHeld(u,i)){u.rgQuietMs=0;continue;}   /* SELECTED IS WHERE HE IS MEANT TO BE. playerHoldTick has already stopped anything in flight; this stops a new drift or rally leg being planned for him at all. */
     u.rgHoldMs=Math.max(0,(u.rgHoldMs||0)-dt);
     if((u.rallyMs||0)>0){u.rallyMs=Math.max(0,u.rallyMs-dt);if(!u.rallyMs)u.rallyHex=null;}
     const _rally=(u.rallyMs||0)>0&&u.rallyHex!=null;   /* AN EXPLICIT CALL OUTRANKS THE AUTOMATIC GATES. Everything below that exists to stop a trooper tidying itself at a bad moment -- the settle wait, the post-order stand-down, being mid-fight, the give-up distance -- is asking "did the player actually want this?". When the player pressed REGROUP or ON ME, the answer is yes, so a rallying trooper skips them. It still MARCHES, so disengaging costs real time; and it still obeys HOLD, which is the player's own earlier instruction about that one trooper. */
