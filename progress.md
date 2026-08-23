@@ -4046,3 +4046,21 @@ Note the scaling: on Ian's device a draw costs ~22ms rather than ~2ms, so 0.68 r
 Soaked afterwards with no exceptions and no render faults: 7000 frames of 4-FFA through wave 4 and three ring collapses, plus a turn-based match (fog set keeps its `.team`/`.selected` shape in the `turns` branch).
 
 **Local only — nothing shipped, no build number bumped** (`BUILD_ID` stays 295, per the accumulate-locally policy). Trio + `lanes.html` synced, single intended `isPro` divergence. `DEV_TOOLS` is still `true` — pre-existing, fine for TestFlight, must go `false` before any App Store submission.
+
+## The resize divergence — walls stayed where the board used to be
+
+Ian: *"whenever I resize the window on iPad or browser the hexes seem to diverge from the hexes underneath."*
+
+The wall art is cached as Path2D geometry per barrier (build 294, and it is worth ~1.46ms a frame), and those paths bake **absolute board pixels** — `wallCellArt` walks the shard wedges at `c.x + p.x`, `c.y + p.y`. Its key was `wgen | Rin | Rout`, and `wallArt`'s combined key was much the same. Neither carries any term that notices the lattice has moved.
+
+Every hex centre is rebuilt from `cx`/`cy` in `layout()`, so **any** resize slides the whole board. And in landscape `adaptCanvasResolution` pins `CH` to 760, which makes `HEXR` the `CH`-derived term — **a constant for every landscape width.** So dragging a window wider or narrower, or resizing an iPad split view, moves every centre while `Rin`/`Rout` do not move at all: a byte-identical cache key over completely different geometry, and every barrier stays painted where it used to be while the grid slides out from under it.
+
+Measured before the fix, exactly the case Ian describes: **CW 1142 → 800, a wall's centre moved 171px, `HEXR` unchanged at 19.508, cache key unchanged at `1|9.754…|16.508…`.** Rendering with the cache and rendering after dropping it produced different pixels — the divergence is real and visible, not theoretical.
+
+Fixed with `_geoGen`, bumped only in `layout()` and included in both wall-art keys. `_wallGen` answers "has a wall changed"; `_geoGen` answers "is the board still where it was" — and it is the right home for anything else cached in board pixels rather than hex indices.
+
+Verified across width-only, height-only, landscape→portrait and tablet-portrait resizes: cached render is now pixel-identical to a fully rebuilt one every time, and wall path rebuilds still track wall *damage* (8 across 200 frames) rather than frames, so the b294 batching win is intact. Draw still 0.8ms.
+
+**Testing note worth keeping:** `stepCamera()` runs *inside* `draw()`, so two consecutive `draw()` calls legitimately differ while the camera is still easing — and a resize always starts an ease. A first pass read that as the fix failing. Any pixel-equality check on this canvas has to converge the camera first and assert that two plain draws match *before* it compares anything else.
+
+Local only, still build 295. Trio + `lanes.html` synced.
