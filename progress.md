@@ -4167,3 +4167,31 @@ Measured with a pixel probe against the live board: a trooper with HOLD off has 
 **It also had to ride the multiplayer snapshot.** `rgHold` was host-only state: a guest presses HOLD, the host toggles the flag, and the guest's own copy never changes — so the guest would have got the same invisible command back again. Now sent as `rh` and rebuilt guest-side, the host-only-state rule that has bitten this file before.
 
 Local only, build 295. Trio + `lanes.html` synced.
+
+## The core light is the state channel
+
+Ian: *"why is it not the core light"* → *"the core light should be utilized for almost all of state communications"*.
+
+Right, and the first HOLD cue was the wrong vocabulary. Every other state this body carries already speaks through the reactor: recharge ramps it orange, a warp burns it magenta, a stun stutters it icy blue, a landed hit blinks it white. A dashed hex around the trooper was a second language for the same kind of fact.
+
+**HOLD is now a steady amber core.** Painted before `drawUnit` so it shines out through the shard gaps like the others, and it sets `_rGc` so the bright core ring downstream carries the colour too. **Steady, not pulsing** — the ramps and stutters above are *events*; this is a posture that holds until you clear it, and a persistent oscillation is exactly the strobing the board language forbids. It yields to every event light: a recharging or warping trooper keeps its own, and stun and hit-jolt paint over the top. Measured 0 → 31 amber pixels at the core.
+
+Two more states were still talking in text, and both moved:
+
+**SUPPRESS was a badge — the word, a countdown in seconds, and a ~2Hz sine pulse**, which is the fast per-frame oscillation this file's own rules forbid. It is now an orange-red core light whose **brightness is the countdown**: intensity runs 1 → 0 across `SUPPRESS_DUR`, so the burn visibly runs out rather than being spelled. Measured 67 orange pixels fresh, 27 nearly done. It claims the core *before* recharge, because a suppressing trooper reloads at double rate and would otherwise never show anything but its own recharge ramp. Not team-gated, unlike HOLD — somebody going loud is intel you are meant to read off the board.
+
+**The word `spent` is gone.** `u.reacted` is assigned `u.cooldown>0` and nothing else — the exact condition the recharge core already paints, and that one *ramps* as the reload completes, so it tells you how far along he is instead of just that he is. The label was the same fact, spelled, in a second place.
+
+Left alone deliberately: the brace plate (Ian asked for that as structure, not a state icon), the spawn-invincibility cell ring (it marks the *hex*, and its ice-blue would collide with the stun core), the selection outlines (UI, not trooper state) and the HP bar (a quantity).
+
+**One collision worth knowing about:** the move-recharge core is gold `245,200,90` and HOLD is amber `255,213,106`. They never paint at once — HOLD only claims the core when nothing else has — but they are close in hue. They separate by *behaviour* instead: recharge **ramps** and is transient, HOLD is **steady** and persists. If that proves too subtle in the hand, HOLD's hue is one constant.
+
+## Moving a trooper dismisses his hold
+
+Ian: *"Hold should be dismissed once you give him a move. If you move, it should just disappear, and then you'd have to re-command him to hold."*
+
+Done in `setMoveOrder`, which is the one choke point every player move goes through. A hold is a statement about where he stands, so sending him somewhere else answers it — keeping it would leave a trooper flagged as posted on ground he is walking away from, and the amber core would be lying. It releases the **lane** with it, because HOLD is one command covering both halves and its own toggle releases both; leaving `focusSource` pinned would also drop him out of every reflex permanently, which is the sticky-aim bug the return-fire work exists to stop.
+
+`user` only. An automatic reposition is not the player answering the hold — and `playerHoldTick` refuses to let one start on a held-and-selected trooper anyway. Verified: HOLD commanded through the ring → player move → `rgHold` false, `focusSource` back to auto, `aimHoldMs` zeroed; the same trooper given an *automatic* order stays held.
+
+Local only, build 295. Trio + `lanes.html` synced.
