@@ -5315,7 +5315,7 @@ let _visMemo={hard:null,soft:null,t:0,out:null};
 function visibleHexSet(){
   if(!S||tutorial.match||rt.phase==='setup')return visibleHexSetRaw();   /* the whole-board branches are already O(cells) and cheap; no point keying them */
   const gs=viewerGroupSet();
-  let hard=rt.phase+'|'+(S.over?1:0)+'|'+(S.sel??-1)+'|'+_wallGen+'|'+(rt.shrink||0)+'|'+(flag?(flag.carrier!=null&&units[flag.carrier]?units[flag.carrier].hex:flag.hex):-1),soft='';
+  let hard=rt.phase+'|'+(S.over?1:0)+'|'+(S.sel??-1)+'|'+_wallGen+'|'+(rt.shrink||0)+'|'+(flag?(flag.carrier!=null&&units[flag.carrier]?units[flag.carrier].hex:flag.hex):-1)+'|'+homes.join(','),soft='';   /* homes IS in the key even though rt.shrink usually moves with it: the raw set reveals a ring around every allied base, and a base that slides in the ring cascade without the shrink counter changing would otherwise leave the old base lit. Same "objective state anchored to homes[] must be re-glued in the cascade block" trap the project notes call out. */
   for(let i=0;i<units.length;i++){const u=units[i];
     if(!u||!u.alive||!gs.has(allyOf(u.team)))continue;
     hard+=';'+i+':'+losHex(u)+':'+u.team+':'+(u.hand||'R')+':'+(isMoving(u)?1:0)+':'+eyeConfigKey(u);

@@ -4012,7 +4012,18 @@ The cause is that **`focusSource==='user'` is sticky and nothing anywhere clears
 
 `returnFireTick` does the release and nothing else: once `focusSource` is `'auto'`, `tryNotice`'s own under-fire branch, `autoTrack` and `triggerFire` do the turning and the shooting, so there is no second copy of the engage logic to drift out of sync.
 
-Verified after: auto 401ms (unchanged), **stale hand aim 401ms (was: never)**, fresh hand aim 1169ms (held the player's line through the grace, then answered), dial at its 4s maximum reproduces the old never-answers behaviour. Gate unit-tests: quiet+stale → hold, under fire+grace → hold, under fire+stale → release, under fire+no bearing → hold.
+Verified after, on a duel with the shooter pinned in place (the AI shooter *maneuvers*, and a first pass read its relocation as the release failing — the harness had to freeze it and suppress respawns before the dial could be measured at all). Release time tracks the dial exactly and the shot follows about 400ms later, which is the body turn:
+
+| `returnFireS` | releases at | fires at |
+|---|---|---|
+| 0 | 0ms | 401ms |
+| **0.6 (default)** | **601ms** | **1135ms** |
+| 1.5 | 1503ms | 1904ms |
+| 3 | 3006ms | 4843ms |
+
+Plus: auto 401ms (unchanged), **stale hand aim 401ms (was: never)**. Gate unit-tests: quiet+stale → hold, under fire+grace → hold, under fire+stale → release, under fire+no bearing → hold. A property trap on `focusSource` confirms `returnFireTick` is the writer, so the release is this rule and not some other path.
+
+**Known boundary, decided on purpose: only rounds that LAND release a trooper.** The gate is `underFireMs`, which `damageUnit` sets on a hit. Being shot AT and missed emits noise with a deliberate bearing error, and `tryNotice`'s noise branch — like everything else — skips a hand-aimed trooper, so a near miss still will not turn your aim. That is the conservative side of the line: releasing a player's aim every time a round cracked past would yank it constantly in a firefight, and the bearing it would turn to is the inaccurate one. Ian said "if my troopers get shot", and that is exactly what this covers.
 
 ### DRAW: 54% of the frame was the fog set, recomputed from scratch every frame
 
