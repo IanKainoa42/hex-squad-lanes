@@ -4111,3 +4111,23 @@ Ian: *"also need to make an engagement rule cuz rn if someone makes contact, aft
 **Deliberately not attempted:** the movement half — actually pressing forward to finish the man. That is `aiPlanUnit` scoring, where both the lane-weighting and the cohesion-pull experiments already measured negative. Persistence first; if the pressing still feels absent in the hand, that is its own task with its own frozen-board harness.
 
 Local only, build 295. Trio + `lanes.html` synced.
+
+## Correction — a selected trooper is the player's, and my reflexes were touching it
+
+Ian: *"when a trooper is selected, that trooper should be under my control, all these changes are referring to the other troopers."*
+
+He is right and this is a regression I shipped earlier today. `returnFireTick` guarded only `_draggingAim && S.sel===ui` — i.e. it protected an aim for the exact instant a finger was travelling and no longer. Select a trooper, aim it, take a round, and its aim was taken away while the player was looking straight at it. The contact-memory branch and `scanSweep` had the same hole.
+
+**New predicate `playerHeld(u,ui)`: the selected trooper, and every member of a box-selected group, is in the player's hand.** No reflex of mine may move its aim. `returnFireTick` returns early, the contact branch will not re-point it, and it does not scan.
+
+This is Ian's own earlier framing carried to its conclusion. The 2026-08-15 note that switched the scan ON for human teams was *"I hate when I switch to someone else, my trooper is too stupid to look around"* — **someone else**, i.e. the men he is not holding. The scan exists for the rest of the squad; the one under the thumb should sit still and do what it is pointed at.
+
+**Multiplayer needed a wire for this.** Every reader runs inside `updateSim`, which is host-only, so the host's `S.sel` covers the host's seat and nothing covered a guest's — a joiner's selected trooper would have been steered by the host's sim while its player watched. A guest now reports its selection to the host on change, from the 90ms keepalive rather than the frame loop (the standing rule for every MP heartbeat, so a throttled or occluded tab still reports), and it is stored per seat in `mp.selBy`. Re-validated host-side against the sender's own team like every other input — measured with a deliberately hostile claim of 18 entries (out-of-range, negative, a string, null, and other teams' units): 5 accepted, all belonging to the sender, capped at 12.
+
+Verified: with a trooper **selected** its hand aim is KEPT through a landed round; with the same trooper **unselected** the aim is RELEASED and it turns and answers. Selected trooper's scan sweep measured **0°** while its unselected squadmates swept up to **64°**; box-selecting the whole squad put every member at 0°. The contact branch re-points an unselected trooper and leaves a selected one alone. 2500-frame soak with a selection held, no exceptions.
+
+**A test trap worth remembering:** `ensureSelection()` re-selects a living trooper whenever the selection is empty, so setting `S.sel=null` does not produce an unselected trooper — the first attempt at this measurement read exactly backwards because of it. The arm needs a *second* friendly to select instead.
+
+**Still automatic on a selected trooper, and NOT changed here** — these predate today and moving them is a bigger call: `autoTrack` swinging the body onto an enemy it spots, the always-on cover fan (`coverLanes`/`coverEligible`) claiming a lane when the trooper has no hand-set aim, and `gazeFloor` picking a lane when it has no focus at all. If "under my control" should mean a selected trooper never turns itself at all, that is the next cut.
+
+Local only, build 295. Trio + `lanes.html` synced.
