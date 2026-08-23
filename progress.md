@@ -4084,3 +4084,30 @@ Six colour values down to three plus the cooldown grey. GUARD is the only amber 
 HOLD and ON ME do share the body colour. They are both orders about where the feet go, their labels are maximally different, and separating them would cost the fourth colour this pass exists to remove — but it is one constant (`RING_BODY`) if that proves wrong in the hand.
 
 **Also settled in the same breath:** GUARD *is* a hand aim — pressing it sets `focusSource='user'`, `rfMs=600`, `aimHoldMs=3000` — so the new return-fire release applies to it. Ian chose to keep that: a guarded lane breaks when the trooper starts taking rounds, same as any other aim. GUARD is not exempt.
+
+## The engagement rule — a trooper stops forgetting the man it was shooting at
+
+Ian: *"also need to make an engagement rule cuz rn if someone makes contact, after it fires it starts scanning like it has no idea where a threat could be, it should engage and try to finish that trooper and or any other trooper nearby, it should assume that there is more than 1 of them."*
+
+**Measured first, and the numbers are brutal.** A frozen duel: A acquires B, fires, then B leaves sight for **334ms** and steps back onto the *exact same hex*. A took **2438ms to see it again** and **2638ms to fire again**. A third of a second of lost sight bought two and a half seconds of amnesia against a man it was actively shooting.
+
+**The cause is not memory, it is the eyes.** `spotAcc` was **0 for the entire re-acquisition** — the spot timer never even started, because B was never in the cone to be spotted. At the instant B returned the aim was already **34° off an 11° cone**, and it went on to 62°, 120°, **154°**. `u.focus` was reassigned to unrelated hexes (0, then 269, then 162). The moment `autoTrack` drops `watch` — which it does after **one tick**, 33ms — the body is handed straight back to the cover fan and `gazeFloor`, and they point it somewhere else. Nothing in the game remembered that a fight was happening.
+
+**And the mismatch is enormous.** Instrumented a live 4-way firefight for every case where a trooper lost a specific enemy and later re-acquired *that same enemy* (n=50): the **median sight-break is 67ms**, p75 is 200ms, and **82% are under a second**. The long tail (p90 6.2s, max 21s) is the genuinely-gone case. So the code was forgetting on essentially every real break — four frames of lost sight, then two and a half seconds of blindness.
+
+**The rule: a trooper keeps its eyes on the hex it last saw an enemy on, for `TUNE.contactHoldS` (default 1.5s).** `autoTrack` stamps `u.contactHex`/`u.contactMs` every tick the contact is still good — *past* its own range/LOS guard, so the value is always the last hex actually seen. Then four readers use it:
+
+- `tryNotice` gets a contact branch, ranked deliberately: **a round landing on you outranks a memory, and a memory outranks a footstep.** It is as thin as the noise branch — sets focus and facing, no `watch`, no `seen.add`, no free re-acquire. The enemy still has to be spotted through the cone like anybody else; it is simply being *looked at* while it does.
+- `coverEligible` refuses a trooper still working a contact — the fan reclaiming the body one tick after sight broke is the whole bug.
+- `contactAssistEligible` likewise: you do not peel off to help someone else mid-contact.
+- `scanSweep` counts it as `searching`, so the inspect arc widens and quickens around the held bearing. That is what *"assume there is more than one of them"* looks like in the eyes — the trooper works the ground around where the last one was instead of resetting to a calm lane.
+
+`vigilMs` also derives from it, so a trooper that just lost a contact stays on fast ALERT reactions rather than drifting back to patrol.
+
+**It is not a sixth sense, and that is measured, not asserted.** The bearing is frozen where sight was lost; a man who breaks left and returns right gets a free angle, which is the entire point of breaking contact. Verified with a property trap on `contactHex` over 1500 frames of a live 4-way board: **97 writes, zero of them while the trooper had no live contact, and all 97 equal to the hex of the enemy `autoTrack` was still holding.** The memory cannot drift toward a hidden enemy's live position.
+
+**What is NOT measured, stated plainly.** The *size* of the improvement in re-engagement. Every attempt to A/B it drowned: `newGame()` rolls a fresh random map per trial, and `scanSweep`'s phase decides where the eyes happen to be when the enemy reappears, so ten trials per arm produced overlapping medians and no signal. This is the trap the repo already documents — *"a chaotic sim… a real evaluation needs a frozen board with scripted positions, not a live match."* So: the defect is measured, its cause is measured, the fix targets that cause, the fix's own invariant is measured, and no regression was found (acquisition still works on fresh boards; 8 of 11 living troopers were holding a contact during a 4000-frame soak; turn-based untouched, both new behaviours gate on `tbOn()`; draw 0.7ms, sim 1.1ms). **Whether it feels right is Ian's call, and `contactHoldS` runs 0–6 with 0 restoring the old forget-instantly behaviour.**
+
+**Deliberately not attempted:** the movement half — actually pressing forward to finish the man. That is `aiPlanUnit` scoring, where both the lane-weighting and the cohesion-pull experiments already measured negative. Persistence first; if the pressing still feels absent in the hand, that is its own task with its own frozen-board harness.
+
+Local only, build 295. Trio + `lanes.html` synced.
