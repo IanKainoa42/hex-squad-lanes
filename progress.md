@@ -4195,3 +4195,19 @@ Done in `setMoveOrder`, which is the one choke point every player move goes thro
 `user` only. An automatic reposition is not the player answering the hold — and `playerHoldTick` refuses to let one start on a held-and-selected trooper anyway. Verified: HOLD commanded through the ring → player move → `rgHold` false, `focusSource` back to auto, `aimHoldMs` zeroed; the same trooper given an *automatic* order stays held.
 
 Local only, build 295. Trio + `lanes.html` synced.
+
+## A wall is not a miss
+
+Ian, with a screenshot of a grey MISS label sitting on a barrier: *"also im getting this miss alert when i miss the wall?"*
+
+Both wall-stop branches in the shot resolver pushed a plain `hit:false` marker, and `drawHitFx`'s else branch printed the word **MISS** over it. So stopping a round on a barrier — a thing you often do *on purpose*, and the whole point of the fractured-wall work — was reported as a whiff.
+
+It never needed a marker at all. `chipWallAlong` takes the shards off, the wall art redraws with the bite in it, and an `fx` flash already fires on that hex. The same was true of a **shield deflect**, which was also pushing `hit:false`, also getting labelled MISS, and which already spawns a return shot and its own event line.
+
+What survives is the genuine whiff — the round flew the whole lane, or the target stepped off the hex — and it keeps its grey cross but **loses the words**. `MISS` and `DODGED` are gone: state on this board is said with marks and light, not labels, which is the same pass that retired `spent` and the `▶ SUPPRESS 3s` badge.
+
+Verified with the camera converged first (`stepCamera` runs *inside* `draw()`, so two draws mid-ease legitimately differ — the first attempt at this measurement read four different signatures for four identical frames): a wall stop and a shield deflect now render **byte-identically to an empty board**, while a real miss still changes the frame.
+
+4000-frame soak after: combat healthy, no exceptions, draw 0.7ms, sim 0.8ms.
+
+Local only, build 295. Trio + `lanes.html` synced.
