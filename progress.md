@@ -3994,3 +3994,44 @@ Free perf win on the way past: the perimeter did `beginPath`+`stroke` **per segm
 **Shipped at 4, not at full centring.** Slack 12 does centre the squad dead-on, but a corner-start squad then leaves ~40% of the screen as void, which is the "extra dead space" Ian has objected to before. 4 is the compromise; the dial (**Camera — TIGHT rim slack**) runs 0–10 so he can take it to dead-centre or back to the old rule himself.
 
 **`DEV_TOOLS` is still `true`** — pre-existing, it was `true` in shipped 294 as well. Fine for TestFlight, must go `false` before any App Store submission.
+
+## Return fire, and where the 22ms/10ms actually went (local, no build bumped)
+
+Ian, from the board: *"draw is up to 22ms sim is at 10ms, and for some reason if my troopers get shot, the first reaction (albeit should be a slow to moderate reaction) should be to find the direction and fire back."* Two problems, and the second one turned out to have a single-line cause that had been sitting there since the aim-steal rule went in.
+
+### A hand-aimed trooper could never fire back. Ever.
+
+Measured first, on a frozen duel — rifle vs rifle, 4 hexes, clear LOS, victim facing 90 degrees away, one landed round — run twice with only `focusSource` changed:
+
+- `focusSource:'auto'` → **turns and answers in 334ms.** The reflex works.
+- `focusSource:'user'` → **never answers.** It ate five rounds over 2.4s with `watch` and `seen` both correctly pointed at the shooter and `underFireMs` re-arming on every hit, its aim frozen 90 degrees off, because `coverInfo` gates firing on the weapon cone and nothing was turning the body.
+
+The cause is that **`focusSource==='user'` is sticky and nothing anywhere clears it.** Every gate that turns a body onto a threat opts out of it — `damageUnit`'s snap, `autoTrack`, the whole watch block in `tryNotice`, `scanSweep` — so one hand aim excluded that trooper from self-defence for the rest of the match. `aimHoldMs` *looked* like the clock meant to release it: `setFocusHex` arms it on every aim and `updateSim` ticks it to zero. But its only two readers are `coverEligible` and `contactAssistEligible`, so it expires into nothing.
+
+**The 2026-08-13 rule is not reverted, it is given a duration.** New `TUNE.returnFireS` (dial: *Return fire — hand-aim grace*, default 0.6s). Inside the window a hit cannot touch your aim, exactly as before — aiming *while* under fire still works, which is the whole point of that rule. Past it, a trooper being shot releases to auto, turns onto the bearing the fire came from and engages. Every fresh aim re-arms the clock, a trooper under an active aim drag is never released at all, and the release only happens to troopers actually taking rounds — a quiet hand-set aim is still held forever (the 2026-07-31 rule). Turn-based is excluded on `tbOn()`.
+
+`returnFireTick` does the release and nothing else: once `focusSource` is `'auto'`, `tryNotice`'s own under-fire branch, `autoTrack` and `triggerFire` do the turning and the shooting, so there is no second copy of the engage logic to drift out of sync.
+
+Verified after: auto 401ms (unchanged), **stale hand aim 401ms (was: never)**, fresh hand aim 1169ms (held the player's line through the grace, then answered), dial at its 4s maximum reproduces the old never-answers behaviour. Gate unit-tests: quiet+stale → hold, under fire+grace → hold, under fire+stale → release, under fire+no bearing → hold.
+
+### DRAW: 54% of the frame was the fog set, recomputed from scratch every frame
+
+Profiled `draw()` and `updateSim()` separately on a 4-FFA firefight (17–22 alive, 1174x760). `draw()` was 2.58ms and **`visibleHexSet` was 1.40ms of it — 54%**, with no cache of any kind. The lane half already had one (`laneHexes`/`_laneHexMemo`); the 360-bubble half did not, and that is where the cost is — `sightRadius` walks every hex within r of every allied trooper and raycasts each through `bestEyeMetric`, which came to **108 `visibleFraction` calls (7 ray-marches each) per draw**.
+
+Memoized with the same HARD/SOFT split the lane memo already uses, for the same reason — keying on an eased `faceAngle` without a rate limiter is the thrash trap this file has been bitten by twice. HARD (busts at once): phase, match-over, selection, `_wallGen`, ring shrink, flag position, and each *viewing* trooper's hex/team/eye config/moving/hand. SOFT (at most once per `LANE_SOFT_MS`): facing and faceAngle. Keyed on the viewing alliance's troopers only, deliberately — an enemy walking about does not move your fog, and keying on all units would invalidate this constantly in exactly the firefight it exists to survive.
+
+Verified equal to the uncached result (set, `.team` and `.selected` all identical), busts immediately on a trooper move and on a `_wallGen` bump, holds through a sub-facet aim nudge and refreshes past the soft window. **`visibleHexSetRaw` now runs twice per 200 draws.** Draw on a 21-unit board: **2.5ms → 0.9ms, 64% cheaper.**
+
+Free win alongside: `sightRadius` was scanning all 271 cells to find the ~18 that could be inside a radius-2 bubble, once per allied trooper per call. `hexesWithin` caches that per (hex, radius) — pure lattice geometry, cleared in `layout()`.
+
+### SIM: 27.5% of it was `draw()`, called from inside the sim
+
+The other half of the report. Combat resolution repaints the whole board **synchronously** — `damageUnit` does it on every landed round, and so do `lineFireAt`, `captureUnit` and the shot-miss branch. Measured on a 20-unit firefight: **204 full `draw()` calls across 300 ticks (0.68 per tick), 409ms of a 1491ms sim — 27.5%.** Every one is thrown away microseconds later by the `draw()` at the bottom of the same frame, and every one is charged to `_perfSim`, which is why "SIM 10ms" read as a sim problem when a large part of it was the draw problem measured twice.
+
+Fixed at the one place it can be fixed once: `loop()` sets `_inSim` around its `updateSim`/`tickShotClock` block (try/finally — a throw must not latch the flag and blank the board forever), and `draw()` opens with `if(_inSim){_forceDraw=true;return;}`. A repaint asked for from inside the sim is a repaint *request*, not a repaint; the frame loop already honours `_forceDraw`, so a paused board still repaints on the very next animation frame, and every input handler is untouched and still paints immediately. Interleaved A/B on a 22-unit board: **SIM 4.63ms → 2.97ms per tick, 36% cheaper**, with zero full draws inside the sim and `_forceDraw` confirmed set.
+
+Note the scaling: on Ian's device a draw costs ~22ms rather than ~2ms, so 0.68 redundant draws per tick is ~15ms of sim per tick on its own — which is most of the 10ms he read, and it compounds with the draw fix.
+
+Soaked afterwards with no exceptions and no render faults: 7000 frames of 4-FFA through wave 4 and three ring collapses, plus a turn-based match (fog set keeps its `.team`/`.selected` shape in the `turns` branch).
+
+**Local only — nothing shipped, no build number bumped** (`BUILD_ID` stays 295, per the accumulate-locally policy). Trio + `lanes.html` synced, single intended `isPro` divergence. `DEV_TOOLS` is still `true` — pre-existing, fine for TestFlight, must go `false` before any App Store submission.
