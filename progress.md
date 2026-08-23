@@ -4064,3 +4064,23 @@ Verified across width-only, height-only, landscape→portrait and tablet-portrai
 **Testing note worth keeping:** `stepCamera()` runs *inside* `draw()`, so two consecutive `draw()` calls legitimately differ while the camera is still easing — and a resize always starts an ease. A first pass read that as the fix failing. Any pixel-equality check on this canvas has to converge the camera first and assert that two plain draws match *before* it compares anything else.
 
 Local only, still build 295. Trio + `lanes.html` synced.
+
+## GUARD vs HOLD — what they are, and one hue per command
+
+Ian: *"what's the difference between hold and guard and how come they aren't different colors"* → *"they shouldn't be the same thing. They should look and stay so it's less confusing, simpler, and there's less colors to deal with."*
+
+**They lock different things.** GUARD locks where a trooper *looks* — `lockCurrentAim` stamps its current sightline as a hand-set aim (`focusSource='user'`), which switches off the cover fan re-pointing it, the idle look-around, and auto-swinging onto a new target. HOLD locks where a trooper *stands* — `rgHold` switches off the automatic squad-regroup drift for that one body and makes it ignore a squad-wide ON ME. Orthogonal; both can be on, and that is exactly when the colour failed.
+
+Read back off the live ring with both pressed: GUARD was `255,213,106 on:true` and HOLDING was `255,213,106 on:true` — **identical hue, identical lit state, only the word different.** Two more faults underneath it: GUARD, HOLD and ON ME each *swapped* hue with their state (pale blue off → amber on), so hue carried state instead of identity and an OFF guard wore the same amber as an ON hold; and BREACH shipped `255,214,106` against GUARD's `255,213,106` — a second amber one unit of green apart, a duplicate nobody could see.
+
+**One rule now: a hue names what the command commands, and it never changes.**
+
+- **amber — the eyes:** GUARD
+- **orange — the weapon:** SUPPRESS
+- **cyan — the body:** HOLD, ON ME, SPIN, BREACH
+
+Six colour values down to three plus the cooldown grey. GUARD is the only amber pill on the ring, so it can never be confused with HOLD again. State is not lost — `drawRing` already carries it far harder than a hue swap did (OFF = dark fill, dim outline, pale label; ON = tinted fill, bright outline, coloured label), and letting that do the job alone is what buys the two colours back.
+
+HOLD and ON ME do share the body colour. They are both orders about where the feet go, their labels are maximally different, and separating them would cost the fourth colour this pass exists to remove — but it is one constant (`RING_BODY`) if that proves wrong in the hand.
+
+**Also settled in the same breath:** GUARD *is* a hand aim — pressing it sets `focusSource='user'`, `rfMs=600`, `aimHoldMs=3000` — so the new return-fire release applies to it. Ian chose to keep that: a guarded lane breaks when the trooper starts taking rounds, same as any other aim. GUARD is not exempt.
