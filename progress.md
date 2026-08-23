@@ -3971,7 +3971,7 @@ The outer rim stroke also had to flip from light to **dark**. It was light to ma
 
 **Verification trap hit twice while measuring this.** `__toCanvas` was solved from `xy()` at one camera and then reused after `cameraMode` changed — every board→canvas sample after that was silently off, and it reported whole shards as gaps. A pixel probe is only valid for the camera it was built against; re-solve it after any camera change, and keep a sanity sample (the wall core must read dark slate) in the same call as the measurement.
 
-Not shipped — local only, riding build 294.
+**Correction:** these first two fixes were logged as "local only, riding build 294" — wrong. `fastlane ios asc_build_status` shows **294 was already uploaded to TestFlight at 10:06 today**, so they were sitting uncommitted on top of a shipped build. They ship in 295 below. Read the ASC lane before claiming a build is local; the working tree does not know what was uploaded.
 
 ### Build 294, continued — the green move map now says WHY it stops
 
@@ -3980,3 +3980,17 @@ Ian, narrowing the wall report a third time: *"I think it was because the walls 
 Every edge of that boundary was one glowing green line, so **"my range ran out here" and "there is a barrier here" were the same mark.** An edge whose blocker is a wall is now stroked in slate — thicker, no glow — reading as hard structure rather than a soft range limit. Measured across 60 boundary segments: range edges G−R **55** (green), wall edges G−R **8** (neutral slate). Not fog-gated, deliberately: where the barriers are is map knowledge, the same rule the fogged-wall outline follows.
 
 Free perf win on the way past: the perimeter did `beginPath`+`stroke` **per segment** with `shadowBlur=4` set for the whole loop — a shadow pass on each of ~40 segments, exactly the per-item `shadowBlur` this file warns against. Now batched into two `Path2D`s and stroked once each.
+
+## Build 295 — zoom chip back, tight by default, and the camera stops hugging the rim
+
+**The chip is back on the board.** Retired 2026-08-21 under Ian's *"any buttons that you have in a long press menu is unnecessary to have in a bar at all"* — but that rule is about the per-trooper **long-press ring**, and zoom had been moved into the **battle menu**, a different surface. Zoom is neither a trooper action nor squad-wide, and it became a three-way cycle in b291, which is too much to bury behind a menu you open mid-fight. Its CSS, its label logic and its `on('viewBtn')` wiring were never removed, so restoring it was one line of markup.
+
+**`cameraMode` now defaults to `'tight'`** (Ian: *"default tight squad"*). `'team'` was the default back when it was the only squad framing.
+
+**The round-start offset was `_clampCam`, and the two obvious suspects were innocent.** Ian: *"sometimes in the beginning of the round it's kind of funky because it's offset ... now that we have most of it, I think we can center them because we're so close with a tight center."* Measured at round start: the squad centre sits **4.0 hexes off-centre on an iPhone canvas and 9.8 on a desktop window** — and it is the steady-state target, not easing catching up. The padded safe box and the arena clip both centre within 7px of the squad; it is purely the anti-void clamp winning. Round start is when it bites hardest because that is exactly when the squad is in its deployment corner.
+
+*"The camera should never be framed outside the map"* stays right for TEAM and the full map — those are board-anchored reads. TIGHT is a follow-the-squad framing, so it now gets a **rim-slack allowance**: `_clampCam(cam, slack)` widens the legal window, and the tight branch spends `HEXR * TUNE.zoomTightSlack`. Verified it does exactly one thing: at slack 0/4/8 the offset runs 8.3 → 4.3 → 0.3 hexes, one hex of offset bought per hex of slack, with TEAM measured unchanged at 0.
+
+**Shipped at 4, not at full centring.** Slack 12 does centre the squad dead-on, but a corner-start squad then leaves ~40% of the screen as void, which is the "extra dead space" Ian has objected to before. 4 is the compromise; the dial (**Camera — TIGHT rim slack**) runs 0–10 so he can take it to dead-centre or back to the old rule himself.
+
+**`DEV_TOOLS` is still `true`** — pre-existing, it was `true` in shipped 294 as well. Fine for TestFlight, must go `false` before any App Store submission.
