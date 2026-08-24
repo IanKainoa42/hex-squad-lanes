@@ -4406,3 +4406,20 @@ Ship flags at upload: `DEV_TOOLS=false`, `DEV_IAP_STUB=false`, `RELEASE_HIDE_MP=
 **Shipped.** `fastlane ios ship_upload` succeeded at 22:03. Verified what shipped rather than what was committed: the archive's `public/index.html` is `76662f86…`, byte-identical to `git show HEAD:app/www/index.html` and to the working tree, with `BUILD_ID='297'`, `CFBundleVersion 297` and `TUNE_DEFAULTS={lensK:1.2,lensFlat:0.7,lensRings:72…}` all present *inside the archived payload*. ASC max was confirmed at 296 before the bump.
 
 **Web build published with it**, per the standing rule. Confirmed first that the live URL md5 matched `cascadeian`'s committed `lanes/index.html` (`976a7182…`) — which is what proves that repo is the thing actually being served — then pushed `lanes.html` → `lanes/index.html` and watched the live URL flip to `34458ef9…`, matching the local file, after ~40s of Pages propagation.
+
+## Build 298 — the lens default actually reaches devices that have already played
+
+Caught while building 297 onto Ian's phone: **the bake I shipped in 297 would not have changed his phone at all.** `TUNE` is `Object.assign({}, TUNE_DEFAULTS, JSON.parse(localStorage.hsl_tune))`, so a changed default only reaches a device with **no saved tune** — and `saveTune()` snapshots the whole object, so anyone who has ever touched a slider keeps every old number forever. This file already has four one-time re-seed sentinels for exactly this (`_cm2`, `_bf3`, `_grad5`, `_ian1`), and `_ian1`'s own comment names it "the stale-tune mask". I shipped 297 straight into it.
+
+Added `_lens1` on the same pattern: a one-time force of the ten keys from the harvest — the lens trio, the four camera values from the same dial pass, and the three noise radii — through every saved store, then the sliders are his again. **`musicVol`/`sfxVol` are deliberately not in the list**, same reasoning as the bake itself.
+
+Verified by staging a device that had played an older build (old lens/zoom/noise values written into `hsl_tune`, sentinel deleted) and reloading:
+
+- all ten keys forced to the new values, in memory **and** persisted;
+- `_lens1` sentinel set, so it fires exactly once;
+- `musicVol`/`sfxVol` untouched at 0.1 / 0.12;
+- **and the dial still belongs to him afterward** — a hand-set `lensK 0.5` survived a reload rather than being re-forced.
+
+Build 298 (`BUILD_ID`, `CURRENT_PROJECT_VERSION` ×2, `CFBundleVersion`) rather than rebuilding 297, so no two payloads claim the same build number — the multiplayer mismatch warning is only worth having if the number is honest.
+
+Installed directly to Ian's iPhone 17 Pro Max over the wireless `devicectl` tunnel rather than through TestFlight — no build burned on ASC, no processing wait. Note the Debug device build is not what TestFlight users get (no distribution signing, no release optimisation), so perf off it is indicative rather than final.
