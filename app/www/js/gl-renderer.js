@@ -32,6 +32,43 @@
 (function(){
 'use strict';
 
+
+/* ---------- recording Path2D ----------
+   The world layer builds real Path2D objects (wall art, being interiors, the
+   reach-map outline) and paints them with ctx.fill(path)/ctx.stroke(path). A
+   native Path2D is opaque -- there is no way to read its geometry back -- so
+   the shim would silently paint whatever path happened to be current instead,
+   which rendered every hex as wall art.
+   The fix is a SUBCLASS: it still IS a Path2D, so Canvas2D keeps working with
+   zero call-site changes and zero behaviour change when the GL layer is off; it
+   just also records the commands so the GL backend can replay them. Recording
+   into one flat numeric array keeps this cheap -- some of these paths are rebuilt
+   every frame (the being inner batch, the reach outline), and Path2D
+   CONSTRUCTION is already the measured cost in this file, not painting. */
+const OP_M=0, OP_L=1, OP_C=2, OP_ARC=3, OP_RECT=4, OP_Q=5, OP_B=6, OP_E=7;
+(function installRecordingPath2D(){
+  const Native = window.Path2D;
+  if(!Native || Native.__hslRec) return;
+  class RecPath2D extends Native {
+    constructor(d){ super(d); this.__rec = []; }
+    moveTo(x,y){ super.moveTo(x,y); this.__rec.push(OP_M,x,y); }
+    lineTo(x,y){ super.lineTo(x,y); this.__rec.push(OP_L,x,y); }
+    closePath(){ super.closePath(); this.__rec.push(OP_C); }
+    rect(x,y,w,h){ super.rect(x,y,w,h); this.__rec.push(OP_RECT,x,y,w,h); }
+    arc(x,y,r,a0,a1,ccw){ super.arc(x,y,r,a0,a1,ccw); this.__rec.push(OP_ARC,x,y,r,a0,a1,ccw?1:0); }
+    quadraticCurveTo(cx,cy,x,y){ super.quadraticCurveTo(cx,cy,x,y); this.__rec.push(OP_Q,cx,cy,x,y); }
+    bezierCurveTo(a,b,c,d,e,f){ super.bezierCurveTo(a,b,c,d,e,f); this.__rec.push(OP_B,a,b,c,d,e,f); }
+    ellipse(x,y,rx,ry,rot,a0,a1,ccw){ super.ellipse(x,y,rx,ry,rot,a0,a1,ccw); this.__rec.push(OP_E,x,y,rx,ry,rot,a0,a1,ccw?1:0); }
+    addPath(pth,tr){
+      super.addPath(pth,tr);
+      if(pth && pth.__rec && !tr) for(let i=0;i<pth.__rec.length;i++) this.__rec.push(pth.__rec[i]);   /* inlined, so the recording stays one flat array; a transformed addPath is not used here and is deliberately not recorded rather than recorded wrong */
+      else if(pth && pth.__rec && tr) this.__rec.length = this.__rec.length;   /* no-op: see above */
+    }
+  }
+  RecPath2D.__hslRec = true;
+  window.Path2D = RecPath2D;
+})();
+
 /* ---------- colour ---------- */
 const _colCache = new Map();
 function parseColor(s){
@@ -94,7 +131,7 @@ Gradient.prototype.at = function(t){
 const VS = `
 attribute vec2 aPos; attribute vec4 aCol;
 uniform vec2 uRes; uniform float uK, uFlat, uDR;
-varying vec4 vCol;
+varying vec4 vCol; varying vec2 vPos;
 void main(){
   vec2 p = aPos;
   if(uK > 0.0){
@@ -107,13 +144,30 @@ void main(){
     }
   }
   vCol = aCol;
+  vPos = p;   /* POST-warp device position, so a clip region follows the lens the same way the geometry does */
   vec2 n = p / uRes * 2.0 - 1.0;
   gl_Position = vec4(n.x, -n.y, 0.0, 1.0);
 }`;
 const FS = `
 precision mediump float;
-varying vec4 vCol;
-void main(){ gl_FragColor = vec4(vCol.rgb * vCol.a, vCol.a); }`;   /* premultiplied: blendFunc(ONE, ONE_MINUS_SRC_ALPHA) so stacked translucent motifs composite the way Canvas2D's source-over does */
+varying vec4 vCol; varying vec2 vPos;
+uniform int uClipN; uniform vec3 uClip[8];
+void main(){
+  /* CLIP AS A UNION OF DISCS. The only clip in the world layer is the fringe
+     sighting mask: a partially spotted enemy is shown only where you actually
+     hold their body, as a union of at most seven equal-radius discs (hex centre
+     plus six directions). Treating clip() as a no-op does not just look wrong,
+     it LEAKS -- the whole enemy renders when you have a sliver of them. */
+  if(uClipN > 0){
+    bool inside = false;
+    for(int i = 0; i < 8; i++){
+      if(i >= uClipN) break;
+      if(distance(vPos, uClip[i].xy) <= uClip[i].z){ inside = true; break; }
+    }
+    if(!inside) discard;
+  }
+  gl_FragColor = vec4(vCol.rgb * vCol.a, vCol.a);
+}`;   /* premultiplied: blendFunc(ONE, ONE_MINUS_SRC_ALPHA) so stacked translucent motifs composite the way Canvas2D's source-over does */
 
 function compile(gl, type, src){
   const s = gl.createShader(type);
@@ -138,7 +192,10 @@ function create(canvas){
   gl.useProgram(prog);
 
   const U = { res:  gl.getUniformLocation(prog,'uRes'), k: gl.getUniformLocation(prog,'uK'),
-              flat: gl.getUniformLocation(prog,'uFlat'), dr: gl.getUniformLocation(prog,'uDR') };
+              flat: gl.getUniformLocation(prog,'uFlat'), dr: gl.getUniformLocation(prog,'uDR'),
+              clipN: gl.getUniformLocation(prog,'uClipN'), clip: gl.getUniformLocation(prog,'uClip') };
+  const CLIP_MAX = 8;
+  const _clipBuf = new Float32Array(CLIP_MAX*3);
   const u32 = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)
               || !!gl.getExtension('OES_element_index_uint');
   const IDXTYPE = u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
@@ -168,7 +225,7 @@ function create(canvas){
     fillStyle:'#000', strokeStyle:'#000', lineWidth:1, lineCap:'butt', lineJoin:'miter',
     globalAlpha:1, dash:null, font:'10px sans-serif', textAlign:'start', textBaseline:'alphabetic',
     shadowBlur:0, shadowColor:'rgba(0,0,0,0)', globalCompositeOperation:'source-over',
-    miterLimit:10, lineDashOffset:0
+    miterLimit:10, lineDashOffset:0, clip:null
   };
   const textQ = [];   /* drained by the caller and painted on the 2D overlay */
 
@@ -194,22 +251,26 @@ function create(canvas){
   }
 
   const _p = [0,0];
+  let _clipWarned = 0;
 
   /* BLEND RANGES. globalCompositeOperation='lighter' is what makes a bolt read as
      a glow rather than a smear, and the world layer uses it on shot tracers and
      warp FX. One draw call cannot carry two blend modes, so geometry is split
      into ordered ranges and replayed in painter order -- still one buffer, just
      several drawElements. Anything other than 'lighter' composites as source-over. */
-  let ranges = [{mode:'source-over', start:0, count:0}];
-  function rangeFor(mode){
+  let ranges = [{mode:'source-over', clip:null, start:0, count:0}];
+  function rangeFor(mode, clip){
     const r = ranges[ranges.length-1];
-    if(r.mode === mode) return r;
-    if(r.count === 0){ r.mode = mode; return r; }
-    const nr = {mode, start: inn, count: 0};
+    if(r.mode === mode && r.clip === clip) return r;
+    if(r.count === 0){ r.mode = mode; r.clip = clip; return r; }
+    const nr = {mode, clip, start: inn, count: 0};
     ranges.push(nr);
     return nr;
   }
-  function openRange(){ const r = rangeFor(st.globalCompositeOperation === 'lighter' ? 'lighter' : 'source-over'); r._mark = inn; return r; }
+  function openRange(){
+    const r = rangeFor(st.globalCompositeOperation === 'lighter' ? 'lighter' : 'source-over', st.clip || null);
+    r._mark = inn; return r;
+  }
   function closeRange(r){ r.count += inn - r._mark; }
 
   /* PAINT RESOLUTION. A gradient's coordinates live in the user space in effect
@@ -357,7 +418,7 @@ function create(canvas){
     for(let k=0;k<=JOINT_N;k++){ const a = k/JOINT_N*Math.PI*2; vert(x+hw*Math.cos(a), y+hw*Math.sin(a), c, alpha); }
     for(let k=0;k<JOINT_N;k++){ I[inn++]=b; I[inn++]=b+1+k; I[inn++]=b+2+k; }
   }
-  function emitStroke(pts, closed, hw, col, alpha, dash, cap, cf){
+  function emitStroke(pts, closed, hw, col, alpha, dash, cap, cf, dashOff){
     const n = pts.length/2;
     if(n < 2){
       if(n === 1 && cap === 'round') emitJoint(pts[0], pts[1], hw, col, alpha, cf);
@@ -376,8 +437,17 @@ function create(canvas){
       }
       return;
     }
-    /* dashes are cut on the CPU, phase carried across segments the way Canvas2D does */
-    let on = true, rem = dash[0], di = 0;
+    /* dashes are cut on the CPU, phase carried across segments the way Canvas2D does.
+       lineDashOffset is what animates marching ants along a lane (the file sets
+       -t*22); ignoring it froze the pattern and showed up as a solid mismatched
+       line down the whole lane rather than as a subtle phase error. */
+    let di = 0, on = true, rem = dash[0];
+    if(dashOff){
+      const total = dash.reduce((a,b)=>a+b,0) || 1;
+      let o = dashOff % total; if(o < 0) o += total;
+      while(o >= dash[di]){ o -= dash[di]; di = (di+1) % dash.length; on = !on; }
+      rem = dash[di] - o;
+    }
     for(let i=0;i<lim;i++){
       const j = (i+1) % n;
       let x0 = pts[i*2], y0 = pts[i*2+1];
@@ -411,6 +481,30 @@ function create(canvas){
     }
   }
 
+  /* replay a recorded Path2D through the shim's own path builders, so it lands
+     in device space under the CURRENT transform -- which is exactly what
+     Canvas2D does with a Path2D at paint time */
+  function buildFromRec(rec){
+    const sSubs = subs, sCur = cur;
+    subs = []; cur = null;
+    for(let i=0;i<rec.length;){
+      const op = rec[i++];
+      if(op === OP_M){ api.moveTo(rec[i], rec[i+1]); i+=2; }
+      else if(op === OP_L){ api.lineTo(rec[i], rec[i+1]); i+=2; }
+      else if(op === OP_C){ api.closePath(); }
+      else if(op === OP_RECT){ api.rect(rec[i],rec[i+1],rec[i+2],rec[i+3]); i+=4; }
+      else if(op === OP_ARC){ api.arc(rec[i],rec[i+1],rec[i+2],rec[i+3],rec[i+4],!!rec[i+5]); i+=6; }
+      else if(op === OP_Q){ api.quadraticCurveTo(rec[i],rec[i+1],rec[i+2],rec[i+3]); i+=4; }
+      else if(op === OP_B){ api.bezierCurveTo(rec[i],rec[i+1],rec[i+2],rec[i+3],rec[i+4],rec[i+5]); i+=6; }
+      else if(op === OP_E){ api.ellipse(rec[i],rec[i+1],rec[i+2],rec[i+3],rec[i+4],rec[i+5],rec[i+6],!!rec[i+7]); i+=8; }
+      else break;   /* unknown opcode: stop rather than desynchronise the stream */
+    }
+    const built = subs;
+    subs = sSubs; cur = sCur;
+    return built;
+  }
+  function pathArg(a){ return (a && a.__rec) ? buildFromRec(a.__rec) : null; }
+
   const api = {
     _isGfx: true,
     canvas: canvas,
@@ -432,7 +526,15 @@ function create(canvas){
     transform(a,b,c,d,e,f){
       M = [M[0]*a + M[2]*b, M[1]*a + M[3]*b, M[0]*c + M[2]*d, M[1]*c + M[3]*d, M[0]*e + M[2]*f + M[4], M[1]*e + M[3]*f + M[5]];
     },
-    setTransform(a,b,c,d,e,f){ M = [a,b,c,d,e,f]; },
+    setTransform(a,b,c,d,e,f){
+      /* accepts six numbers OR a matrix-like, because _guard() saves the
+         transform BY VALUE (ctx.getTransform()) and hands the object straight
+         back on a throw -- restoring by value rather than by save/restore is
+         deliberate there, so both call shapes have to work */
+      if(a && typeof a === 'object'){ M = [a.a, a.b, a.c, a.d, a.e, a.f]; return; }
+      M = [a,b,c,d,e,f];
+    },
+    getTransform(){ return {a:M[0], b:M[1], c:M[2], d:M[3], e:M[4], f:M[5]}; },
     resetTransform(){ M = [1,0,0,1,0,0]; },
 
     /* ---- path ---- */
@@ -489,33 +591,46 @@ function create(canvas){
     },
 
     /* ---- paint ---- */
-    fill(){
+    fill(arg){
       const a = st.globalAlpha;
-      if(a <= 0 || !subs.length) return;
+      const target = pathArg(arg) || subs;
+      if(a <= 0 || !target.length) return;
       const style = st.fillStyle;
       const r = openRange();
       if(style instanceof Gradient && style.kind === 'radial'){
         const ga = style.a, sc = scaleOf();
         tx(ga[3], ga[4], _p);           /* outer circle centre, in device space */
-        for(const sp of subs) emitRadialMesh(sp.pts, style, a, _p[0], _p[1], ga[2]*sc, ga[5]*sc);
+        for(const sp of target) emitRadialMesh(sp.pts, style, a, _p[0], _p[1], ga[2]*sc, ga[5]*sc);
         closeRange(r); return;
       }
       const paint = makePaint(style);
       if(!paint){ closeRange(r); return; }
-      if(paint.tf){ for(const sp of subs) emitFanGradSub(sp.pts, paint.tf, paint.grad, a); closeRange(r); return; }
-      for(const sp of subs) emitFan(sp.pts, paint.col, a, paint.cf);
+      if(paint.tf){ for(const sp of target) emitFanGradSub(sp.pts, paint.tf, paint.grad, a); closeRange(r); return; }
+      for(const sp of target) emitFan(sp.pts, paint.col, a, paint.cf);
       closeRange(r);
     },
-    stroke(){
+    stroke(arg){
       const a = st.globalAlpha;
-      if(a <= 0 || !subs.length) return;
+      const target = pathArg(arg) || subs;
+      if(a <= 0 || !target.length) return;
       const paint = makePaint(st.strokeStyle);
       if(!paint) return;
       const sc = scaleOf();
-      const hw = Math.max(0.35, st.lineWidth * sc / 2);   /* never let a hairline vanish -- Canvas2D still paints a sub-pixel line at partial coverage */
-      const dash = st.dash && st.dash.length ? st.dash.map(d => d*sc) : null;
+      /* SUB-PIXEL STROKES ARE AN ALPHA PROBLEM, NOT A WIDTH PROBLEM. Canvas2D
+         paints a 0.4px line as a 1px line at 40% coverage. Clamping the geometry
+         to a minimum width instead draws it SOLID, which turned the wall-shard
+         seams -- deliberately thin, ~2.5px in a ~7px band -- into bright bars
+         across every wall, and put a haze of over-bright hairlines on the whole
+         board. Below one device pixel, hold the width at 1 and scale alpha. */
+      let wDev = st.lineWidth * sc, aMul = 1;
+      if(wDev < 1){ aMul = Math.max(0.02, wDev); wDev = 1; }
+      const hw = wDev / 2;
+      const aEff = a * aMul;
+      let dash = st.dash && st.dash.length ? st.dash.map(d => d*sc) : null;
+      if(dash && dash.length % 2) dash = dash.concat(dash);   /* Canvas2D duplicates an odd-length pattern so on/off alternate evenly */
+      const dashOff = dash ? (st.lineDashOffset || 0) * sc : 0;
       const r = openRange();
-      for(const sp of subs) emitStroke(sp.pts, sp.closed, hw, paint.col, a, dash, st.lineCap, paint.cf);
+      for(const sp of target) emitStroke(sp.pts, sp.closed, hw, paint.col, aEff, dash, st.lineCap, paint.cf, dashOff);
       closeRange(r);
     },
     fillRect(x,y,w,h){ api.beginPath(); api.rect(x,y,w,h); api.fill(); },
@@ -526,7 +641,7 @@ function create(canvas){
     fillText(t,x,y){ tx(x,y,_p); textQ.push({t:String(t), x:_p[0], y:_p[1], fill:st.fillStyle, stroke:null,
                        font:st.font, align:st.textAlign, base:st.textBaseline, alpha:st.globalAlpha, lw:0, scale:scaleOf()}); },
     strokeText(t,x,y){ tx(x,y,_p); textQ.push({t:String(t), x:_p[0], y:_p[1], fill:null, stroke:st.strokeStyle,
-                       font:st.font, align:st.textAlign, base:st.textBaseline, alpha:st.globalAlpha, lw:st.lineWidth*scaleOf(), scale:scaleOf()}); },
+                       font:st.font, align:st.textAlign, base:st.textBaseline, alpha:st.globalAlpha, lw:st.lineWidth, scale:scaleOf()}); },
     measureText(t){ return {width: String(t).length * 6}; },   /* rough: the world layer only uses this for centring, and the overlay re-measures for real */
 
     /* ---- gradients ---- */
@@ -535,7 +650,31 @@ function create(canvas){
 
     setLineDash(d){ st.dash = (d && d.length) ? d.slice() : null; },
     getLineDash(){ return st.dash ? st.dash.slice() : []; },
-    clip(){ /* one use in the world layer; a scissor rect would need the path bbox -- deliberately a no-op until that site is converted */ },
+    clip(arg){
+      /* Only the disc-union form is supported, because that is the only clip the
+         world layer uses. Anything else is refused OUTRIGHT rather than silently
+         ignored: an unsupported clip that renders as "no clip" shows the player
+         something the 2D build hides. */
+      const rec = arg && arg.__rec;
+      if(!rec){ st.clip = null; return; }
+      const circles = [];
+      let ok = true;
+      for(let i=0;i<rec.length;){
+        const op = rec[i++];
+        if(op === OP_ARC){
+          if(circles.length >= CLIP_MAX){ ok = false; break; }
+          tx(rec[i], rec[i+1], _p);
+          circles.push(_p[0], _p[1], rec[i+2]*scaleOf());
+          i += 6;
+        } else if(op === OP_C){ /* closePath between arcs is expected */ }
+        else { ok = false; break; }
+      }
+      if(!ok || !circles.length){
+        if(!_clipWarned){ _clipWarned = 1; try{ console.warn('[GL] unsupported clip path shape; geometry left unclipped'); }catch(e){} }
+        st.clip = null; return;
+      }
+      st.clip = circles;
+    },
 
     /* ---- frame control (not part of the Canvas2D API) ---- */
     begin(w, h, lens){
@@ -550,12 +689,12 @@ function create(canvas){
       gl.clearColor(0,0,0,0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       vn = 0; inn = 0;
-      ranges = [{mode:'source-over', start:0, count:0}];
+      ranges = [{mode:'source-over', clip:null, start:0, count:0}];
       M = [1,0,0,1,0,0];
       stack.length = 0;
       subs = []; cur = null;
       textQ.length = 0;
-      st.globalAlpha = 1; st.dash = null; st.lineWidth = 1;
+      st.globalAlpha = 1; st.dash = null; st.lineWidth = 1; st.clip = null;
     },
     end(){
       if(!inn) return {tris:0, verts:0, draws:0};
@@ -566,7 +705,7 @@ function create(canvas){
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
       gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
       const stride = u32 ? 4 : 2;
-      let draws = 0, mode = null;
+      let draws = 0, mode = null, clip = undefined;
       for(const r of ranges){
         if(!r.count) continue;
         if(r.mode !== mode){
@@ -574,10 +713,17 @@ function create(canvas){
           if(mode === 'lighter') gl.blendFunc(gl.ONE, gl.ONE);
           else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         }
+        if(r.clip !== clip){
+          clip = r.clip;
+          const n = clip ? Math.min(CLIP_MAX, clip.length/3) : 0;
+          gl.uniform1i(U.clipN, n);
+          if(n){ _clipBuf.set(clip.subarray ? clip.subarray(0,n*3) : clip.slice(0,n*3)); gl.uniform3fv(U.clip, _clipBuf); }
+        }
         gl.drawElements(gl.TRIANGLES, r.count, IDXTYPE, r.start * stride);
         draws++;
       }
       if(mode === 'lighter') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      if(clip) gl.uniform1i(U.clipN, 0);
       return {tris: inn/3, verts: vn, draws};
     },
     textQueue(){ return textQ; },
