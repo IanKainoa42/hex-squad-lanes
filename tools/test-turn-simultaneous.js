@@ -138,12 +138,16 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
         return { ...fixture, actor, mate, foe };
       };
       const actionState = () => JSON.stringify({
-        seat: tb.seat, round: tb.round, busy: !!tb.busy, lastEvent,
+        seat: tb.seat, round: tb.round, busy: !!tb.busy, acts: tb.acts, actsLeft: tb.actsLeft, lastEvent,
         units: units.map(unit => ({
-          team: unit.team, hex: unit.hex, alive: unit.alive, tbAp: unit.tbAp,
+          team: unit.team, hex: unit.hex, alive: unit.alive, tbAp: unit.tbAp, tbActivated: !!unit.tbActivated,
+          tbMovedTurn: !!unit.tbMovedTurn, moveCooldown: unit.moveCooldown || 0,
+          fireCooldown: unit.cooldown || 0, pushCooldown: unit.pushCooldown || 0,
+          reactCooldown: unit.reactCd || 0, state: unit.state, order: (unit.order || []).slice(),
           stunned: unit.tbStunnedThisTurn, spinMs: unit.spinMs || 0,
           spinCoolMs: unit.spinCoolMs || 0, suppressing: !!unit.suppressing,
-          supCoolMs: unit.supCoolMs || 0, facing: unit.facing, focus: unit.focus
+          supCoolMs: unit.supCoolMs || 0, sprinting: !!unit.sprinting,
+          overwatch: unit.ow ? unit.ow.slice() : null, facing: unit.facing, focus: unit.focus
         })),
         walls: cells.map(cell => cell.wall ? [1, cell.hard ? 1 : 0, cell.wtype || 0] : 0),
         shotFx: shotFx.length, fx: fx.length, warpFx: warpFx.length
@@ -248,6 +252,9 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       // category: retired-surface — former plan/aim controls must not leak into the rendered API or UI.
       const surfaceFixture = boot();
       const state = JSON.parse(render_game_to_text());
+      tb.busy = true;
+      const busyState = JSON.parse(render_game_to_text());
+      tb.busy = false;
       out.retiredSurface = {
         setSightButtons: [...document.querySelectorAll('button')].filter(button => /set sight/i.test(button.textContent)).length,
         hasPicking: !!(state.tb && Object.hasOwn(state.tb, 'picking')),
@@ -258,7 +265,8 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
         helpText: document.getElementById('helpList').textContent,
         settingsText: (() => { renderSetPanel(); return document.getElementById('setBody').textContent; })(),
         protocolTbKeys: Object.keys(mpSnap().tb || {}).sort(),
-        textApiTb: state.tb
+        textApiTb: state.tb,
+        busyTextApiTb: busyState.tb
       };
       return out;
     } finally {
@@ -317,9 +325,24 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(results.retiredSurface.hasPlans, false);
   assert.equal(results.retiredSurface.activeSeat, 0);
   assert.ok(results.retiredSurface.fixture.team0 >= 0 && results.retiredSurface.fixture.team1 >= 0);
+  assert.equal(results.retiredSurface.textApiTb.seatCanAct, true);
+  assert.equal(results.retiredSurface.textApiTb.passAvailable, true);
+  assert.equal(results.retiredSurface.textApiTb.seatCanAct, results.retiredSurface.textApiTb.passAvailable);
+  assert.ok(results.retiredSurface.textApiTb.units.some(unit => unit.team === results.retiredSurface.activeSeat && unit.canAct), 'active seat exposes no legal unit');
+  assert.ok(results.retiredSurface.textApiTb.units.filter(unit => unit.team !== results.retiredSurface.activeSeat).every(unit => unit.canAct === false), 'off-seat unit advertised canAct');
+  assert.equal(results.retiredSurface.busyTextApiTb.seatCanAct, false);
+  assert.equal(results.retiredSurface.busyTextApiTb.passAvailable, false);
+  assert.equal(results.retiredSurface.busyTextApiTb.seatCanAct, results.retiredSurface.busyTextApiTb.passAvailable);
+  assert.ok(results.retiredSurface.busyTextApiTb.units.every(unit => unit.canAct === false), 'busy turn advertised an actionable unit');
   assert.match(results.retiredSurface.helpText, /one active (?:seat|commander)/i);
   assert.match(results.retiredSurface.helpText, /pass/i);
-  assert.doesNotMatch(results.retiredSurface.helpText, /simultaneous|20-second|shared round|ready locks/i);
+  assert.match(results.retiredSurface.helpText, /Step 1 sets match format, objective, and movement mode\./);
+  assert.match(results.retiredSurface.helpText, /Tap a trooper on the board to select it\./);
+  assert.match(results.retiredSurface.helpText, /TAKE means the physical ray reaches that target and the shot will fire\./);
+  assert.match(results.retiredSurface.helpText, /WALL means a wall will absorb the shot\./);
+  assert.match(results.retiredSurface.helpText, /BLOCKED means another body or the lane itself stops the shot\./);
+  assert.doesNotMatch(results.retiredSurface.helpText, /simultaneous|20-second|shared round|ready locks|turn style|bottom roster dock|trooper cards dock/i);
+  assert.doesNotMatch(results.retiredSurface.helpText, /\b(?:CLEAR|PLATE|BODY|CORE)\b/);
   assert.doesNotMatch(results.retiredSurface.settingsText, /orders timer|auto-ready|round automatically/i);
   assert.equal(results.retiredSurface.textApiTb.turnSystem, 'sequential');
   assert.equal(results.retiredSurface.textApiTb.phasePresentation, 'ACTIVE TURN');
