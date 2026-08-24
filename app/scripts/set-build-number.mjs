@@ -56,6 +56,18 @@ try {
   await writeArtifactPlan(await artifactPlan(root));
   if (generatedProjectExists) {
     execFileSync(process.execPath, [configurePath], { stdio: 'inherit', env: { ...process.env, HSL_ROOT: root } });
+    // The generated public/ payload is a COPY of app/www made by `cap sync`, and
+    // assertRelease compares the two. Nothing above refreshes it -- configure
+    // only rewrites the native version fields -- so the copy still carried the
+    // OLD build number and the check failed on every run where the generated
+    // project existed, rolling the bump back. Refresh it before asserting.
+    const publicDir = path.join(root, 'app', 'ios', 'App', 'App', 'public');
+    if (await fs.access(publicDir).then(() => true, () => false)) {
+      const canonicalInfo = path.join(root, 'app', 'www', 'build-info.js');
+      const publicInfo = path.join(publicDir, 'build-info.js');
+      snapshots.set(publicInfo, snapshots.get(publicInfo) ?? await capturePath(publicInfo));
+      await fs.copyFile(canonicalInfo, publicInfo);
+    }
     await assertRelease(root);
   }
 } catch (error) {
