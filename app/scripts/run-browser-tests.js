@@ -7,6 +7,7 @@ const tests = [
   'test-teleport-arrival.js',
   'test-turn-simultaneous.js',
   'test-zomboids-free.js',
+  'test-storage-integration.js',
   'test-shape-sheet-ports.js'
 ];
 
