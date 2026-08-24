@@ -195,13 +195,55 @@ function create(canvas){
 
   const _p = [0,0];
 
+  /* BLEND RANGES. globalCompositeOperation='lighter' is what makes a bolt read as
+     a glow rather than a smear, and the world layer uses it on shot tracers and
+     warp FX. One draw call cannot carry two blend modes, so geometry is split
+     into ordered ranges and replayed in painter order -- still one buffer, just
+     several drawElements. Anything other than 'lighter' composites as source-over. */
+  let ranges = [{mode:'source-over', start:0, count:0}];
+  function rangeFor(mode){
+    const r = ranges[ranges.length-1];
+    if(r.mode === mode) return r;
+    if(r.count === 0){ r.mode = mode; return r; }
+    const nr = {mode, start: inn, count: 0};
+    ranges.push(nr);
+    return nr;
+  }
+  function openRange(){ const r = rangeFor(st.globalCompositeOperation === 'lighter' ? 'lighter' : 'source-over'); r._mark = inn; return r; }
+  function closeRange(r){ r.count += inn - r._mark; }
+
+  /* PAINT RESOLUTION. A gradient's coordinates live in the user space in effect
+     when it is PAINTED, not when it was created, so the endpoints transform here.
+     Linear gradients need no extra tessellation: barycentric interpolation of a
+     linear ramp across a triangle is exact. Radial ones are non-linear in the
+     plane and get their own mesh -- see emitRadialMesh. */
+  function makePaint(style){
+    if(style instanceof Gradient){
+      if(style.kind === 'linear'){
+        const a = style.a;
+        tx(a[0], a[1], _p); const x0 = _p[0], y0 = _p[1];
+        tx(a[2], a[3], _p); const x1 = _p[0], y1 = _p[1];
+        const dx = x1-x0, dy = y1-y0, L2 = (dx*dx + dy*dy) || 1;
+        const tf = (x,y) => ((x-x0)*dx + (y-y0)*dy) / L2;
+        return {col:null, cf:(x,y) => style.at(tf(x,y)), tf, grad:style};
+      }
+      const a = style.a, sc = scaleOf();
+      tx(a[3], a[4], _p); const cxD = _p[0], cyD = _p[1];
+      const r0 = a[2]*sc, span = Math.max(1e-6, a[5]*sc - a[2]*sc);
+      return {col:null, cf:(x,y) => style.at((Math.hypot(x-cxD, y-cyD) - r0) / span)};
+    }
+    const c = parseColor(style);
+    return c && c[3] > 0 ? {col:c, cf:null} : null;
+  }
+
   /* ---- geometry emitters (device space) ---- */
-  function emitFan(pts, col, alpha){
+  function emitFan(pts, col, alpha, cf){
     const n = pts.length/2;
     if(n < 3) return;
     growV(n); if(!growI((n-2)*3)) return;
     const b = vn;
-    for(let i=0;i<n;i++) vert(pts[i*2], pts[i*2+1], col, alpha);
+    if(cf) for(let i=0;i<n;i++){ const x=pts[i*2], y=pts[i*2+1]; vert(x, y, cf(x,y), alpha); }
+    else   for(let i=0;i<n;i++) vert(pts[i*2], pts[i*2+1], col, alpha);
     for(let i=1;i<n-1;i++){ I[inn++]=b; I[inn++]=b+i; I[inn++]=b+i+1; }
   }
   /* A RADIAL GRADIENT NEEDS ITS OWN MESH, NOT PER-VERTEX COLOUR ON THE SHAPE.
@@ -213,6 +255,43 @@ function create(canvas){
      interior then carries real vertices at real radii. Exact for convex paths
      containing the centre, which is every radial-gradient site in the world
      layer (backgrounds and glows, all centred in their own shape). */
+  /* A MULTI-STOP GRADIENT FILL NEEDS SUBDIVISION, NOT JUST PER-VERTEX COLOUR.
+     t is linear in space, so barycentric interpolation carries t exactly -- but
+     the COLOUR is a piecewise-linear function OF t, and interpolating colour
+     straight between two vertices jumps clean over any stop between them. A
+     three-stop ramp across a rect measured 57% of pixels wrong for exactly this.
+     So split each triangle until the t it spans is narrower than the tightest
+     gap between adjacent stops. */
+  function emitTriGrad(x0,y0,x1,y1,x2,y2, tf, grad, alpha, thresh, depth){
+    const t0 = tf(x0,y0), t1 = tf(x1,y1), t2 = tf(x2,y2);
+    const spread = Math.max(t0,t1,t2) - Math.min(t0,t1,t2);
+    if(depth <= 0 || spread <= thresh){
+      growV(3); if(!growI(3)) return;
+      const b = vn;
+      vert(x0,y0, grad.at(t0), alpha);
+      vert(x1,y1, grad.at(t1), alpha);
+      vert(x2,y2, grad.at(t2), alpha);
+      I[inn++]=b; I[inn++]=b+1; I[inn++]=b+2;
+      return;
+    }
+    const ax=(x0+x1)/2, ay=(y0+y1)/2, bx=(x1+x2)/2, by=(y1+y2)/2, cx2=(x2+x0)/2, cy2=(y2+y0)/2;
+    emitTriGrad(x0,y0, ax,ay, cx2,cy2, tf,grad,alpha,thresh,depth-1);
+    emitTriGrad(ax,ay, x1,y1, bx,by,   tf,grad,alpha,thresh,depth-1);
+    emitTriGrad(cx2,cy2, bx,by, x2,y2, tf,grad,alpha,thresh,depth-1);
+    emitTriGrad(ax,ay, bx,by, cx2,cy2, tf,grad,alpha,thresh,depth-1);
+  }
+  function stopThresh(grad){
+    let g = 1;
+    for(let i=1;i<grad.stops.length;i++) g = Math.min(g, grad.stops[i][0] - grad.stops[i-1][0]);
+    return Math.max(0.02, g/2);
+  }
+  function emitFanGradSub(pts, tf, grad, alpha){
+    const n = pts.length/2;
+    if(n < 3) return;
+    const th = stopThresh(grad);
+    for(let i=1;i<n-1;i++)
+      emitTriGrad(pts[0],pts[1], pts[i*2],pts[i*2+1], pts[(i+1)*2],pts[(i+1)*2+1], tf, grad, alpha, th, 4);
+  }
   function emitRadialMesh(pts, grad, alpha, cxD, cyD, r0, r1){
     const n = pts.length/2;
     if(n < 3) return;
@@ -256,42 +335,44 @@ function create(canvas){
       }
     }
   }
-  function emitSeg(x0,y0,x1,y1,hw,col,alpha){
+  function emitSeg(x0,y0,x1,y1,hw,col,alpha,cf){
     const dx = x1-x0, dy = y1-y0, l = Math.hypot(dx,dy);
     if(l < 1e-6) return;
     const nx = -dy/l*hw, ny = dx/l*hw;
     growV(4); if(!growI(6)) return;
     const b = vn;
-    vert(x0+nx, y0+ny, col, alpha); vert(x0-nx, y0-ny, col, alpha);
-    vert(x1-nx, y1-ny, col, alpha); vert(x1+nx, y1+ny, col, alpha);
+    const cA = cf ? cf(x0,y0) : col, cB = cf ? cf(x1,y1) : col;
+    vert(x0+nx, y0+ny, cA, alpha); vert(x0-nx, y0-ny, cA, alpha);
+    vert(x1-nx, y1-ny, cB, alpha); vert(x1+nx, y1+ny, cB, alpha);
     I[inn++]=b; I[inn++]=b+1; I[inn++]=b+2;
     I[inn++]=b; I[inn++]=b+2; I[inn++]=b+3;
   }
   const JOINT_N = 6;
-  function emitJoint(x,y,hw,col,alpha){
+  function emitJoint(x,y,hw,col,alpha,cf){
     if(hw < 0.7) return;   /* below a pixel a round join is invisible and pure cost -- the board is mostly hairlines */
     growV(JOINT_N+1); if(!growI(JOINT_N*3)) return;
     const b = vn;
-    vert(x,y,col,alpha);
-    for(let k=0;k<=JOINT_N;k++){ const a = k/JOINT_N*Math.PI*2; vert(x+hw*Math.cos(a), y+hw*Math.sin(a), col, alpha); }
+    const c = cf ? cf(x,y) : col;
+    vert(x,y,c,alpha);
+    for(let k=0;k<=JOINT_N;k++){ const a = k/JOINT_N*Math.PI*2; vert(x+hw*Math.cos(a), y+hw*Math.sin(a), c, alpha); }
     for(let k=0;k<JOINT_N;k++){ I[inn++]=b; I[inn++]=b+1+k; I[inn++]=b+2+k; }
   }
-  function emitStroke(pts, closed, hw, col, alpha, dash, cap){
+  function emitStroke(pts, closed, hw, col, alpha, dash, cap, cf){
     const n = pts.length/2;
     if(n < 2){
-      if(n === 1 && cap === 'round') emitJoint(pts[0], pts[1], hw, col, alpha);
+      if(n === 1 && cap === 'round') emitJoint(pts[0], pts[1], hw, col, alpha, cf);
       return;
     }
     const lim = closed ? n : n-1;
     if(!dash || !dash.length){
       for(let i=0;i<lim;i++){
         const j = (i+1) % n;
-        emitSeg(pts[i*2], pts[i*2+1], pts[j*2], pts[j*2+1], hw, col, alpha);
+        emitSeg(pts[i*2], pts[i*2+1], pts[j*2], pts[j*2+1], hw, col, alpha, cf);
       }
       if(hw > 0.75){
         const first = closed ? 0 : 1, last = closed ? n : n-1;
-        for(let i=first;i<last;i++) emitJoint(pts[i*2], pts[i*2+1], hw, col, alpha);
-        if(!closed && cap === 'round'){ emitJoint(pts[0],pts[1],hw,col,alpha); emitJoint(pts[(n-1)*2],pts[(n-1)*2+1],hw,col,alpha); }
+        for(let i=first;i<last;i++) emitJoint(pts[i*2], pts[i*2+1], hw, col, alpha, cf);
+        if(!closed && cap === 'round'){ emitJoint(pts[0],pts[1],hw,col,alpha,cf); emitJoint(pts[(n-1)*2],pts[(n-1)*2+1],hw,col,alpha,cf); }
       }
       return;
     }
@@ -308,7 +389,7 @@ function create(canvas){
       let t = 0;
       while(t < L){
         const run = Math.min(rem, L-t);
-        if(on) emitSeg(x0+dx*t, y0+dy*t, x0+dx*(t+run), y0+dy*(t+run), hw, col, alpha);
+        if(on) emitSeg(x0+dx*t, y0+dy*t, x0+dx*(t+run), y0+dy*(t+run), hw, col, alpha, cf);
         t += run; rem -= run;
         if(rem <= 1e-9){ di = (di+1) % dash.length; rem = dash[di]; on = !on; }
       }
@@ -410,29 +491,32 @@ function create(canvas){
     /* ---- paint ---- */
     fill(){
       const a = st.globalAlpha;
-      if(a <= 0) return;
+      if(a <= 0 || !subs.length) return;
       const style = st.fillStyle;
+      const r = openRange();
       if(style instanceof Gradient && style.kind === 'radial'){
-        const g = style, ga = g.a;
+        const ga = style.a, sc = scaleOf();
         tx(ga[3], ga[4], _p);           /* outer circle centre, in device space */
-        const sc = scaleOf();
-        for(const s of subs) emitRadialMesh(s.pts, g, a, _p[0], _p[1], ga[2]*sc, ga[5]*sc);
-        return;
+        for(const sp of subs) emitRadialMesh(sp.pts, style, a, _p[0], _p[1], ga[2]*sc, ga[5]*sc);
+        closeRange(r); return;
       }
-      const col = (style instanceof Gradient) ? style.at(0.5) : parseColor(style);
-      if(!col || col[3] <= 0) return;
-      for(const s of subs) emitFan(s.pts, col, a);
+      const paint = makePaint(style);
+      if(!paint){ closeRange(r); return; }
+      if(paint.tf){ for(const sp of subs) emitFanGradSub(sp.pts, paint.tf, paint.grad, a); closeRange(r); return; }
+      for(const sp of subs) emitFan(sp.pts, paint.col, a, paint.cf);
+      closeRange(r);
     },
     stroke(){
       const a = st.globalAlpha;
-      if(a <= 0) return;
-      const style = st.strokeStyle;
-      const col = (style instanceof Gradient) ? style.at(0.5) : parseColor(style);
-      if(!col || col[3] <= 0) return;
-      const hw = Math.max(0.35, st.lineWidth * scaleOf() / 2);   /* never let a hairline vanish -- Canvas2D still paints a sub-pixel line at partial coverage */
+      if(a <= 0 || !subs.length) return;
+      const paint = makePaint(st.strokeStyle);
+      if(!paint) return;
       const sc = scaleOf();
+      const hw = Math.max(0.35, st.lineWidth * sc / 2);   /* never let a hairline vanish -- Canvas2D still paints a sub-pixel line at partial coverage */
       const dash = st.dash && st.dash.length ? st.dash.map(d => d*sc) : null;
-      for(const s of subs) emitStroke(s.pts, s.closed, hw, col, a, dash, st.lineCap);
+      const r = openRange();
+      for(const sp of subs) emitStroke(sp.pts, sp.closed, hw, paint.col, a, dash, st.lineCap, paint.cf);
+      closeRange(r);
     },
     fillRect(x,y,w,h){ api.beginPath(); api.rect(x,y,w,h); api.fill(); },
     strokeRect(x,y,w,h){ api.beginPath(); api.rect(x,y,w,h); api.stroke(); },
@@ -466,6 +550,7 @@ function create(canvas){
       gl.clearColor(0,0,0,0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       vn = 0; inn = 0;
+      ranges = [{mode:'source-over', start:0, count:0}];
       M = [1,0,0,1,0,0];
       stack.length = 0;
       subs = []; cur = null;
@@ -473,15 +558,27 @@ function create(canvas){
       st.globalAlpha = 1; st.dash = null; st.lineWidth = 1;
     },
     end(){
-      if(!inn) return {tris:0, verts:0};
+      if(!inn) return {tris:0, verts:0, draws:0};
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       gl.bufferData(gl.ARRAY_BUFFER, V.subarray(0, vn*6), gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I.subarray(0, inn), gl.DYNAMIC_DRAW);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
       gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
-      gl.drawElements(gl.TRIANGLES, inn, IDXTYPE, 0);
-      return {tris: inn/3, verts: vn};
+      const stride = u32 ? 4 : 2;
+      let draws = 0, mode = null;
+      for(const r of ranges){
+        if(!r.count) continue;
+        if(r.mode !== mode){
+          mode = r.mode;
+          if(mode === 'lighter') gl.blendFunc(gl.ONE, gl.ONE);
+          else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        }
+        gl.drawElements(gl.TRIANGLES, r.count, IDXTYPE, r.start * stride);
+        draws++;
+      }
+      if(mode === 'lighter') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      return {tris: inn/3, verts: vn, draws};
     },
     textQueue(){ return textQ; },
     stats(){ return {verts: vn, tris: inn/3, bufKB: ((V.length*4 + I.length*(u32?4:2))/1024)|0}; },
