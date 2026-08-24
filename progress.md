@@ -4371,3 +4371,34 @@ Two candidate causes for the original report, then, and they split by format: in
 Consequence that *was* built: negative and 2-digit scores are now part of the layout's worst case, which is what exposed the missing d4 tier above.
 
 **One more defect in the ladder itself, caught by asserting the obvious.** Only one `d`-class is ever on the bar, so a rule written `.espn.d2 .epips{display:none}` simply does not apply at d3 or d4. The first draft wrote each drop once, which produced a **d4 that showed the pips and the mode label d3 had already dropped** — a "tighter" tier that was in places less tight. It still measured as fitting, purely because d4's smaller fonts happened to pay for what it had stopped hiding. Every selector now names every tier at or below the point its drop starts, and there is a standing check for it: `espnNeed()` at d0…d4 must be **non-increasing**. It is, in all nine configurations — and fixing it dropped the worst case from a wrapped `359x34` bar to a single-row `301x20`.
+
+## Build 297 — the lens warp Ian tuned is now the default
+
+Ian: *"whatever's on localhost right now, 8080, I think the lens warp; we should default this and then ship it."*
+
+The lens had already shipped **on** at a deliberately gentle `lensK:0.35` ("the conservative end of the measured range"). What he was actually looking at was his own saved `hsl_tune` winning over that default — the standing gotcha, and this time it was the whole point. Read the live values off `localStorage` at `http://localhost:8080` and baked them **exactly** rather than re-guessing, per the feel-dials rule:
+
+| dial | was | now |
+|---|---|---|
+| `lensK` | 0.35 | **1.2** (dial maximum) |
+| `lensFlat` | 0.45 | **0.7** |
+| `lensRings` | 44 | **72** (dial maximum) |
+| `zoomCalm` | 0.2 | 0.3 |
+| `zoomTight` | 2.4 | 2 |
+| `zoomTightPad` | 1 | 1.4 |
+| `zoomTightSlack` | 4 | 2.5 |
+| `noiseMoveR` | 5 | 6 |
+| `noiseShotR` | 7 | 5 |
+| `noiseErrHex` | 2 | 3 |
+
+He spent the lens dial and stopped at its ceiling: maximum bend, a wider flat pane so the bend is confined to the outer band, and maximum ring count so that harder bend has no visible steps. The zoom values moved in the same pass and belong with it — the lens buys field at the edges, so the frame it is applied to wants to sit differently. The three noise dials read as one deliberate change: footsteps carry a hex further, gunfire a hex less, and a heard bearing is a hex sloppier — movement is what gives you away now, and your ears point less precisely.
+
+**Two dials were deliberately NOT baked: `musicVol` and `sfxVol`, both sitting at 0 in the saved tune.** Those are almost certainly mine — I zero them before every scripted run per the standing mute rule, and this session ran thousands of frames after doing so. `hsl_muted` is 0, i.e. he is not using the mute toggle, so a 0 there would have shipped a silent game to every new player off the back of a test-harness side effect. Defaults left at 0.1 / 0.12. If he actually wants silence by default, that is one word.
+
+**Cost of the crank, measured.** The world renders into a `(1+k)×` buffer, so 0.35 → 1.2 takes the offscreen from 1.82× screen area to 4.84× — about 2.7× the pixels (1080×1373 → 1761×2238 at this canvas size). `draw()` went **1.208ms → 1.277ms** here, and the lens costs 0.857 → 1.277ms over having it off entirely. That is cheap on a desktop GPU and *bounded* on device, because the canvas backing store is capped at 800×1800 portrait / 2400×760 landscape rather than being device-pixel sized — worst case ~7–9 Mpx of offscreen. Still the first dial to look at if the board ever feels heavy on an older phone. Cycling team → tight → full → team never reallocates the buffer (it stays sized from `lensMaxK()`), so the build-293 match-start frame drop does not come back.
+
+Regression: 1500 frames of `updateSim`+`draw` across 6-FFA TDM, 6-FFA Rover, 6-2v2v2 Rover, 4-2v2 CTF and 1v1 at the new defaults — zero exceptions.
+
+**Correction to the build-296 log: `DEV_TOOLS` is `false`, and always was.** The 296 entry said it was still `true` and had to be flipped before App Store submission. That came from grepping the string `DEV_TOOLS=true` — which occurs inside a *comment* explaining how to enable the toggle locally. The only real declaration is `const DEV_TOOLS=false;`, and the running page confirms it. Nothing needs flipping. (A second reason to distrust a grep hit in this file: [[silent-shadowing-in-one-script]] is about the same hazard from the other direction.)
+
+Ship flags at upload: `DEV_TOOLS=false`, `DEV_IAP_STUB=false`, `RELEASE_HIDE_MP=false` (multiplayer ships), PRO gating live in the trio and force-`true` only in `lanes.html`.
