@@ -1,0 +1,503 @@
+/* gl-renderer.js -- a Canvas2D-shaped WebGL backend for the Hex Squad Lanes world layer.
+ *
+ * WHY A SHIM AND NOT A REWRITE. The world layer is ~83KB of dense drawing code across
+ * drawWorld/drawUnit/drawTriBeing/drawRing/drawHitFx/drawPlateFx/drawBooms/drawPickups/
+ * drawBreachCut, using ~30 distinct ctx methods. Rewriting those call sites would be a
+ * merge disaster in a file another agent commits to hourly, and would throw away every
+ * balance/geometry comment sitting inside them. So this object answers to the same names
+ * ctx does: the stages keep drawing in the coordinates they always used and never learn
+ * the backend changed.
+ *
+ * WHY IT IS FASTER, AND WHERE IT IS NOT. Canvas2D re-rasterises every hex every frame in
+ * native code. This batches every fill and stroke of a frame into ONE interleaved vertex
+ * buffer and ONE draw call, with the transform applied on the CPU so nothing needs a
+ * per-shape uniform. That trade only pays because the geometry here is small and flat --
+ * hexes, triangles, wedges, short segments. It would NOT pay for a sprite/bitmap game.
+ *
+ * WHAT IT DELIBERATELY DOES NOT DO.
+ *   - Text. fillText/strokeText are QUEUED, not drawn, and handed back for the 2D overlay
+ *     canvas stacked above. Glyphs must stay unbent by the lens to stay readable, so this
+ *     is the correct behaviour, not a shortcut.
+ *   - shadowBlur. Six uses in the world layer, and CLAUDE.md already calls it the standing
+ *     per-frame perf sin. Ignored here; those sites should become outline motifs.
+ *   - Concave polygons. Every subpath is fanned from its own first vertex, which is exact
+ *     for convex shapes and for the fan-shaped wedges this game draws, and wrong for a
+ *     genuinely concave one. Verified against the real shapes before relying on it.
+ *
+ * TIMING NOTE FOR ANYONE MEASURING THIS: gl.finish() does NOT synchronise on iOS WebKit.
+ * A per-frame timer around GL calls measures command submission, not rendering, and will
+ * happily report a cached path as slower than the uncached one it contains. Measure with
+ * real frames (rAF interval) instead. This cost five measurement rounds to learn.
+ */
+(function(){
+'use strict';
+
+/* ---------- colour ---------- */
+const _colCache = new Map();
+function parseColor(s){
+  if(typeof s !== 'string') return null;
+  let c = _colCache.get(s);
+  if(c) return c;
+  c = _parse(s);
+  if(_colCache.size > 4096) _colCache.clear();   /* colours are template-built per frame ("rgba(255,214,106,"+a+")"), so this map is unbounded by nature -- cap it rather than leak a session */
+  _colCache.set(s, c);
+  return c;
+}
+function _parse(s){
+  s = s.trim();
+  if(s[0] === '#'){
+    let h = s.slice(1);
+    if(h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+    const n = parseInt(h, 16);
+    if(h.length === 6) return [((n>>16)&255)/255, ((n>>8)&255)/255, (n&255)/255, 1];
+    if(h.length === 8) return [((n>>>24)&255)/255, ((n>>16)&255)/255, ((n>>8)&255)/255, (n&255)/255];
+    return [1,0,1,1];
+  }
+  const m = /^rgba?\(([^)]+)\)$/i.exec(s);
+  if(m){
+    const p = m[1].split(',');
+    return [ (+p[0])/255, (+p[1])/255, (+p[2])/255, p.length > 3 ? +p[3] : 1 ];
+  }
+  if(s === 'transparent') return [0,0,0,0];
+  return [1,0,1,1];   /* magenta: an unparsed colour should be LOUD, never silently black */
+}
+
+/* ---------- gradients ---------- */
+function Gradient(kind, a){ this.kind = kind; this.a = a; this.stops = []; }
+Gradient.prototype.addColorStop = function(t, col){
+  this.stops.push([t, parseColor(col)]);
+  this.stops.sort((x,y)=>x[0]-y[0]);
+};
+Gradient.prototype.at = function(t){
+  const st = this.stops;
+  if(!st.length) return [0,0,0,1];
+  if(t <= st[0][0]) return st[0][1];
+  if(t >= st[st.length-1][0]) return st[st.length-1][1];
+  for(let i=1;i<st.length;i++){
+    if(t <= st[i][0]){
+      const a = st[i-1], b = st[i];
+      const f = (t - a[0]) / Math.max(1e-6, b[0]-a[0]);
+      return [ a[1][0]+(b[1][0]-a[1][0])*f, a[1][1]+(b[1][1]-a[1][1])*f,
+               a[1][2]+(b[1][2]-a[1][2])*f, a[1][3]+(b[1][3]-a[1][3])*f ];
+    }
+  }
+  return st[st.length-1][1];
+};
+
+/* ---------- shaders ----------
+   The lens lives HERE, as a vertex displacement, which is the whole point of the
+   exercise: warping geometry costs a few ALU ops per vertex and is flat in k, where
+   warping PIXELS cost ~7ms per megapixel of buffer on iOS at any k.
+   g(rd) maps a screen radius to the LARGER source radius it samples, so as a vertex
+   transform it is the inverse -- a vertex at radius R lands nearer the centre, which
+   is what pulls more field into view.                                            */
+const VS = `
+attribute vec2 aPos; attribute vec4 aCol;
+uniform vec2 uRes; uniform float uK, uFlat, uDR;
+varying vec4 vCol;
+void main(){
+  vec2 p = aPos;
+  if(uK > 0.0){
+    vec2 c = uRes * 0.5;
+    vec2 d = p - c;
+    float rd = length(d);
+    if(rd > 0.0){
+      float u = clamp((rd/uDR - uFlat) / max(1.0 - uFlat, 1e-4), 0.0, 1.0);
+      p = c + d / (1.0 + uK*u*u);
+    }
+  }
+  vCol = aCol;
+  vec2 n = p / uRes * 2.0 - 1.0;
+  gl_Position = vec4(n.x, -n.y, 0.0, 1.0);
+}`;
+const FS = `
+precision mediump float;
+varying vec4 vCol;
+void main(){ gl_FragColor = vec4(vCol.rgb * vCol.a, vCol.a); }`;   /* premultiplied: blendFunc(ONE, ONE_MINUS_SRC_ALPHA) so stacked translucent motifs composite the way Canvas2D's source-over does */
+
+function compile(gl, type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+
+/* ---------- the context-alike ---------- */
+function create(canvas){
+  const gl = canvas.getContext('webgl2', {alpha:true, antialias:true, depth:false, stencil:false, premultipliedAlpha:true})
+          || canvas.getContext('webgl',  {alpha:true, antialias:true, depth:false, stencil:false, premultipliedAlpha:true});
+  if(!gl) return null;
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
+  gl.bindAttribLocation(prog, 0, 'aPos');
+  gl.bindAttribLocation(prog, 1, 'aCol');
+  gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  const U = { res:  gl.getUniformLocation(prog,'uRes'), k: gl.getUniformLocation(prog,'uK'),
+              flat: gl.getUniformLocation(prog,'uFlat'), dr: gl.getUniformLocation(prog,'uDR') };
+  const u32 = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)
+              || !!gl.getExtension('OES_element_index_uint');
+  const IDXTYPE = u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.DEPTH_TEST);
+
+  const vbo = gl.createBuffer(), ebo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+  gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+
+  let V = new Float32Array(1 << 18);          /* interleaved x,y,r,g,b,a */
+  let I = u32 ? new Uint32Array(1 << 18) : new Uint16Array(1 << 16);
+  let vn = 0, inn = 0;
+  let CW = canvas.width, CH = canvas.height;
+
+  /* transform: [a,b,c,d,e,f] applied on the CPU so every shape can share one draw call */
+  let M = [1,0,0,1,0,0];
+  const stack = [];
+
+  /* current paint state */
+  const st = {
+    fillStyle:'#000', strokeStyle:'#000', lineWidth:1, lineCap:'butt', lineJoin:'miter',
+    globalAlpha:1, dash:null, font:'10px sans-serif', textAlign:'start', textBaseline:'alphabetic',
+    shadowBlur:0, shadowColor:'rgba(0,0,0,0)', globalCompositeOperation:'source-over',
+    miterLimit:10, lineDashOffset:0
+  };
+  const textQ = [];   /* drained by the caller and painted on the 2D overlay */
+
+  /* path accumulation: a list of subpaths, each a flat [x,y,...] in USER space */
+  let subs = [], cur = null;
+
+  function tx(x, y, out){ out[0] = M[0]*x + M[2]*y + M[4]; out[1] = M[1]*x + M[3]*y + M[5]; return out; }
+  function scaleOf(){ return Math.sqrt(Math.abs(M[0]*M[3] - M[1]*M[2])) || 1; }   /* lineWidth is in USER units; the geometry is emitted in DEVICE units, so widths scale by the transform's area factor */
+
+  function growV(n){ if((vn+n)*6 > V.length){ const t = new Float32Array(Math.max(V.length*2,(vn+n)*6)); t.set(V); V = t; } }
+  function growI(n){
+    if(inn+n > I.length){
+      const cap = Math.max(I.length*2, inn+n);
+      if(!u32 && cap > 65535) return false;   /* 16-bit index space is a hard ceiling; flush instead of overflowing */
+      const t = u32 ? new Uint32Array(cap) : new Uint16Array(cap); t.set(I); I = t;
+    }
+    return true;
+  }
+  function vert(x, y, c, a){
+    const o = vn*6;
+    V[o]=x; V[o+1]=y; V[o+2]=c[0]; V[o+3]=c[1]; V[o+4]=c[2]; V[o+5]=c[3]*a;
+    return vn++;
+  }
+
+  const _p = [0,0];
+
+  /* ---- geometry emitters (device space) ---- */
+  function emitFan(pts, col, alpha){
+    const n = pts.length/2;
+    if(n < 3) return;
+    growV(n); if(!growI((n-2)*3)) return;
+    const b = vn;
+    for(let i=0;i<n;i++) vert(pts[i*2], pts[i*2+1], col, alpha);
+    for(let i=1;i<n-1;i++){ I[inn++]=b; I[inn++]=b+i; I[inn++]=b+i+1; }
+  }
+  /* A RADIAL GRADIENT NEEDS ITS OWN MESH, NOT PER-VERTEX COLOUR ON THE SHAPE.
+     Colouring the path's existing vertices renders the background gradient FLAT:
+     fillRect gives four corners, every one of them past the outer stop, so the
+     interior interpolates between four identical colours. Measured: the centre
+     came out rgb(18,11,40) where Canvas2D paints rgb(36,26,72).
+     So fan from the gradient CENTRE and subdivide each wedge radially -- the
+     interior then carries real vertices at real radii. Exact for convex paths
+     containing the centre, which is every radial-gradient site in the world
+     layer (backgrounds and glows, all centred in their own shape). */
+  function emitRadialMesh(pts, grad, alpha, cxD, cyD, r0, r1){
+    const n = pts.length/2;
+    if(n < 3) return;
+    const span = Math.max(1e-6, r1 - r0);
+    /* rings sized from the gradient's DEVICE extent, ~10px apart: a hex-sized
+       glow and a full-screen background must not get the same band budget, or
+       the big one bands visibly (measured max|d| 14/255 at a flat 10). */
+    const GRAD_BANDS = Math.max(6, Math.min(64, Math.ceil(span/10)));
+    const colAt = (x,y) => grad.at(Math.max(0, Math.min(1, (Math.hypot(x-cxD,y-cyD) - r0)/span)));
+
+    /* DENSIFY BY ANGLE FIRST. A rect has four vertices, so each wedge spans 90
+       degrees and colour interpolates across it in a straight line while the
+       true radius does not -- corners came out exact and mid-edges off by 12/255,
+       which on the background gradient is a visible dark cross. Split every edge
+       until no piece subtends more than ~10 degrees at the centre. */
+    const D = [];
+    for(let i=0;i<n;i++){
+      const j = (i+1) % n;
+      const ax = pts[i*2], ay = pts[i*2+1], bx = pts[j*2], by = pts[j*2+1];
+      const a0 = Math.atan2(ay-cyD, ax-cxD), a1 = Math.atan2(by-cyD, bx-cxD);
+      let da = Math.abs(a1-a0); if(da > Math.PI) da = Math.PI*2 - da;
+      const m = Math.max(1, Math.min(24, Math.ceil(da/(Math.PI/18))));
+      for(let k=0;k<m;k++){ const t = k/m; D.push(ax+(bx-ax)*t, ay+(by-ay)*t); }
+    }
+    const dn = D.length/2;
+    for(let i=0;i<dn;i++){
+      const j = (i+1) % dn;
+      const x0 = D[i*2], y0 = D[i*2+1], x1 = D[j*2], y1 = D[j*2+1];
+      growV((GRAD_BANDS+1)*2); if(!growI(GRAD_BANDS*6)) return;
+      let pa = vert(cxD, cyD, colAt(cxD,cyD), alpha);
+      let pb = pa;
+      for(let k=1;k<=GRAD_BANDS;k++){
+        const t = k/GRAD_BANDS;
+        const ax = cxD + (x0-cxD)*t, ay = cyD + (y0-cyD)*t;
+        const bx = cxD + (x1-cxD)*t, by = cyD + (y1-cyD)*t;
+        const na = vert(ax, ay, colAt(ax,ay), alpha);
+        const nb = vert(bx, by, colAt(bx,by), alpha);
+        I[inn++]=pa; I[inn++]=na; I[inn++]=nb;
+        if(k > 1){ I[inn++]=pa; I[inn++]=nb; I[inn++]=pb; }
+        pa = na; pb = nb;
+      }
+    }
+  }
+  function emitSeg(x0,y0,x1,y1,hw,col,alpha){
+    const dx = x1-x0, dy = y1-y0, l = Math.hypot(dx,dy);
+    if(l < 1e-6) return;
+    const nx = -dy/l*hw, ny = dx/l*hw;
+    growV(4); if(!growI(6)) return;
+    const b = vn;
+    vert(x0+nx, y0+ny, col, alpha); vert(x0-nx, y0-ny, col, alpha);
+    vert(x1-nx, y1-ny, col, alpha); vert(x1+nx, y1+ny, col, alpha);
+    I[inn++]=b; I[inn++]=b+1; I[inn++]=b+2;
+    I[inn++]=b; I[inn++]=b+2; I[inn++]=b+3;
+  }
+  const JOINT_N = 6;
+  function emitJoint(x,y,hw,col,alpha){
+    if(hw < 0.7) return;   /* below a pixel a round join is invisible and pure cost -- the board is mostly hairlines */
+    growV(JOINT_N+1); if(!growI(JOINT_N*3)) return;
+    const b = vn;
+    vert(x,y,col,alpha);
+    for(let k=0;k<=JOINT_N;k++){ const a = k/JOINT_N*Math.PI*2; vert(x+hw*Math.cos(a), y+hw*Math.sin(a), col, alpha); }
+    for(let k=0;k<JOINT_N;k++){ I[inn++]=b; I[inn++]=b+1+k; I[inn++]=b+2+k; }
+  }
+  function emitStroke(pts, closed, hw, col, alpha, dash, cap){
+    const n = pts.length/2;
+    if(n < 2){
+      if(n === 1 && cap === 'round') emitJoint(pts[0], pts[1], hw, col, alpha);
+      return;
+    }
+    const lim = closed ? n : n-1;
+    if(!dash || !dash.length){
+      for(let i=0;i<lim;i++){
+        const j = (i+1) % n;
+        emitSeg(pts[i*2], pts[i*2+1], pts[j*2], pts[j*2+1], hw, col, alpha);
+      }
+      if(hw > 0.75){
+        const first = closed ? 0 : 1, last = closed ? n : n-1;
+        for(let i=first;i<last;i++) emitJoint(pts[i*2], pts[i*2+1], hw, col, alpha);
+        if(!closed && cap === 'round'){ emitJoint(pts[0],pts[1],hw,col,alpha); emitJoint(pts[(n-1)*2],pts[(n-1)*2+1],hw,col,alpha); }
+      }
+      return;
+    }
+    /* dashes are cut on the CPU, phase carried across segments the way Canvas2D does */
+    let on = true, rem = dash[0], di = 0;
+    for(let i=0;i<lim;i++){
+      const j = (i+1) % n;
+      let x0 = pts[i*2], y0 = pts[i*2+1];
+      const x1 = pts[j*2], y1 = pts[j*2+1];
+      let dx = x1-x0, dy = y1-y0;
+      const L = Math.hypot(dx,dy);
+      if(L < 1e-6) continue;
+      dx/=L; dy/=L;
+      let t = 0;
+      while(t < L){
+        const run = Math.min(rem, L-t);
+        if(on) emitSeg(x0+dx*t, y0+dy*t, x0+dx*(t+run), y0+dy*(t+run), hw, col, alpha);
+        t += run; rem -= run;
+        if(rem <= 1e-9){ di = (di+1) % dash.length; rem = dash[di]; on = !on; }
+      }
+    }
+  }
+
+  /* ---- path building (user space in, device space stored) ---- */
+  function ensure(){ if(!cur){ cur = {pts:[], closed:false}; subs.push(cur); } return cur; }
+  function flattenArc(cxU, cyU, r, a0, a1, ccw, out){
+    let span = a1 - a0;
+    if(ccw){ while(span > 0) span -= Math.PI*2; if(span < -Math.PI*2) span = -Math.PI*2; }
+    else   { while(span < 0) span += Math.PI*2; if(span >  Math.PI*2) span =  Math.PI*2; }
+    const rDev = r * scaleOf();
+    const steps = Math.max(4, Math.min(64, Math.ceil(Math.abs(span) / (Math.PI*2) * (8 + rDev*0.55))));   /* segment count from DEVICE radius: a hex-sized ring and a board-sized ring must not get the same budget */
+    for(let i=0;i<=steps;i++){
+      const a = a0 + span*(i/steps);
+      tx(cxU + Math.cos(a)*r, cyU + Math.sin(a)*r, _p);
+      out.push(_p[0], _p[1]);
+    }
+  }
+
+  const api = {
+    _isGfx: true,
+    canvas: canvas,
+
+    /* ---- state ---- */
+    save(){ stack.push({ M: M.slice(), st: Object.assign({}, st) }); },
+    restore(){
+      const s = stack.pop();
+      if(!s) return;
+      M = s.M;
+      Object.assign(st, s.st);
+    },
+    translate(x,y){ M = [M[0], M[1], M[2], M[3], M[0]*x + M[2]*y + M[4], M[1]*x + M[3]*y + M[5]]; },
+    scale(x,y){ M = [M[0]*x, M[1]*x, M[2]*y, M[3]*y, M[4], M[5]]; },
+    rotate(r){
+      const c = Math.cos(r), s = Math.sin(r);
+      M = [M[0]*c + M[2]*s, M[1]*c + M[3]*s, M[0]*(-s) + M[2]*c, M[1]*(-s) + M[3]*c, M[4], M[5]];
+    },
+    transform(a,b,c,d,e,f){
+      M = [M[0]*a + M[2]*b, M[1]*a + M[3]*b, M[0]*c + M[2]*d, M[1]*c + M[3]*d, M[0]*e + M[2]*f + M[4], M[1]*e + M[3]*f + M[5]];
+    },
+    setTransform(a,b,c,d,e,f){ M = [a,b,c,d,e,f]; },
+    resetTransform(){ M = [1,0,0,1,0,0]; },
+
+    /* ---- path ---- */
+    beginPath(){ subs = []; cur = null; },
+    closePath(){ if(cur) cur.closed = true; },
+    moveTo(x,y){ cur = {pts:[], closed:false}; subs.push(cur); tx(x,y,_p); cur.pts.push(_p[0], _p[1]); },
+    lineTo(x,y){ ensure(); tx(x,y,_p); cur.pts.push(_p[0], _p[1]); },
+    rect(x,y,w,h){
+      cur = {pts:[], closed:true}; subs.push(cur);
+      tx(x,y,_p);     cur.pts.push(_p[0],_p[1]);
+      tx(x+w,y,_p);   cur.pts.push(_p[0],_p[1]);
+      tx(x+w,y+h,_p); cur.pts.push(_p[0],_p[1]);
+      tx(x,y+h,_p);   cur.pts.push(_p[0],_p[1]);
+      cur = null;
+    },
+    arc(x,y,r,a0,a1,ccw){ ensure(); flattenArc(x,y,r,a0,a1,!!ccw,cur.pts); },
+    ellipse(x,y,rx,ry,rot,a0,a1,ccw){
+      ensure();
+      let span = a1 - a0;
+      if(ccw){ while(span > 0) span -= Math.PI*2; } else { while(span < 0) span += Math.PI*2; }
+      const steps = Math.max(6, Math.min(64, Math.ceil(Math.abs(span)/(Math.PI*2) * (10 + Math.max(rx,ry)*scaleOf()*0.5))));
+      const cr = Math.cos(rot||0), sr = Math.sin(rot||0);
+      for(let i=0;i<=steps;i++){
+        const a = a0 + span*(i/steps), ex = Math.cos(a)*rx, ey = Math.sin(a)*ry;
+        tx(x + ex*cr - ey*sr, y + ex*sr + ey*cr, _p);
+        cur.pts.push(_p[0], _p[1]);
+      }
+    },
+    quadraticCurveTo(cpx,cpy,x,y){
+      ensure();
+      const n = cur.pts.length;
+      const x0 = n ? cur.pts[n-2] : 0, y0 = n ? cur.pts[n-1] : 0;   /* already device space */
+      tx(cpx,cpy,_p); const c1x=_p[0], c1y=_p[1];
+      tx(x,y,_p);     const x1=_p[0],  y1=_p[1];
+      const steps = 12;
+      for(let i=1;i<=steps;i++){
+        const t = i/steps, mt = 1-t;
+        cur.pts.push(mt*mt*x0 + 2*mt*t*c1x + t*t*x1, mt*mt*y0 + 2*mt*t*c1y + t*t*y1);
+      }
+    },
+    bezierCurveTo(c1x,c1y,c2x,c2y,x,y){
+      ensure();
+      const n = cur.pts.length;
+      const x0 = n ? cur.pts[n-2] : 0, y0 = n ? cur.pts[n-1] : 0;
+      tx(c1x,c1y,_p); const a1=_p[0], b1=_p[1];
+      tx(c2x,c2y,_p); const a2=_p[0], b2=_p[1];
+      tx(x,y,_p);     const x1=_p[0], y1=_p[1];
+      const steps = 16;
+      for(let i=1;i<=steps;i++){
+        const t=i/steps, mt=1-t;
+        cur.pts.push(mt*mt*mt*x0 + 3*mt*mt*t*a1 + 3*mt*t*t*a2 + t*t*t*x1,
+                     mt*mt*mt*y0 + 3*mt*mt*t*b1 + 3*mt*t*t*b2 + t*t*t*y1);
+      }
+    },
+
+    /* ---- paint ---- */
+    fill(){
+      const a = st.globalAlpha;
+      if(a <= 0) return;
+      const style = st.fillStyle;
+      if(style instanceof Gradient && style.kind === 'radial'){
+        const g = style, ga = g.a;
+        tx(ga[3], ga[4], _p);           /* outer circle centre, in device space */
+        const sc = scaleOf();
+        for(const s of subs) emitRadialMesh(s.pts, g, a, _p[0], _p[1], ga[2]*sc, ga[5]*sc);
+        return;
+      }
+      const col = (style instanceof Gradient) ? style.at(0.5) : parseColor(style);
+      if(!col || col[3] <= 0) return;
+      for(const s of subs) emitFan(s.pts, col, a);
+    },
+    stroke(){
+      const a = st.globalAlpha;
+      if(a <= 0) return;
+      const style = st.strokeStyle;
+      const col = (style instanceof Gradient) ? style.at(0.5) : parseColor(style);
+      if(!col || col[3] <= 0) return;
+      const hw = Math.max(0.35, st.lineWidth * scaleOf() / 2);   /* never let a hairline vanish -- Canvas2D still paints a sub-pixel line at partial coverage */
+      const sc = scaleOf();
+      const dash = st.dash && st.dash.length ? st.dash.map(d => d*sc) : null;
+      for(const s of subs) emitStroke(s.pts, s.closed, hw, col, a, dash, st.lineCap);
+    },
+    fillRect(x,y,w,h){ api.beginPath(); api.rect(x,y,w,h); api.fill(); },
+    strokeRect(x,y,w,h){ api.beginPath(); api.rect(x,y,w,h); api.stroke(); },
+    clearRect(){ /* the frame is cleared wholesale in begin(); a partial clear has no meaning in a batched buffer */ },
+
+    /* ---- text: queued for the 2D overlay above, never drawn here ---- */
+    fillText(t,x,y){ tx(x,y,_p); textQ.push({t:String(t), x:_p[0], y:_p[1], fill:st.fillStyle, stroke:null,
+                       font:st.font, align:st.textAlign, base:st.textBaseline, alpha:st.globalAlpha, lw:0, scale:scaleOf()}); },
+    strokeText(t,x,y){ tx(x,y,_p); textQ.push({t:String(t), x:_p[0], y:_p[1], fill:null, stroke:st.strokeStyle,
+                       font:st.font, align:st.textAlign, base:st.textBaseline, alpha:st.globalAlpha, lw:st.lineWidth*scaleOf(), scale:scaleOf()}); },
+    measureText(t){ return {width: String(t).length * 6}; },   /* rough: the world layer only uses this for centring, and the overlay re-measures for real */
+
+    /* ---- gradients ---- */
+    createRadialGradient(x0,y0,r0,x1,y1,r1){ return new Gradient('radial', [x0,y0,r0,x1,y1,r1]); },
+    createLinearGradient(x0,y0,x1,y1){ return new Gradient('linear', [x0,y0,x1,y1]); },
+
+    setLineDash(d){ st.dash = (d && d.length) ? d.slice() : null; },
+    getLineDash(){ return st.dash ? st.dash.slice() : []; },
+    clip(){ /* one use in the world layer; a scissor rect would need the path bbox -- deliberately a no-op until that site is converted */ },
+
+    /* ---- frame control (not part of the Canvas2D API) ---- */
+    begin(w, h, lens){
+      if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+      CW = w; CH = h;
+      gl.viewport(0,0,w,h);
+      gl.useProgram(prog);
+      gl.uniform2f(U.res, w, h);
+      gl.uniform1f(U.k,    lens ? lens.k    : 0);
+      gl.uniform1f(U.flat, lens ? lens.flat : 0.7);
+      gl.uniform1f(U.dr,   lens ? lens.dr   : Math.hypot(w,h)/2);
+      gl.clearColor(0,0,0,0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      vn = 0; inn = 0;
+      M = [1,0,0,1,0,0];
+      stack.length = 0;
+      subs = []; cur = null;
+      textQ.length = 0;
+      st.globalAlpha = 1; st.dash = null; st.lineWidth = 1;
+    },
+    end(){
+      if(!inn) return {tris:0, verts:0};
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, V.subarray(0, vn*6), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I.subarray(0, inn), gl.DYNAMIC_DRAW);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+      gl.drawElements(gl.TRIANGLES, inn, IDXTYPE, 0);
+      return {tris: inn/3, verts: vn};
+    },
+    textQueue(){ return textQ; },
+    stats(){ return {verts: vn, tris: inn/3, bufKB: ((V.length*4 + I.length*(u32?4:2))/1024)|0}; },
+    lost(){ return gl.isContextLost(); },
+    gl: gl
+  };
+
+  /* plain-property state: mirrored onto st so save/restore captures them */
+  ['fillStyle','strokeStyle','lineWidth','lineCap','lineJoin','globalAlpha','font',
+   'textAlign','textBaseline','shadowBlur','shadowColor','globalCompositeOperation',
+   'miterLimit','lineDashOffset'].forEach(k=>{
+    Object.defineProperty(api, k, { get(){ return st[k]; }, set(v){ st[k] = v; }, enumerable:true });
+  });
+
+  return api;
+}
+
+window.HSLGfx = { create, parseColor, Gradient };
+})();
