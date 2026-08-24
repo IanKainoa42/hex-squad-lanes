@@ -186,9 +186,10 @@
      `overflow:hidden` on the pod is the BACKSTOP, not the fix: whatever else goes wrong, a pod can now only clip its own content, never paint on top of the side next to it. espnFit() picks the tier by MEASURING (see it for why nothing here is a media query).
      The order is deliberate. Pips go first -- the board already shows every trooper, so they are the one thing on the bar that is a duplicate. The mode label goes next -- you chose the mode ten seconds ago. The round/target context goes last of the optional things. The colour dot, the side's tag and the SCORE are never dropped at any tier: they are what the bar is for, and dropping the tag would leave six sides identified by colour alone, which is exactly what the two-letter tag was added to fix. */
   .espn .eteam{overflow:hidden}
-  .espn.d1 .epips,.espn.d2 .epips,.espn.d3 .epips{display:none}
-  .espn.d2 .ecs,.espn.d3 .ecs{display:none}
-  .espn.d2 .emid .emode,.espn.d3 .emid .emode{display:none}
+  /* EVERY TIER MUST BE A SUPERSET OF THE ONE ABOVE IT. Only ONE d-class is ever on the bar, so a rule listing `.d2` alone simply does not apply at d3 or d4 -- the first draft of this ladder wrote each drop once and produced a d4 that showed the pips and the mode label d3 had already dropped, i.e. a "tighter" tier that was in places LESS tight. It still measured as fitting, purely because d4's smaller fonts happened to pay for what it had stopped hiding, which is luck, not a ladder. Every selector below therefore names every tier at or below the point the drop starts, and the fit loop can then rely on need(d) decreasing monotonically. */
+  .espn.d1 .epips,.espn.d2 .epips,.espn.d3 .epips,.espn.d4 .epips{display:none}
+  .espn.d2 .ecs,.espn.d3 .ecs,.espn.d4 .ecs{display:none}
+  .espn.d2 .emid .emode,.espn.d3 .emid .emode,.espn.d4 .emid .emode{display:none}
   .espn.d2 .eteam,.espn.ffa.d2 .eteam{padding:3px 5px;gap:4px}
   .espn.d3 .emid .ectx,.espn.d4 .emid .ectx{display:none}
   .espn.d3 .eteam,.espn.ffa.d3 .eteam{padding:2px 4px;gap:3px}
