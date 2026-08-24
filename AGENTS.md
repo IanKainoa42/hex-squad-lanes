@@ -19,13 +19,15 @@ Run commands from the repository root unless noted.
 - `cd app && npm run ios:open` opens the generated iOS project in Xcode.
 - `cd app && npm run ios:assets` regenerates iOS icon and splash assets from `app/assets`.
 
-There is no package-managed build, lint, or test command. Focused Playwright browser regressions exist in `tools/test-*.js`; use the current commands and verification tiers in [`docs/architecture.md`](docs/architecture.md), plus the manual browser and simulator smoke testing required below.
+There is no bundler or linter, but package-managed verification is authoritative under `app/package.json`: `npm run test:unit`, `npm run test:smoke`, `npm run test:full`, `npm run artifacts:check`, `npm run release:check`, and the composed `npm run check`. Focused Playwright browser regressions live in `tools/test-*.js`; use the current commands and verification tiers in [`docs/architecture.md`](docs/architecture.md), plus the manual browser and simulator smoke testing required below.
 
 The generated iOS project is **SPM, not CocoaPods** — there is no `.xcworkspace`. Build from `app/ios/App` with `xcodebuild -project App.xcodeproj -scheme 'Hex Squad Tactics' ...`. The tracked post-sync configurator keeps the generated target, scheme, and `.app` product on that name while preserving the installed display name `Hex Squad`. Piping through `tail` masks the exit code; check `PIPESTATUS[0]`.
 
 **Do NOT auto-ship to TestFlight (Ian, 2026-08-22, superseding the 2026-07-26 auto-ship rule): build locally and accumulate.** Verify, commit, push, and stop — `ship_upload` is an explicit per-instance ask now, and several changes ride one build. Never auto-submit for App Store review either; that was always separate.
 
-TestFlight ships run through fastlane in `app/ios/App` (`ship_upload`). Because `app/ios` is git-ignored, the build number lives only in the pbxproj — and `Info.plist`'s `CFBundleVersion` has drifted out of sync with `CURRENT_PROJECT_VERSION` before, so set both explicitly. Check the real App Store Connect build state before bumping; the local file has lied.
+The canonical build number lives in tracked `app/www/build-info.js`; `BUILD_ID` reads it at runtime. After checking the real App Store Connect maximum, update it only through `cd app && npm run release:set -- <new-build>`. The setter regenerates tracked mirrors and, when generated iOS exists, reconstructs both pbxproj values and `Info.plist` from that canonical number with rollback on failure.
+
+Tracked `app/fastlane/{Fastfile,Appfile,release_support.rb}` are the release source of truth. `ios:sync` installs byte-identical generated copies under ignored `app/ios/App/fastlane/`; TestFlight ships run there through `ship_upload`. The lane runs the full release payload checker after sync and against the exact `Hex Squad Tactics.app` archive before upload. Check generated files and provider state, but do not hand-edit the ignored copies as authority.
 
 ## Key Flags and Tuning Surface
 

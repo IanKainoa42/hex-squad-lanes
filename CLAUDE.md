@@ -24,11 +24,11 @@ non-serving legacy remote.
 
 ## Commands
 
-Run from repo root unless noted. There is no package-managed build, lint, or
-test command. Focused Playwright browser regressions do exist in
-`tools/test-*.js`; use the commands and verification tiers in
-[`docs/architecture.md`](docs/architecture.md) alongside manual browser and
-simulator smoke testing.
+Run from repo root unless noted. There is no bundler or linter, but the
+package-managed test and release checks in `app/package.json` are authoritative.
+Focused Playwright browser regressions live in `tools/test-*.js`; use the
+commands and verification tiers in [`docs/architecture.md`](docs/architecture.md)
+alongside manual browser and simulator smoke testing.
 
 ```
 python3 -m http.server 8080          # then open http://localhost:8080/app/www/index.html
@@ -36,15 +36,20 @@ cd app && npm install                # install Capacitor deps
 cd app && npm run ios:sync           # sync app/www + config into generated iOS project
 cd app && npm run ios:open           # open iOS project in Xcode
 cd app && npm run ios:assets         # regenerate iOS icons/splash from app/assets
+cd app && npm run test:unit          # Node artifact/module/harness tests
+cd app && npm run test:smoke         # six focused browser regressions
+cd app && npm run test:full          # smoke plus objective and ring completion
+cd app && npm run check              # read-only artifact, unit, and smoke checks
+cd app && npm run release:check      # read-only release identity/payload checks
 ```
 
 The generated iOS project is **SPM, not CocoaPods** — there is no `.xcworkspace`. Build from `app/ios/App` with `xcodebuild -project App.xcodeproj -scheme 'Hex Squad Tactics' ...`. The tracked post-sync configurator keeps the generated target, scheme, and `.app` product on that name while preserving the installed display name `Hex Squad`. Piping through `tail` masks the exit code; check `PIPESTATUS[0]`.
 
-TestFlight ships run through fastlane in `app/ios/App` (`ship_upload`). Because `app/ios` is git-ignored, the build number lives only in the pbxproj — and `Info.plist`'s `CFBundleVersion` has drifted out of sync with `CURRENT_PROJECT_VERSION` before, so set both explicitly. Check the real App Store Connect build state before bumping; the local file has lied.
+The canonical build number lives in tracked `app/www/build-info.js`, and `BUILD_ID` reads that numeric global before the inline game starts. After checking the real App Store Connect maximum, update it only with `cd app && npm run release:set -- <new-build>`. The setter regenerates mirrors and, when generated iOS exists, reconstructs both `CURRENT_PROJECT_VERSION` values and `CFBundleVersion` with rollback on any validation or release-check failure. Do not hand-edit `BUILD_ID` or treat ignored native files as the canonical number. `BUILD_ID` is what multiplayer exchanges on join to warn two players they are on different builds. Multiplayer is host-authoritative for the *sim*, but every client still computes fog, exposure rays and all rendering locally from shared geometry code, so a mismatched guest genuinely sees a different board — flickering units, invisible enemies, shots from nowhere (reported by a real player 2026-08-03). A stale build identity silently disarms that warning, which is worse than not having it: it says "you match" when you don't.
 
-**THREE places carry the build number, not two.** `CURRENT_PROJECT_VERSION` (pbxproj, ×2), `CFBundleVersion` (Info.plist), and **`BUILD_ID` at the top of `app/www/index.html`** — bump all three in the same edit. `BUILD_ID` is what multiplayer exchanges on join to warn two players they are on different builds. Multiplayer is host-authoritative for the *sim*, but every client still computes fog, exposure rays and all rendering locally from shared geometry code, so a mismatched guest genuinely sees a different board — flickering units, invisible enemies, shots from nowhere (reported by a real player 2026-08-03). A stale `BUILD_ID` silently disarms that warning, which is worse than not having it: it says "you match" when you don't.
+Tracked `app/fastlane/Fastfile`, `Appfile`, and `release_support.rb` are release authority. `ios:sync` copies them byte-for-byte into ignored `app/ios/App/fastlane/`, where `ship_upload` runs. That lane invokes the full Node release checker after sync and again against the exact `Hex Squad Tactics.app` archive before upload. The generated copies and provider state are verification surfaces, not source files.
 
-**Standing policy (SUPERSEDED 2026-08-22): do NOT auto-ship to TestFlight. Build locally and accumulate.** Ian, after build 292: *"I think we should chill on the TestFlight and start doing local builds first, so we can kind of accumulate."* The old auto-ship rule (2026-07-26 through 2026-08-22, builds ~102–292) is retired. Now: verify locally (browser at `python3 -m http.server`, simulator, or headless test), commit, push — and **stop there**. `ship_upload` is an explicit per-instance ask; several changes ride one build instead of one build per change. Still **never auto-submit for App Store review** — that was always a separate ask and still is. When you do ship, state the build number plainly and keep bumping all three sites (`BUILD_ID`, `CURRENT_PROJECT_VERSION`, `CFBundleVersion`) in the same edit.
+**Standing policy (SUPERSEDED 2026-08-22): do NOT auto-ship to TestFlight. Build locally and accumulate.** Ian, after build 292: *"I think we should chill on the TestFlight and start doing local builds first, so we can kind of accumulate."* The old auto-ship rule (2026-07-26 through 2026-08-22, builds ~102–292) is retired. Now: verify locally (browser at `python3 -m http.server`, simulator, or headless test), commit, push — and **stop there**. `ship_upload` is an explicit per-instance ask; several changes ride one build instead of one build per change. Still **never auto-submit for App Store review** — that was always a separate ask and still is. When you do ship, state the build number plainly and use `release:set` so canonical `build-info.js` and every generated consumer stay aligned.
 
 **Standing policy (confirmed 2026-07-31): the WEB BUILD ships with every TestFlight build.** Ian: "always update the web build with it." With auto-ship retired (see above), publish the matching current `lanes.html` only when an explicit TestFlight upload occurs, using the authoritative [`docs/architecture.md`](docs/architecture.md) mirror and `cascadeian` workflow. This is load-bearing beyond parity: **Mac Catalyst has no WebRTC in its WKWebView, so pressing MULTIPLAYER there hands the player to this web build** — a stale `lanes.html` means stale multiplayer for every Catalyst user.
 

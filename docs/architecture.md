@@ -31,8 +31,9 @@ git diff --no-index --unified=0 app/www/index.html lanes.html
 
 The static modules and assets follow the same package-relative layout:
 
-- `app/www/peerjs.min.js`, `app/www/img/`, and `app/www/sfx/` are the
-  Capacitor payload.
+- Everything recursively under `app/www/` is the canonical Capacitor payload,
+  including `build-info.js`, `peerjs.min.js`, `js/`, `img/`, and every `sfx/`
+  subtree.
 - Root `peerjs.min.js` and `img/home-bg.jpg` mirror the files needed by the
   root HTML snapshots.
 - The live web deployment carries its own `lanes/index.html`, `lanes/peerjs.min.js`,
@@ -82,10 +83,23 @@ generated Xcode target, scheme, and product name `Hex Squad Tactics`, while
 preserving the installed display name `Hex Squad`. The generated project uses
 Swift Package Manager, not CocoaPods; there is no `.xcworkspace`.
 
-The ignored iOS tree contains the Fastlane release lane at
-`app/ios/App/fastlane/Fastfile`. It is an operational dependency, not tracked
-source. Check the actual generated files and App Store Connect state before
-changing build numbers or invoking it.
+Tracked `app/fastlane/Fastfile`, `Appfile`, and `release_support.rb` are the
+release authority. The post-sync configurator installs byte-identical copies
+under ignored `app/ios/App/fastlane/`; never treat edits to those generated
+copies as source. Check the generated files and App Store Connect state before
+invoking a lane.
+
+Tracked `app/www/build-info.js` is the canonical positive integer build number.
+The inline game reads it as `BUILD_ID`; the configurator applies it to both
+generated `CURRENT_PROJECT_VERSION` settings and `CFBundleVersion`. After
+checking the provider's actual maximum, change it with:
+
+```sh
+cd app && npm run release:set -- <new-build>
+```
+
+The setter updates tracked artifacts and rolls back canonical, mirrored, and
+generated release files when configuration or validation fails.
 
 ## Verification tiers
 
@@ -96,9 +110,10 @@ The harness starts an ephemeral local server unless `HSL_URL` is explicitly set:
 ```sh
 cd app
 npm run test:unit       # harness and artifact utility tests
-npm run test:smoke      # five focused browser regressions
+npm run test:smoke      # six focused browser regressions
 npm run test:full       # smoke suite plus objective-mode and ring-collapse completion
 npm run check           # artifact check, unit tests, smoke suite
+npm run release:check   # build identity, mirrors, and available native payloads
 ```
 
 Failure screenshots are retained under the ignored `artifacts/tests/` path.
@@ -115,6 +130,15 @@ Use the appropriate verification tier:
    payload and App Store Connect state, and state clearly whether validation is
    local-only or available through TestFlight.
 
+`release:check` recursively compares every canonical `app/www` file with an
+available generated public tree. For explicit fixtures or release automation,
+pass `--public-dir <path>` and/or `--archive-path <xcarchive>` after `--` when
+using npm. The only permitted noncanonical public files are Capacitor's exact
+generated `cordova.js` and `cordova_plugins.js`; missing, changed, or any other
+unexpected files fail. Archive validation accepts only
+`Products/Applications/Hex Squad Tactics.app/public`—retired `App.app` and
+`Hex Squad Lanes.app` names are not release products.
+
 ## Shipping boundary
 
 The default is local verification, explicit-path commit, and push. TestFlight
@@ -125,6 +149,6 @@ submission is always a separate explicit action.
 When an explicitly authorized TestFlight upload occurs, publish the matching
 `lanes.html` web build to `cascadeian` and verify the live checksum. Build
 number changes require checking the real App Store Connect maximum first and
-keeping the generated Xcode version fields and the canonical HTML `BUILD_ID`
-aligned, as described in the durable release safeguards in `AGENTS.md` and
-`CLAUDE.md`.
+updating canonical `app/www/build-info.js` through `release:set` so the runtime
+`BUILD_ID` and generated Xcode fields remain aligned, as described in the
+durable release safeguards in `AGENTS.md` and `CLAUDE.md`.
