@@ -176,10 +176,30 @@ function compile(gl, type, src){
   return s;
 }
 
+/* ---------- perf knobs -----------------------------------------------------
+   WHY THESE EXIST. The first device measurement of this backend came in 3.5x
+   SLOWER than the Canvas2D renderer it replaces (39.66ms vs 11.34ms a frame on
+   an iPhone 17 Pro Max). The obvious culprit was CPU tessellation -- 90% of a
+   frame's triangles are board and wall geometry rebuilt from scratch every
+   frame -- but the device numbers carried a signal pointing elsewhere: frame
+   time FELL ~2.4ms as the lens strength rose, at identical vertex, triangle and
+   byte counts. The lens pulls geometry inward, so it covers fewer pixels. Time
+   falling with covered AREA is a fragment-cost tell, not a vertex-cost one.
+   Rather than spend a week on a static-VBO redesign that a fragment bottleneck
+   would render pointless, each suspect gets a switch and one device session
+   decides. `aa` is read at context-creation time and so needs a reload to
+   change; the rest are live. Seeded from localStorage so a device run can be
+   configured without a console. */
+const _glTune = { aa:true, sub:false, scale:1, noUpload:false, frozen:false, bench:false };
+try{
+  const s = localStorage.getItem('hsl_gltune');
+  if(s) Object.assign(_glTune, JSON.parse(s));
+}catch(e){}
+
 /* ---------- the context-alike ---------- */
 function create(canvas){
-  const gl = canvas.getContext('webgl2', {alpha:true, antialias:true, depth:false, stencil:false, premultipliedAlpha:true})
-          || canvas.getContext('webgl',  {alpha:true, antialias:true, depth:false, stencil:false, premultipliedAlpha:true});
+  const _attr = {alpha:true, antialias:!!_glTune.aa, depth:false, stencil:false, premultipliedAlpha:true};
+  const gl = canvas.getContext('webgl2', _attr) || canvas.getContext('webgl', _attr);
   if(!gl) return null;
 
   const prog = gl.createProgram();
@@ -215,6 +235,9 @@ function create(canvas){
   let I = u32 ? new Uint32Array(1 << 18) : new Uint16Array(1 << 16);
   let vn = 0, inn = 0;
   let CW = canvas.width, CH = canvas.height;
+  let _vboBytes = 0, _eboBytes = 0;   /* current GPU store sizes, so bufferSubData can reuse an allocation instead of bufferData reallocating one every frame */
+  let _frozen = null;                 /* measurement stub: a captured frame replayed without re-upload -- the static-VBO best case */
+  _frozenReset = ()=>{ _frozen = null; _vboBytes = 0; _eboBytes = 0; };
 
   /* transform: [a,b,c,d,e,f] applied on the CPU so every shape can share one draw call */
   let M = [1,0,0,1,0,0];
@@ -592,6 +615,7 @@ function create(canvas){
 
     /* ---- paint ---- */
     fill(arg){
+      if(_glTune.noTess) return;   /* measurement stub: see _glTune */
       const a = st.globalAlpha;
       const target = pathArg(arg) || subs;
       if(a <= 0 || !target.length) return;
@@ -610,6 +634,7 @@ function create(canvas){
       closeRange(r);
     },
     stroke(arg){
+      if(_glTune.noTess) return;   /* measurement stub: see _glTune */
       const a = st.globalAlpha;
       const target = pathArg(arg) || subs;
       if(a <= 0 || !target.length) return;
@@ -678,9 +703,17 @@ function create(canvas){
 
     /* ---- frame control (not part of the Canvas2D API) ---- */
     begin(w, h, lens){
-      if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+      /* RENDER SCALE. #glcv carries world GEOMETRY ONLY -- every glyph is queued
+         and painted on the 2D overlay at full resolution -- so the world layer
+         can render below the logical backing store and be upscaled by its CSS
+         box without touching a single letterform. uRes stays LOGICAL, so the
+         NDC mapping is unchanged and geometry lands in the smaller drawable on
+         its own; only the viewport shrinks. */
+      const rs = Math.max(0.25, Math.min(1, _glTune.scale || 1));
+      const dw = Math.max(1, Math.round(w*rs)), dh = Math.max(1, Math.round(h*rs));
+      if(canvas.width !== dw || canvas.height !== dh){ canvas.width = dw; canvas.height = dh; }
       CW = w; CH = h;
-      gl.viewport(0,0,w,h);
+      gl.viewport(0,0,dw,dh);
       gl.useProgram(prog);
       gl.uniform2f(U.res, w, h);
       gl.uniform1f(U.k,    lens ? lens.k    : 0);
@@ -697,16 +730,34 @@ function create(canvas){
       st.globalAlpha = 1; st.dash = null; st.lineWidth = 1; st.clip = null;
     },
     end(){
-      if(!inn) return {tris:0, verts:0, draws:0};
-      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, V.subarray(0, vn*6), gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I.subarray(0, inn), gl.DYNAMIC_DRAW);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
-      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+      if(_glTune.noUpload) return {tris: inn/3, verts: vn, draws:0};   /* measurement stub: all the JS, none of the GPU */
+
+      let src = ranges, sTris = inn/3, sVerts = vn;
+      if(_glTune.frozen && _frozen){
+        /* THE STATIC-VBO CEILING. The buffers are already resident and correct,
+           so this frame costs exactly one drawElements per blend range and
+           nothing else. If this is still slow, no amount of caching geometry on
+           the CPU side will help and the bottleneck is fragments, not vertices. */
+        src = _frozen.ranges; sTris = _frozen.tris; sVerts = _frozen.verts;
+      } else {
+        if(!inn) return {tris:0, verts:0, draws:0};
+        const vBytes = vn*6*4, iBytes = inn*(u32?4:2);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        if(_glTune.sub && vBytes <= _vboBytes) gl.bufferSubData(gl.ARRAY_BUFFER, 0, V.subarray(0, vn*6));
+        else { gl.bufferData(gl.ARRAY_BUFFER, _glTune.sub ? Math.max(vBytes, _vboBytes*2) : V.subarray(0, vn*6), gl.DYNAMIC_DRAW);
+               if(_glTune.sub){ _vboBytes = Math.max(vBytes, _vboBytes*2); gl.bufferSubData(gl.ARRAY_BUFFER, 0, V.subarray(0, vn*6)); } }
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+        if(_glTune.sub && iBytes <= _eboBytes) gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, I.subarray(0, inn));
+        else { gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, _glTune.sub ? Math.max(iBytes, _eboBytes*2) : I.subarray(0, inn), gl.DYNAMIC_DRAW);
+               if(_glTune.sub){ _eboBytes = Math.max(iBytes, _eboBytes*2); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, I.subarray(0, inn)); } }
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+        gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+        if(_glTune.frozen) _frozen = {ranges: ranges.map(r=>({mode:r.mode, clip:r.clip, start:r.start, count:r.count})), tris: inn/3, verts: vn};
+      }
+
       const stride = u32 ? 4 : 2;
       let draws = 0, mode = null, clip = undefined;
-      for(const r of ranges){
+      for(const r of src){
         if(!r.count) continue;
         if(r.mode !== mode){
           mode = r.mode;
@@ -724,7 +775,7 @@ function create(canvas){
       }
       if(mode === 'lighter') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if(clip) gl.uniform1i(U.clipN, 0);
-      return {tris: inn/3, verts: vn, draws};
+      return {tris: sTris, verts: sVerts, draws};
     },
     textQueue(){ return textQ; },
     stats(){ return {verts: vn, tris: inn/3, bufKB: ((V.length*4 + I.length*(u32?4:2))/1024)|0}; },
@@ -739,8 +790,85 @@ function create(canvas){
     Object.defineProperty(api, k, { get(){ return st[k]; }, set(v){ st[k] = v; }, enumerable:true });
   });
 
+  /* MEASUREMENT BUILD ONLY -- strip before shipping. Auto-runs the knob sweep
+     the moment the GPU board experiment is switched on, because a physical
+     device has no console to type into and Web Inspector is not part of the
+     devicectl loop. */
+  if(_glTune.bench !== false) setTimeout(()=>{ try{ bench(); }catch(e){ try{ console.log('[GLBENCH] failed: '+e); }catch(_){} } }, 1200);
+
   return api;
 }
 
-window.HSLGfx = { create, parseColor, Gradient };
+/* ---------- device bench --------------------------------------------------
+   Cycles the knobs above against a LIVE match and reports median frame
+   interval per variant. Frame interval, not an internal timer: gl.finish()
+   does not synchronise on iOS WebKit and performance.now() is clamped to 1ms
+   there, so any timer wrapped around GL calls measures command submission and
+   reports a cached path as slower than the uncached one it contains. Real rAF
+   frames include the compositor and cannot lie about it. Costs five rounds of
+   measurement to learn once. */
+const BENCH_MODES = [
+  {n:'gl baseline',       t:{sub:false, scale:1,   noUpload:false, frozen:false, noTess:false}},
+  {n:'gl +bufferSubData', t:{sub:true }},
+  {n:'gl scale 0.70',     t:{scale:0.70}},
+  {n:'gl scale 0.50',     t:{scale:0.50}},
+  {n:'gl noUpload (JS only)',   t:{noUpload:true}},
+  {n:'gl frozen (no re-upload)',t:{frozen:true}},
+  {n:'gl frozen+noTess (GPU only)', t:{frozen:true, noTess:true}},
+];
+function _median(a){ const s=a.slice().sort((x,y)=>x-y); return s[s.length>>1]; }
+function bench(opts){
+  const HOLD = (opts&&opts.holdMs) || 2600, SETTLE = (opts&&opts.settleMs) || 700;
+  const base = {sub:false, scale:1, noUpload:false, frozen:false, noTess:false};
+  const out = [];
+  function say(s){ try{ console.log('[GLBENCH] '+s); }catch(e){} }
+
+  function waitForMatch(cb, tries){
+    tries = tries||0;
+    let live = false;
+    try{
+      const g = window.render_game_to_text && JSON.parse(window.render_game_to_text());
+      live = !!(g && g.units && g.units.filter(u=>u.alive).length >= 4);
+    }catch(e){}
+    if(live) return cb();
+    if(tries > 240) return say('gave up waiting for a live match');
+    if(!(tries%20)) say('waiting for a live match...');
+    setTimeout(()=>waitForMatch(cb, tries+1), 500);
+  }
+
+  function measure(ms, cb){
+    const s = []; let last = 0, t0 = 0;
+    requestAnimationFrame(function first(n){ last = n; t0 = n; requestAnimationFrame(step); });
+    function step(now){
+      s.push(now-last); last = now;
+      if(now-t0 < ms) requestAnimationFrame(step); else cb(s);
+    }
+  }
+
+  function run(i){
+    if(i >= BENCH_MODES.length){
+      say('================ RESULTS ================');
+      const b = out[0] ? out[0].ms : 0;
+      for(const r of out) say(r.n.padEnd(30) + r.ms.toFixed(2).padStart(7) + ' ms  ' + (1000/r.ms).toFixed(1).padStart(5) + ' fps  ' + (b?((r.ms-b)>=0?'+':'')+(r.ms-b).toFixed(1)+'ms':''));
+      say('=========================================');
+      Object.assign(_glTune, base); _frozenReset();
+      return;
+    }
+    const m = BENCH_MODES[i];
+    Object.assign(_glTune, base, m.t);
+    _frozenReset();
+    say('mode '+(i+1)+'/'+BENCH_MODES.length+': '+m.n);
+    setTimeout(()=>measure(HOLD, s=>{
+      const md = _median(s);
+      out.push({n:m.n, ms:md});
+      say('  -> '+md.toFixed(2)+' ms  ('+(1000/md).toFixed(1)+' fps, '+s.length+' frames)');
+      run(i+1);
+    }), SETTLE);
+  }
+  waitForMatch(()=>{ say('starting; '+BENCH_MODES.length+' modes x '+((HOLD+SETTLE)/1000).toFixed(1)+'s'); run(0); });
+}
+let _frozenReset = ()=>{};   /* rebound by create() so a mode switch never replays a buffer captured under different knobs */
+
+window.HSLGfx = { create, parseColor, Gradient, tune:_glTune, bench,
+  setTune(o){ Object.assign(_glTune, o); try{ localStorage.setItem('hsl_gltune', JSON.stringify(_glTune)); }catch(e){} } };
 })();
