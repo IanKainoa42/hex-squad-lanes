@@ -4320,3 +4320,40 @@ Ruled out as an alternate cause: `S.over`/`S.winner` **do** ride `mpSnap` (packe
 Noted, not fixed, because it is a separate bug: the ESPN bar's narrow-width short label is `allyName(a).slice(0,2)`, and every allied side is named "Team N" — so in any 2v2v2 match all three sides read **"TE"** in the compact strip. Same family as the Cyan/Coral one-letter collision that comment already warns about.
 
 Local only — **no build bump, no ship.** The live web build still carries the bug until the next TestFlight ship takes `lanes.html` with it. Trio + `lanes.html` synced.
+
+## The six-team scoreboard actually fits now — measured on every iPhone and iPad size
+
+Ian: *"anything with six teams, it doesn't fit, especially on iPhone. I need you to test it on iPhone, iPad, all the sizes. Confirm it, verify it, and harden it so it doesn't keep changing."*
+
+**Two real defects, and the second one had been quietly hurting every team count, not just six.**
+
+**1. Pods painted over each other.** A `.eteam` is a flex item with `min-width:0` and, until now, `overflow:visible`. Once the bar reached its cap the flexbox shrank each pod *below its own content* and the content drew straight over the neighbouring side. Measured on a 375pt phone: a pod needed 67px and got 43, so six pods overlapped by 23–30px each. That is the mush.
+
+**2. The bar was never using the width it already had.** `.espn` is absolutely positioned with `left` + `translateX(-50%)` and had no `width`, so it was shrink-to-fit — and for an abspos box the "available" width in that calculation is the containing block *minus `left`*, i.e. half the screen. The bar therefore collapsed to its **min-content** width and sat narrower than the `max-width` `cameraFrame()` had granted it. Measured 1v1 on a phone: bar **299px wide, needing 354px, under a 359px cap it never touched**. This is why even two teams spilled. One property — `width:max-content` — fixes it, and it is the reason 2- and 3-side layouts now come out clean without dropping anything.
+
+**The fix for six is a measured density ladder, not a breakpoint.** Six sides need ~590px of content; the free span between the top pods is 359–421px on *every* iPhone in *either* orientation. No media query can conjure that room, so the bar drops content deliberately, in a fixed order, until it fits: **d1** drops the trooper pips (the board already shows every trooper — the one duplicate on the bar), **d2** also drops the mode label and the MP callsign text, **d3** also drops the round/target line and tightens padding. The colour dot, the side's tag and the score are never dropped: they are what the bar is *for*.
+
+`espnFit()` picks the tier by **measuring** the real content against the real free span — no media queries, no team-count thresholds, no new magic numbers. That is the hardening Ian asked for: this file's own history is six hand-tuned offsets that each got re-broken by the next change to the bar's contents, and a measured tier self-corrects for any device, any team count, any squad size (pips scale 2–8 a side) and anything added to a pod later. `overflow:hidden` on the pod is the backstop underneath it — whatever else goes wrong, a pod can only ever clip itself, never paint on top of the side next to it.
+
+Measuring the bar's own `scrollWidth` cannot answer "does this fit": mid-bug it read 357 against a 359px width while every pod inside was overflowing by 24px, because the flexbox had already shrunk them. `espnNeed()` asks with `width:max-content` instead, and restores both properties before returning.
+
+**Also fixed, same readout:** the compact tag was `allyName(a).slice(0,2)`, and an allied side's name is "Team 1"/"Team 2"/"Team 3" — so all three sides in a 2v2v2 read the same bare **"TE"**. There is now an `allyTag()` that returns `T1`/`T2`/`T3` for a side and `CY`/`RO`/`AM`/`VI`/`EM`/`CO` for a lone team, matching the `T1:`/`T2:` the Rover phase label uses.
+
+### Verified at 11 viewport sizes × 8 match configurations
+
+iPhone SE 375×667 · iPhone 15 393×852 · 15 Pro Max 430×932 · the same three in landscape (667×375, 852×393, 932×430) · iPad mini 744×1133 · iPad Pro 11" 1024×1366 · iPad Air landscape 1180×820 · iPad Pro landscape 1366×1024. Configurations covered 6-FFA, 6-2v2v2, 4-2v2 and 1v1 across TDM/Rover/CTF, with both a 3-trooper and a 5-trooper squad (pips are the widest optional element, so the small squad was *not* the worst case), plus multiplayer with presence dots and callsigns.
+
+Every one: **pod spill 0, no clipped tag or score, no pod-to-pod overlap, nothing off-screen, no collision with the phase pod or score pod.** Before: spill 18–30px on all three phone portraits and on 667×375 landscape.
+
+Two things fell out of it. The bar is now **21–23px tall instead of 33–50px**, because the mode/round block no longer wraps to two and three lines on a phone — it reads as the "smaller and out-of-the-way" bar from the 2026-08-21 pass, only now it actually is one. And the ladder only degrades as far as it must: 6-FFA is d3 on a 375pt phone, d2 on a 430pt one, and full density from the iPad mini up.
+
+Assertions that a future session should keep using, because each one caught something an eyeball would not:
+- `pod.scrollWidth - pod.clientWidth` per pod, **not** on the bar (the bar lies).
+- Every `.esc`/`.enmS`/`.enm` box inside its pod's client rect — `overflow:hidden` turns overlap into silent truncation, so a spill check alone would now pass a bar that reads wrong.
+- Adjacent pods' rects not intersecting.
+- Class stable across 60 consecutive `renderEspn()` calls and repeated settle passes (no tier oscillation — the fit is keyed on content-signature + span and is otherwise sticky; 500 renders cost 2.7ms).
+- **Force the layout pass before measuring.** `cameraFrame()` is memoised for 250ms, so resizing a window and measuring immediately reports the *old* geometry. My first sweep did exactly that and returned byte-identical numbers for 375, 393 and 430 — it nearly got written up as "the CSS never responds to width", which would have been a fabricated root cause. `_chromeT=0; cameraFrame(); renderEspn();` a few times first.
+
+Regression: 300 frames of `updateSim`+`draw`+`renderEspn` in 1v1/TDM, 6-FFA/TDM, 6-FFA/Rover, 6-2v2v2/Rover and 4-2v2/CTF — zero exceptions.
+
+Local only, no build bump, no ship. Trio + `lanes.html` synced.
