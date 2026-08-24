@@ -9,7 +9,7 @@
   "scripts": {
     "artifacts:sync": "node scripts/sync-artifacts.mjs",
     "artifacts:check": "node scripts/sync-artifacts.mjs --check",
-    "test:unit": "node --test scripts/test/*.test.js scripts/test/*.test.mjs",
+    "test:unit": "node --test scripts/test/*.test.js scripts/test/*.test.cjs scripts/test/*.test.mjs",
     "test:smoke": "node scripts/run-browser-tests.js smoke",
     "test:full": "node scripts/run-browser-tests.js full",
     "test": "npm run test:smoke",

@@ -10,7 +10,7 @@ const tests = [
   'test-shape-sheet-ports.js'
 ];
 
-if (mode === 'full') tests.unshift('test-ring-collapse.js');
+if (mode === 'full') tests.unshift('test-objective-ledger-integration.js', 'test-ring-collapse.js');
 if (mode !== 'smoke' && mode !== 'full') throw new Error(`Unknown browser test mode: ${mode}`);
 
 const root = path.resolve(__dirname, '..', '..');
