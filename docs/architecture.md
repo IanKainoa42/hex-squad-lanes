@@ -34,11 +34,17 @@ The static modules and assets follow the same package-relative layout:
 - Everything recursively under `app/www/` is the canonical Capacitor payload,
   including `build-info.js`, `peerjs.min.js`, `js/`, `img/`, and every `sfx/`
   subtree.
-- Root `peerjs.min.js` and `img/home-bg.jpg` mirror the files needed by the
-  root HTML snapshots.
-- The live web deployment carries its own `lanes/index.html`, `lanes/peerjs.min.js`,
-  `lanes/img/`, and `lanes/sfx/` copies. When publishing a changed web build,
-  update the required companion assets/modules as well as `lanes/index.html`.
+- `npm --prefix app run artifacts:sync` is the authority that generates the
+  root HTML mirrors plus root `build-info.js`, `peerjs.min.js`, and `js/**`.
+  The current generated module set is `js/objective-ledger.js`,
+  `js/storage.js`, and `js/gl-renderer.js`; future canonical `app/www/js/**`
+  files join that generated set automatically.
+- Root `img/home-bg.jpg` mirrors the canonical image used by the root HTML;
+  the complete sound tree remains under canonical `app/www/sfx/`.
+- The live web deployment must carry the complete runtime set at the same
+  package-relative paths: `lanes/index.html`, `lanes/build-info.js`,
+  `lanes/peerjs.min.js`, `lanes/js/**`, `lanes/img/**`, and `lanes/sfx/**`.
+  HTML without every companion is an incomplete deployment.
 
 `app/assets/` supplies iOS icon and splash source artwork. `app/package.json`
 and `app/capacitor.config.json` define Capacitor tooling and app metadata.
@@ -48,13 +54,39 @@ and `app/capacitor.config.json` define Capacitor tooling and app metadata.
 `cascadeian` (`IanKainoa42/cascadeian`) is the live GitHub Pages repository.
 It serves the browser build at
 `https://iankainoa42.github.io/cascadeian/lanes/`; `WEB_PLAY_URL` points there.
-Publishing means copying this repository's `lanes.html` to
-`cascadeian/lanes/index.html`, committing and pushing that repository, then
-checking the live response checksum against local `lanes.html`.
+Publishing starts by regenerating the root deployment artifacts. Then copy the
+entire generated runtime set and the canonical asset trees into the
+`cascadeian/lanes/` directory, preserving their package-relative paths. In the
+commands below, set `HSL_WEB_ROOT` to that directory in a local `cascadeian`
+checkout:
 
 ```sh
-curl -fsSL https://iankainoa42.github.io/cascadeian/lanes/ | shasum -a 256
-shasum -a 256 lanes.html
+npm --prefix app run artifacts:sync
+cp lanes.html "$HSL_WEB_ROOT/index.html"
+cp build-info.js peerjs.min.js "$HSL_WEB_ROOT/"
+rsync -a --delete --exclude '.hsl-generated-artifacts' js/ "$HSL_WEB_ROOT/js/"
+rsync -a --delete app/www/img/ "$HSL_WEB_ROOT/img/"
+rsync -a --delete app/www/sfx/ "$HSL_WEB_ROOT/sfx/"
+
+cmp lanes.html "$HSL_WEB_ROOT/index.html"
+cmp build-info.js "$HSL_WEB_ROOT/build-info.js"
+cmp peerjs.min.js "$HSL_WEB_ROOT/peerjs.min.js"
+diff -qr app/www/js "$HSL_WEB_ROOT/js"
+diff -qr app/www/img "$HSL_WEB_ROOT/img"
+diff -qr app/www/sfx "$HSL_WEB_ROOT/sfx"
+```
+
+Commit and push the `cascadeian` repository only after every comparison is
+clean. After Pages deploys, verify every published file—not only HTML—against
+that committed deployment tree:
+
+```sh
+(
+  cd "$HSL_WEB_ROOT"
+  find . -type f -print0 | while IFS= read -r -d '' file; do
+    curl -fsSL "https://iankainoa42.github.io/cascadeian/lanes/${file#./}" | cmp - "$file"
+  done
+)
 ```
 
 The configured `cascadelanes` remote is a non-serving legacy remote. It is
