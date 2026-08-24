@@ -26,9 +26,21 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
     newGame(); cullLobbyDummies(); setScreen('battle'); rt.phase = 'combat'; rt.running = true; guideState.dismissed = true; renderGuidance(); renderStatus();
   });
 
-  await page.evaluate(() => { EXP.shapeSheet = true; saveExp(); draw(); });
+  await page.locator('#menuBtn').click();
+  assert.equal(await page.locator('#menuOverlay').evaluate(node => node.classList.contains('show')), true,
+    `${label}: battle menu must open before selecting Experiments`);
+  const experimentsButton = page.locator('#mExp');
+  assert.equal(await experimentsButton.isVisible(), true, `${label}: shipped Experiments button must be visible`);
+  await experimentsButton.click();
+  const experimentsOverlay = page.locator('#expOverlay');
+  assert.equal(await experimentsOverlay.evaluate(node => node.classList.contains('show')), true,
+    `${label}: Experiments button must open the generated overlay`);
+  const shapeToggle = page.locator('#expBody button').filter({ hasText: 'Shape sheet' }).first();
+  assert.equal(await shapeToggle.isVisible(), true, `${label}: generated Shape sheet experiment toggle must be visible`);
+  await shapeToggle.click();
+  await page.waitForTimeout(50);
   assert.equal(await page.evaluate(() => EXP.shapeSheet), true,
-    `${label}: the shipped Experiments route must enable the shape sheet`);
+    `${label}: shipped Experiments toggle must enable the shape sheet`);
 
   const geometry = await page.evaluate(() => {
     const frame = shapeSheetFrame();
