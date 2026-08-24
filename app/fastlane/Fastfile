@@ -1,0 +1,225 @@
+require "digest"
+require "shellwords"
+require "tmpdir"
+require_relative "release_support"
+
+default_platform(:ios)
+
+HSL_TEAM_ID = ENV.fetch("SHIP_TEAM_ID", "WC46K49VFA")
+HSL_BUNDLE_ID = ENV.fetch("SHIP_BUNDLE_ID", "com.ianrichardson.hexsquadlanes")
+
+def release_credentials
+  ReleaseSupport.credentials(
+    env: ENV,
+    fastlane_dir: __dir__,
+    warn: ->(message) { UI.important(message) }
+  )
+rescue ReleaseSupport::Error => error
+  UI.user_error!(error.message)
+end
+
+def release_identity
+  repo_root = ReleaseSupport.find_repo_root(__dir__)
+  [
+    ReleaseSupport.required_app_version(ENV),
+    ReleaseSupport.canonical_build(repo_root),
+    repo_root,
+  ]
+rescue ReleaseSupport::Error => error
+  UI.user_error!(error.message)
+end
+
+def ship_token(credentials = release_credentials)
+  require "spaceship"
+  Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+    key_id: credentials.fetch("key_id"),
+    issuer_id: credentials.fetch("issuer_id"),
+    key: credentials.fetch("key")
+  )
+  credentials
+end
+
+def release_api_key(credentials)
+  app_store_connect_api_key(
+    key_id: credentials.fetch("key_id"),
+    issuer_id: credentials.fetch("issuer_id"),
+    key_content: credentials.fetch("key"),
+    duration: 1200,
+    in_house: false
+  )
+end
+
+def exact_release_records(app, app_version, build_number)
+  versions = app.get_app_store_versions(
+    filter: { versionString: app_version, platform: "IOS" }
+  )
+  version = ReleaseSupport.select_exact_version(versions, app_version)
+  builds = app.get_builds(
+    filter: {
+      version: build_number,
+      processingState: "VALID",
+      "preReleaseVersion.version" => app_version,
+    },
+    includes: "preReleaseVersion"
+  )
+  build = ReleaseSupport.select_exact_valid_build(builds, build_number, app_version)
+  [version, build]
+rescue ReleaseSupport::Error => error
+  UI.user_error!(error.message)
+end
+
+def deliver_release_metadata(submit_for_review:)
+  app_version, build_number, repo_root = release_identity
+  credentials = ship_token
+  api_key = release_api_key(credentials)
+  app = Spaceship::ConnectAPI::App.find(HSL_BUNDLE_ID)
+  UI.user_error!("no ASC app record for #{HSL_BUNDLE_ID}") if app.nil?
+  version, build = exact_release_records(app, app_version, build_number)
+
+  Dir.mktmpdir("hex-squad-release-") do |output_dir|
+    begin
+      staged = ReleaseSupport.stage_metadata(repo_root: repo_root, output_dir: output_dir)
+    rescue ReleaseSupport::Error => error
+      UI.user_error!(error.message)
+    end
+
+    UI.message(
+      "RELEASE_SELECTION version=#{version.version_string} build=#{build.version} " \
+      "processing_state=#{build.processing_state} state=#{version.app_store_state}"
+    )
+    options = {
+      api_key: api_key,
+      app_identifier: HSL_BUNDLE_ID,
+      app_version: version.version_string,
+      build_number: build.version,
+      metadata_path: staged.fetch(:metadata_path),
+      screenshots_path: staged.fetch(:screenshots_path),
+      skip_binary_upload: true,
+      overwrite_screenshots: true,
+      force: true,
+      run_precheck_before_submit: false,
+      submit_for_review: submit_for_review,
+    }
+    if submit_for_review
+      options[:automatic_release] = true
+      options[:submission_information] = {
+        export_compliance_uses_encryption: false,
+        add_id_info_uses_idfa: false,
+      }
+    end
+    deliver(**options)
+  end
+end
+
+platform :ios do
+  desc "Register the bundle id and create the ASC app record if missing (idempotent)."
+  lane :asc_bootstrap do
+    app_version, = release_identity
+    ship_token
+    existing = Spaceship::ConnectAPI::BundleId.all.find { |bundle| bundle.identifier == HSL_BUNDLE_ID }
+    if existing
+      UI.message("BUNDLEID_EXISTS=true")
+    else
+      Spaceship::ConnectAPI::BundleId.create(
+        name: "Hex Squad Tactics",
+        identifier: HSL_BUNDLE_ID,
+        platform: "IOS"
+      )
+      UI.message("BUNDLEID_CREATED=true")
+    end
+
+    app = Spaceship::ConnectAPI::App.find(HSL_BUNDLE_ID)
+    if app
+      UI.message("APP_EXISTS=true id=#{app.id}")
+    else
+      begin
+        created = Spaceship::ConnectAPI::App.create(
+          name: "Hex Squad Tactics",
+          version_string: app_version,
+          sku: "HEXSQUADLANES001",
+          primary_locale: "en-US",
+          bundle_id: HSL_BUNDLE_ID,
+          platforms: ["IOS"]
+        )
+        UI.message("APP_CREATED=true id=#{created.id}")
+      rescue => error
+        UI.message("APP_CREATE_FAILED=#{error.message.to_s[0, 300]}")
+      end
+    end
+  end
+
+  desc "Archive with automatic signing and upload the binary to TestFlight. Does NOT submit."
+  lane :ship_upload do
+    app_version, build_number, repo_root = release_identity
+    begin
+      ReleaseSupport.prepare_build_environment!(ENV)
+    rescue ReleaseSupport::Error => error
+      UI.user_error!(error.message)
+    end
+
+    app_dir = File.join(repo_root, "app")
+    UI.user_error!("stale-payload guard cannot locate the app dir") unless File.file?(File.join(app_dir, "package.json"))
+    sh "cd #{Shellwords.escape(app_dir)} && npm run ios:sync"
+
+    www_path = File.join(app_dir, "www", "index.html")
+    public_path = File.join(app_dir, "ios", "App", "App", "public", "index.html")
+    www_md5 = Digest::MD5.file(www_path).hexdigest
+    public_md5 = Digest::MD5.file(public_path).hexdigest
+    unless www_md5 == public_md5
+      UI.user_error!(
+        "STALE WEB PAYLOAD: #{public_path} (#{public_md5}) != #{www_path} (#{www_md5}) after ios:sync"
+      )
+    end
+    UI.message("WEB_PAYLOAD_VERIFIED md5=#{www_md5}")
+    UI.message("USING_DEVELOPER_DIR=#{ENV.fetch('DEVELOPER_DIR')}")
+    UI.message("PATH_PINNED_FOR_RSYNC=#{`command -v rsync`.strip}")
+
+    credentials = release_credentials
+    api_key = release_api_key(credentials)
+    build_app(
+      project: "App.xcodeproj",
+      scheme: ENV.fetch("SHIP_SCHEME", "Hex Squad Tactics"),
+      export_method: "app-store",
+      xcargs: "DEVELOPMENT_TEAM=#{HSL_TEAM_ID} MARKETING_VERSION=#{app_version} " \
+              "CURRENT_PROJECT_VERSION=#{build_number}",
+      export_options: {
+        method: "app-store",
+        teamID: HSL_TEAM_ID,
+        signingStyle: "automatic",
+      }
+    )
+    upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
+  end
+
+  desc "Push exact-version metadata and screenshots. Does NOT submit for review."
+  lane :ship_metadata do
+    deliver_release_metadata(submit_for_review: false)
+    UI.message("METADATA_PUSHED=true -- nothing has been submitted for review.")
+  end
+
+  desc "Push metadata, attach the exact canonical build, and submit it for review."
+  lane :ship_submit do
+    deliver_release_metadata(submit_for_review: true)
+    UI.message("SUBMITTED=true")
+  end
+
+  desc "Print latest ASC build status as JSON (read-only)."
+  lane :asc_build_status do
+    ship_token
+    app = Spaceship::ConnectAPI::App.find(HSL_BUNDLE_ID)
+    if app.nil?
+      UI.message("ASC_BUILD_STATUS_JSON=[]")
+    else
+      builds = app.get_builds(limit: 25, sort: "-uploadedDate", includes: "preReleaseVersion")
+      rows = builds.map do |build|
+        {
+          build: build.version,
+          appVersion: build.pre_release_version&.version,
+          processingState: build.processing_state,
+          uploaded: build.uploaded_date,
+        }
+      end
+      UI.message("ASC_BUILD_STATUS_JSON=" + rows.to_json)
+    end
+  end
+end
