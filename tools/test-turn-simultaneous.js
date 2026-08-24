@@ -170,7 +170,9 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
           supCoolMs: unit.supCoolMs || 0, sprinting: !!unit.sprinting,
           overwatch: unit.ow ? unit.ow.slice() : null, facing: unit.facing, focus: unit.focus,
           focusSource: unit.focusSource, aimA: unit.aimA, hand: unit.hand, rgHold: !!unit.rgHold,
-          breachCutT: unit.breachCutT || 0
+          breachCutT: unit.breachCutT || 0, stunMs: unit.stunMs || 0,
+          tbStunTurns: unit.tbStunTurns || 0, nzOffend: (unit.nzOffend || []).slice(),
+          shakeMs: unit.shakeMs || 0, animFrom: unit.animFrom, animTo: unit.animTo
         })),
         walls: cells.map(cell => cell.wall ? [1, cell.hard ? 1 : 0, cell.wtype || 0] : 0),
         shotFx: shotFx.length, fx: fx.length, warpFx: warpFx.length,
@@ -331,6 +333,34 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       }
       out.legacyRemoteGate = { legacyRealtime, forgedFree, legalFree };
 
+      // category: neutral-zone-authority — a remote punt is a free turn control, so only the
+      // active, not-busy seat may apply it; the legal active-seat request still moves and stuns.
+      const neutralZoneFixture = () => {
+        const fixture = hostActionFixture(), center = hexAt(0, 0);
+        units[fixture.actor].hex = center;
+        units[fixture.foe].hex = hexShift(center, 0, 1);
+        units[fixture.foe].nzOffend = [fixture.actor];
+        units[fixture.foe].tbStunTurns = 0; units[fixture.foe].tbStunnedThisTurn = false;
+        units[fixture.foe].stunMs = 0; units[fixture.foe].state = 'hold';
+        occTouch();
+        return fixture;
+      };
+      const neutralZoneAuthority = {};
+      {
+        const f = neutralZoneFixture(); tb.seat = 0;
+        neutralZoneAuthority.offTurn = request(f, { action: 'nzkick', unit: f.actor, target: f.foe });
+      }
+      {
+        const f = neutralZoneFixture(), actor = units[f.actor], target = units[f.foe];
+        const before = { actorAp: actor.tbAp, seat: tb.seat, busy: tb.busy, targetHex: target.hex };
+        mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'nzkick', unit: f.actor, target: f.foe });
+        neutralZoneAuthority.legal = {
+          before,
+          after: { actorAp: actor.tbAp, seat: tb.seat, busy: tb.busy, targetHex: target.hex, targetStunTurns: target.tbStunTurns || 0 }
+        };
+      }
+      out.neutralZoneAuthority = neutralZoneAuthority;
+
       // category: retired-surface — former plan/aim controls must not be constructed or leak into the rendered API/UI.
       const surfaceFixture = boot();
       let retiredPlanningReads = 0;
@@ -428,6 +458,13 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.deepEqual(
     { ap: results.legacyRemoteGate.legalFree.flip.after.ap, busy: results.legacyRemoteGate.legalFree.flip.after.busy, seat: results.legacyRemoteGate.legalFree.flip.after.seat },
     { ap: results.legacyRemoteGate.legalFree.flip.before.ap, busy: results.legacyRemoteGate.legalFree.flip.before.busy, seat: results.legacyRemoteGate.legalFree.flip.before.seat }
+  );
+  assert.equal(results.neutralZoneAuthority.offTurn.unchanged, true, 'forged off-turn neutral-zone punt mutated host state');
+  assert.notEqual(results.neutralZoneAuthority.legal.after.targetHex, results.neutralZoneAuthority.legal.before.targetHex, 'legal active-seat punt did not move its target');
+  assert.equal(results.neutralZoneAuthority.legal.after.targetStunTurns, 1, 'legal active-seat punt did not arm the target stun');
+  assert.deepEqual(
+    { actorAp: results.neutralZoneAuthority.legal.after.actorAp, seat: results.neutralZoneAuthority.legal.after.seat, busy: results.neutralZoneAuthority.legal.after.busy },
+    { actorAp: results.neutralZoneAuthority.legal.before.actorAp, seat: results.neutralZoneAuthority.legal.before.seat, busy: results.neutralZoneAuthority.legal.before.busy }
   );
   assert.deepEqual(results.snapshotValidation.active, { phase: 'active', seat: 1, busy: false, legacyKeys: [] });
   assert.deepEqual(results.snapshotValidation.oldPlan, { phase: 'active', seat: 1, busy: false, legacyKeys: [] });
