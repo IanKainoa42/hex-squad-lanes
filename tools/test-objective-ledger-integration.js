@@ -149,8 +149,37 @@ function assert(value, message) {
       const enemies = raid.tokens.map(token => token.home).filter(home => allyOf(home) !== side);
       const [duplicateHome, uniqueHome] = enemies;
       raid.banked.forEach(bank => bank.splice(0));
-      raid.banked[team].push(duplicateHome);
       raid.banked[mate].push(duplicateHome);
+
+      guideState = { dismissed: false, moved: true, aimed: true, tacticsSeen: false };
+      const originalMp = { active: mp.active, isHost: mp.isHost, myTeam: mp.myTeam };
+      S.ai[team] = false;
+      mp.active = true; mp.isHost = false; mp.myTeam = team;
+      const guide = currentGuide();
+      const targetCenter = centers[homes[duplicateHome]], ownCenter = centers[homes[team]];
+      const originalHexPath = hexPath, originalStroke = ctx.stroke, originalFillText = ctx.fillText;
+      const paint = { targetWidths: [], targetTexts: [], ownTexts: [] };
+      let targetOutline = false;
+      hexPath = function (x, y, radius) {
+        targetOutline = !!(targetCenter && Math.abs(x - targetCenter.x) < .01 && Math.abs(y - targetCenter.y) < .01 && Math.abs(radius - (HEXR - 4)) < .01);
+        return originalHexPath(x, y, radius);
+      };
+      ctx.stroke = function (...args) {
+        if (targetOutline) paint.targetWidths.push(this.lineWidth);
+        targetOutline = false;
+        return originalStroke.apply(this, args);
+      };
+      ctx.fillText = function (text, x, y, ...args) {
+        if (targetCenter && Math.hypot(x - (targetCenter.x + HEXR * .55), y - (targetCenter.y - HEXR * .75)) < .1) paint.targetTexts.push(String(text));
+        if (ownCenter && Math.hypot(x - ownCenter.x, y - (ownCenter.y + HEXR * 1.3)) < .1) paint.ownTexts.push(String(text));
+        return originalFillText.call(this, text, x, y, ...args);
+      };
+      try { draw(); } finally {
+        hexPath = originalHexPath; ctx.stroke = originalStroke; ctx.fillText = originalFillText;
+        mp.active = originalMp.active; mp.isHost = originalMp.isHost; mp.myTeam = originalMp.myTeam;
+      }
+      const raidSurface = { guideTitle: guide && guide.title, guideText: guide && guide.text, paint };
+      raid.banked[team].push(duplicateHome);
       renderEspn();
       const duplicateScores = espnScores();
 
@@ -206,7 +235,8 @@ function assert(value, message) {
         strategicTarget,
         toast: lastEvent,
         physical: raid.banked.map(bank => bank.slice()),
-        duplicatePreserved: raid.banked[team].includes(duplicateHome) && raid.banked[mate].includes(duplicateHome)
+        duplicatePreserved: raid.banked[team].includes(duplicateHome) && raid.banked[mate].includes(duplicateHome),
+        surface: raidSurface
       };
     }
 
@@ -407,6 +437,10 @@ function assert(value, message) {
   assert(result.raid.over && result.raid.winnerSide === result.raid.expectedSide, 'Raid unique side union did not end the match');
   assert(result.raid.union.length === 2 && result.raid.toast.includes('2/2'), 'Raid progress toast did not use the deduplicated side union');
   assert(result.raid.duplicatePreserved, 'Raid duplicate physical banks were unexpectedly normalized');
+  assert(result.raid.surface.guideTitle.includes('1/2'), `Raid guide ignored the partner bank: ${result.raid.surface.guideTitle}`);
+  assert(result.raid.surface.paint.targetWidths.includes(2.5) && !result.raid.surface.paint.targetWidths.includes(3.5), `partner-banked flag base still pulsed as outstanding: ${result.raid.surface.paint.targetWidths}`);
+  assert(result.raid.surface.paint.targetTexts.includes('✓'), 'partner-banked flag base did not render the completed check');
+  assert(result.raid.surface.paint.ownTexts.includes('1/2'), `Raid home tally ignored the partner bank: ${result.raid.surface.paint.ownTexts}`);
 
   assert(result.wreck.winnerSide === result.wreck.expectedSide, 'Wreck winner did not follow the alliance score');
   assert(result.wreck.total === 6 && result.wreck.scores[0] === 6 && result.wreck.breakdownTotal === 6, 'Wreck scoreboard, winner, and breakdown totals disagreed');
