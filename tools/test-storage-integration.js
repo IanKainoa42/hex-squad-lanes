@@ -220,11 +220,13 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
     assert(loaded.exp[key] === true, `${key} was not forced by EXP_BAKED after the stored merge`);
   }
   assert(loaded.exp._lar1 === 1, 'EXP _lar1 migration did not run after baked flags');
+  assert(loaded.exp._gl1 === 1, 'EXP _gl1 migration did not run after baked flags');
+  assert(loaded.exp.glRender === true, 'stored glRender:false was not migrated on -- a saved value beats a new default, so flipping EXP_DEFAULTS alone is a no-op for every existing player');
   const physicalKeys = Object.keys(seeded).filter(key => key.startsWith('hsl_') && key !== 'hsl_shardpat' && key !== 'hsl_shardpat_v').sort();
   same(loaded.persistedKeys.filter(key => key.startsWith('hsl_')), physicalKeys, 'migration added an alias key or removed an existing physical key');
   const expWrites = loaded.storeCalls.filter(call => call[0] === 'writeJSON' && call[1] === 'hsl_exp').map(call => call[2]);
-  assert(expWrites.length === 1, `EXP bootstrap must write only _lar1 once, wrote ${expWrites.length} times`);
-  assert(expWrites[0]._lar1 === 1 && expWrites[0].liveArmor === true && expWrites[0].triShapes === true, 'EXP bootstrap write happened before baked flags and _lar1');
+  assert(expWrites.length === 1, `EXP bootstrap must coalesce every migration into ONE write, wrote ${expWrites.length} times`);
+  assert(expWrites[0]._lar1 === 1 && expWrites[0]._gl1 === 1 && expWrites[0].liveArmor === true && expWrites[0].glRender === true && expWrites[0].triShapes === true, 'EXP bootstrap write happened before baked flags or before a migration');
 
   same(loaded.tuneLists.graduated, GRADUATED_TUNE_KEYS, 'TUNE_GRADUATED membership or order changed');
   same(loaded.tuneLists.lens, LENS_TUNE_KEYS, '_lens1 reset membership or order changed');
