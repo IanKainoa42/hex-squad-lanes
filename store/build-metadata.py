@@ -20,6 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "store" / "listing.md"
 SCREENSHOT_SOURCE = ROOT / "store" / "screenshots"
+OUTPUT_SENTINEL_NAME = ".hex-squad-metadata-output"
+OUTPUT_SENTINEL_CONTENT = "hex-squad-build-metadata:v1\n"
 
 LIMITS = {
     "name.txt": 30,
@@ -67,6 +69,20 @@ def validate_output(output):
         if resolved_asset == target or target in resolved_asset.parents:
             raise ValueError(f"output directory would contain source asset: {resolved_asset}")
 
+    if target.exists():
+        if not target.is_dir():
+            raise ValueError(f"output exists and is not a directory: {target}")
+        sentinel = target / OUTPUT_SENTINEL_NAME
+        owned = (
+            sentinel.is_file()
+            and not sentinel.is_symlink()
+            and sentinel.read_text(encoding="utf-8") == OUTPUT_SENTINEL_CONTENT
+        )
+        if not owned:
+            raise ValueError(
+                f"existing output is not owned by build-metadata.py; refusing to delete: {target}"
+            )
+
     return target
 
 
@@ -78,9 +94,9 @@ def write_text(path, value):
 def generate(output):
     output = validate_output(output)
     if output.exists():
-        if not output.is_dir():
-            raise ValueError(f"output exists and is not a directory: {output}")
         shutil.rmtree(output)
+    output.mkdir(parents=True)
+    write_text(output / OUTPUT_SENTINEL_NAME, OUTPUT_SENTINEL_CONTENT)
 
     metadata = output / "metadata"
     locale = metadata / "en-US"
@@ -153,10 +169,14 @@ def generate(output):
         if not source_directory.is_dir():
             problems.append(f"screenshots/{device}: directory missing")
             continue
+        device_count = 0
         for source_path in sorted(source_directory.glob("*.png")):
             destination = screenshots / f"{device}-{source_path.name}"
             shutil.copyfile(source_path, destination)
             screenshot_count += 1
+            device_count += 1
+        if device_count == 0:
+            problems.append(f"screenshots/{device}: no PNG files found")
     if screenshot_count == 0:
         problems.append("no screenshots copied -- Apple requires at least one per supported device family")
 

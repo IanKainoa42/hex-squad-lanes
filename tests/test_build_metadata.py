@@ -1,8 +1,10 @@
 import hashlib
 import importlib.util
+import io
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 
@@ -64,7 +66,11 @@ class BuildMetadataTests(unittest.TestCase):
                 sorted((output / "screenshots" / "en-US").glob("*.png"))[0].name,
                 "ipad-13-01-firefight.png",
             )
-            self.assertEqual(len(first_tree), 29)
+            self.assertEqual(
+                (output / ".hex-squad-metadata-output").read_text(encoding="utf-8"),
+                "hex-squad-build-metadata:v1\n",
+            )
+            self.assertEqual(len(first_tree), 30)
 
     def test_generation_removes_stale_files_only_inside_output(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -82,6 +88,34 @@ class BuildMetadataTests(unittest.TestCase):
             self.assertFalse(stale.exists())
             self.assertEqual(outside.read_text(encoding="utf-8"), "keep\n")
 
+    def test_existing_unowned_output_is_rejected_without_deleting_contents(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "release"
+            output.mkdir()
+            valuable = output / "valuable.txt"
+            valuable.write_text("preserve me\n", encoding="utf-8")
+
+            result = self.run_builder("--output", output)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("not owned", result.stderr)
+            self.assertEqual(valuable.read_text(encoding="utf-8"), "preserve me\n")
+
+    def test_incorrect_ownership_sentinel_is_rejected_without_deletion(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "release"
+            output.mkdir()
+            sentinel = output / ".hex-squad-metadata-output"
+            sentinel.write_text("some-other-tool\n", encoding="utf-8")
+            valuable = output / "valuable.txt"
+            valuable.write_text("preserve me\n", encoding="utf-8")
+
+            result = self.run_builder("--output", output)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "some-other-tool\n")
+            self.assertTrue(valuable.exists())
+
     def test_unsafe_output_targets_are_rejected_before_deletion(self):
         builder = load_builder_module()
         self.assertTrue(hasattr(builder, "validate_output"))
@@ -90,12 +124,37 @@ class BuildMetadataTests(unittest.TestCase):
             Path.home(),
             REPO_ROOT,
             REPO_ROOT / "store",
+            Path("/Applications"),
+            Path.home() / "Documents",
+            REPO_ROOT / "tests",
         ]
 
         for target in unsafe_targets:
             with self.subTest(target=target):
                 with self.assertRaises(ValueError):
                     builder.validate_output(target)
+
+    def test_each_supported_device_family_requires_a_screenshot(self):
+        builder = load_builder_module()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            screenshot_source = temp_root / "source-screenshots"
+            (screenshot_source / "ipad-13").mkdir(parents=True)
+            (screenshot_source / "iphone-6.9").mkdir(parents=True)
+            (screenshot_source / "ipad-13" / "01-fixture.png").write_bytes(b"fixture")
+            output = temp_root / "release"
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            original_source = builder.SCREENSHOT_SOURCE
+            builder.SCREENSHOT_SOURCE = screenshot_source
+            try:
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    result = builder.main(["--output", str(output)])
+            finally:
+                builder.SCREENSHOT_SOURCE = original_source
+
+            self.assertEqual(result, 1)
+            self.assertIn("screenshots/iphone-6.9", stdout.getvalue() + stderr.getvalue())
 
     def test_check_uses_temporary_output_and_leaves_repository_unchanged(self):
         before = repository_state(REPO_ROOT)

@@ -43,7 +43,7 @@ class ReleaseSupportTest < Minitest::Test
 
       assert_equal "417", ReleaseSupport.canonical_build(repo)
       FileUtils.rm_f(build_info)
-      assert_equal "302", ReleaseSupport.canonical_build(repo)
+      assert_equal "304", ReleaseSupport.canonical_build(repo)
     end
   end
 
@@ -150,6 +150,96 @@ class ReleaseSupportTest < Minitest::Test
     end
   end
 
+  def test_generated_identity_accepts_two_matching_project_values_and_plist
+    assert_respond_to ReleaseSupport, :verify_generated_build_identity!
+    Dir.mktmpdir do |app_dir|
+      write_generated_identity(app_dir, pbx_versions: %w[302 302], plist_version: "302")
+
+      verified = ReleaseSupport.verify_generated_build_identity!(
+        app_dir: app_dir,
+        canonical_build: "302"
+      )
+
+      assert_equal({ project_versions: %w[302 302], plist_version: "302" }, verified)
+    end
+  end
+
+  def test_generated_identity_rejects_project_value_different_from_canonical
+    assert_respond_to ReleaseSupport, :verify_generated_build_identity!
+    Dir.mktmpdir do |app_dir|
+      write_generated_identity(app_dir, pbx_versions: %w[302 301], plist_version: "302")
+
+      error = assert_raises(ReleaseSupport::Error) do
+        ReleaseSupport.verify_generated_build_identity!(app_dir: app_dir, canonical_build: "302")
+      end
+
+      assert_match(/CURRENT_PROJECT_VERSION.*302, 301/, error.message)
+    end
+  end
+
+  def test_generated_identity_requires_both_project_values
+    assert_respond_to ReleaseSupport, :verify_generated_build_identity!
+    Dir.mktmpdir do |app_dir|
+      write_generated_identity(app_dir, pbx_versions: ["302"], plist_version: "302")
+
+      error = assert_raises(ReleaseSupport::Error) do
+        ReleaseSupport.verify_generated_build_identity!(app_dir: app_dir, canonical_build: "302")
+      end
+
+      assert_match(/exactly two CURRENT_PROJECT_VERSION/, error.message)
+    end
+  end
+
+  def test_generated_identity_rejects_plist_value_different_from_canonical
+    assert_respond_to ReleaseSupport, :verify_generated_build_identity!
+    Dir.mktmpdir do |app_dir|
+      write_generated_identity(app_dir, pbx_versions: %w[302 302], plist_version: "301")
+
+      error = assert_raises(ReleaseSupport::Error) do
+        ReleaseSupport.verify_generated_build_identity!(app_dir: app_dir, canonical_build: "302")
+      end
+
+      assert_match(/CFBundleVersion 301.*canonical build 302/, error.message)
+    end
+  end
+
+  def test_archive_identity_reads_the_fastlane_archive_product_path
+    assert_respond_to ReleaseSupport, :verify_archive_build_identity!
+    Dir.mktmpdir do |archive_path|
+      write_archive_identity(archive_path, plist_version: "302")
+
+      verified = ReleaseSupport.verify_archive_build_identity!(
+        archive_path: archive_path,
+        canonical_build: "302"
+      )
+
+      expected = File.join(
+        archive_path,
+        "Products",
+        "Applications",
+        "Hex Squad Tactics.app",
+        "Info.plist"
+      )
+      assert_equal({ plist_path: expected, plist_version: "302" }, verified)
+    end
+  end
+
+  def test_archive_identity_rejects_build_different_from_canonical
+    assert_respond_to ReleaseSupport, :verify_archive_build_identity!
+    Dir.mktmpdir do |archive_path|
+      write_archive_identity(archive_path, plist_version: "301")
+
+      error = assert_raises(ReleaseSupport::Error) do
+        ReleaseSupport.verify_archive_build_identity!(
+          archive_path: archive_path,
+          canonical_build: "302"
+        )
+      end
+
+      assert_match(/archive CFBundleVersion 301.*canonical build 302/, error.message)
+    end
+  end
+
   def test_exact_selection_ignores_newer_versions_and_builds
     versions = [
       OpenStruct.new(version_string: "1.1", app_store_state: "PREPARE_FOR_SUBMISSION"),
@@ -188,6 +278,43 @@ class ReleaseSupportTest < Minitest::Test
   end
 
   private
+
+  def write_generated_identity(app_dir, pbx_versions:, plist_version:)
+    project_path = File.join(app_dir, "ios", "App", "App.xcodeproj", "project.pbxproj")
+    plist_path = File.join(app_dir, "ios", "App", "App", "Info.plist")
+    FileUtils.mkdir_p(File.dirname(project_path))
+    FileUtils.mkdir_p(File.dirname(plist_path))
+    File.write(
+      project_path,
+      pbx_versions.map { |version| "CURRENT_PROJECT_VERSION = #{version};" }.join("\n") + "\n"
+    )
+    write_plist(plist_path, plist_version)
+  end
+
+  def write_archive_identity(archive_path, plist_version:)
+    plist_path = File.join(
+      archive_path,
+      "Products",
+      "Applications",
+      "Hex Squad Tactics.app",
+      "Info.plist"
+    )
+    FileUtils.mkdir_p(File.dirname(plist_path))
+    write_plist(plist_path, plist_version)
+  end
+
+  def write_plist(path, version)
+    File.write(path, <<~PLIST)
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>CFBundleVersion</key>
+        <string>#{version}</string>
+      </dict>
+      </plist>
+    PLIST
+  end
 
   def build(number, state, app_version)
     OpenStruct.new(

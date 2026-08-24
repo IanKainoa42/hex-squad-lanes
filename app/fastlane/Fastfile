@@ -76,7 +76,8 @@ def deliver_release_metadata(submit_for_review:)
   UI.user_error!("no ASC app record for #{HSL_BUNDLE_ID}") if app.nil?
   version, build = exact_release_records(app, app_version, build_number)
 
-  Dir.mktmpdir("hex-squad-release-") do |output_dir|
+  Dir.mktmpdir("hex-squad-release-") do |temporary_root|
+    output_dir = File.join(temporary_root, "generated")
     begin
       staged = ReleaseSupport.stage_metadata(repo_root: repo_root, output_dir: output_dir)
     rescue ReleaseSupport::Error => error
@@ -161,6 +162,20 @@ platform :ios do
     UI.user_error!("stale-payload guard cannot locate the app dir") unless File.file?(File.join(app_dir, "package.json"))
     sh "cd #{Shellwords.escape(app_dir)} && npm run ios:sync"
 
+    begin
+      generated_identity = ReleaseSupport.verify_generated_build_identity!(
+        app_dir: app_dir,
+        canonical_build: build_number
+      )
+    rescue ReleaseSupport::Error => error
+      UI.user_error!(error.message)
+    end
+    UI.message(
+      "GENERATED_BUILD_IDENTITY_VERIFIED build=#{build_number} " \
+      "project_values=#{generated_identity.fetch(:project_versions).join(',')} " \
+      "plist=#{generated_identity.fetch(:plist_version)}"
+    )
+
     www_path = File.join(app_dir, "www", "index.html")
     public_path = File.join(app_dir, "ios", "App", "App", "public", "index.html")
     www_md5 = Digest::MD5.file(www_path).hexdigest
@@ -187,6 +202,19 @@ platform :ios do
         teamID: HSL_TEAM_ID,
         signingStyle: "automatic",
       }
+    )
+    archive_path = lane_context[SharedValues::XCODEBUILD_ARCHIVE]
+    begin
+      archive_identity = ReleaseSupport.verify_archive_build_identity!(
+        archive_path: archive_path,
+        canonical_build: build_number
+      )
+    rescue ReleaseSupport::Error => error
+      UI.user_error!(error.message)
+    end
+    UI.message(
+      "ARCHIVE_BUILD_IDENTITY_VERIFIED build=#{archive_identity.fetch(:plist_version)} " \
+      "plist=#{archive_identity.fetch(:plist_path)}"
     )
     upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
   end

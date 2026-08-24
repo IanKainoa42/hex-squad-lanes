@@ -5,7 +5,7 @@ module ReleaseSupport
   class Error < StandardError; end
 
   DEFAULT_XCODE = "/Applications/Xcode-26.6.0.app/Contents/Developer"
-  FALLBACK_CANONICAL_BUILD = "302"
+  FALLBACK_CANONICAL_BUILD = "304"
   REQUIRED_CREDENTIAL_KEYS = %w[ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH].freeze
 
   module_function
@@ -84,6 +84,71 @@ module ReleaseSupport
       current = parent
     end
     raise Error, "cannot locate repository root from #{start_dir}"
+  end
+
+  def plist_value(path, key)
+    raise Error, "plist is missing: #{path}" unless File.file?(path)
+
+    stdout, stderr, status = Open3.capture3(
+      "/usr/bin/plutil",
+      "-extract",
+      key,
+      "raw",
+      "-o",
+      "-",
+      path
+    )
+    unless status.success?
+      details = [stdout, stderr].reject(&:empty?).join("\n").strip
+      raise Error, "cannot read #{key} from #{path}: #{details}"
+    end
+
+    stdout.strip
+  end
+
+  def verify_generated_build_identity!(app_dir:, canonical_build:)
+    project_path = File.join(app_dir, "ios", "App", "App.xcodeproj", "project.pbxproj")
+    plist_path = File.join(app_dir, "ios", "App", "App", "Info.plist")
+    raise Error, "generated Xcode project is missing: #{project_path}" unless File.file?(project_path)
+
+    project_versions = File.read(project_path, encoding: "UTF-8")
+                           .scan(/CURRENT_PROJECT_VERSION\s*=\s*([1-9]\d*)\s*;/)
+                           .flatten
+    unless project_versions.length == 2
+      raise Error,
+            "generated project must contain exactly two CURRENT_PROJECT_VERSION values; " \
+            "found #{project_versions.length}"
+    end
+    unless project_versions.all? { |version| version == canonical_build.to_s }
+      raise Error,
+            "generated CURRENT_PROJECT_VERSION values #{project_versions.join(', ')} do not all equal " \
+            "canonical build #{canonical_build}"
+    end
+
+    plist_version = plist_value(plist_path, "CFBundleVersion")
+    unless plist_version == canonical_build.to_s
+      raise Error,
+            "generated Info.plist CFBundleVersion #{plist_version} does not equal canonical build #{canonical_build}"
+    end
+
+    { project_versions: project_versions, plist_version: plist_version }
+  end
+
+  def verify_archive_build_identity!(archive_path:, canonical_build:, product_name: "Hex Squad Tactics")
+    plist_path = File.join(
+      archive_path.to_s,
+      "Products",
+      "Applications",
+      "#{product_name}.app",
+      "Info.plist"
+    )
+    plist_version = plist_value(plist_path, "CFBundleVersion")
+    unless plist_version == canonical_build.to_s
+      raise Error,
+            "archive CFBundleVersion #{plist_version} does not equal canonical build #{canonical_build}"
+    end
+
+    { plist_path: plist_path, plist_version: plist_version }
   end
 
   def stage_metadata(repo_root:, output_dir:, python: "/usr/bin/python3")
