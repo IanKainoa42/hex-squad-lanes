@@ -4304,7 +4304,9 @@ The scoreboard he was reading is right; the win check was wrong. `renderEspn` su
 
 Fixed by mirroring the CTF shape exactly rather than inventing a new one. New `rrAllyScore(team)` sums the side; the win check, the score toast and the phase label go through it. **Storage stays per-team** — `mpSnap`, `espnTeamScore` and the results breakdown all still read `rr.score[t]` directly — which keeps the wire shape and the end-screen breakdown untouched.
 
-The phase label was the same lie in miniature (`▶C3 V3 /6` beside an ESPN bar reading 6) and now groups by side too: one letter for a lone team, `T1:`/`T2:`/`T3:` for an allied pair. FFA output is byte-identical to before.
+The phase label was the same lie in miniature (`▶C3 V3 /6` beside an ESPN bar reading 6) and now groups by side too: one letter for a lone team, `T1:`/`T2:`/`T3:` for an allied pair (the colon so `T1` plus a score cannot read as sixteen). FFA output is byte-identical to before.
+
+One trap in that label, caught on review before it shipped: the first version derived its alliance list from `rrAlliances()`/`settings.players` while `rrAllyScore` summed over `S.players`. Those are the same number on a host and **not** on a guest, which takes `S.players` off the snapshot while `settings` stays local — so the label and the scoreboard would have started disagreeing again on somebody else's screen, which is the whole bug wearing a different hat. It now derives the list from `S.players` exactly the way `renderEspn` does. Forcing the divergence (`S.players=6`, `settings.players=2`) shows the label and the ESPN bar still printing the same three numbers, where the earlier version would have drawn one side.
 
 Verified by forcing the state rather than playing a match — `newGame()` rerolls the map every trial, so an A/B of live matches would have drowned in noise:
 
