@@ -28,7 +28,10 @@ function same(actual, expected, message) {
                 const value = target[property];
                 if (typeof value !== 'function') return value;
                 return (...args) => {
-                  globalThis.__hslStoreCalls.push([String(property), args[0]]);
+                  const snapshot = args.map(argument => {
+                    try { return JSON.parse(JSON.stringify(argument)); } catch (_) { return argument; }
+                  });
+                  globalThis.__hslStoreCalls.push([String(property), ...snapshot]);
                   return value(...args);
                 };
               }
@@ -53,6 +56,22 @@ function same(actual, expected, message) {
     hsl_keys: JSON.stringify({ fire: 'KeyF', futureBinding: 'KeyQ' }),
     hsl_lastsong: 'march-family',
     hsl_tip: '7',
+    hsl_exp: JSON.stringify({ shapeSheet: true, triShapes: false, liveArmor: false, futureExperiment: 'keep' }),
+    hsl_tune: JSON.stringify({
+      futureTune: 42,
+      tbBite: 0.1,
+      tbDeep: 0.2,
+      tbSlotMs: 33,
+      regroupPace: 1,
+      wallDark: 0,
+      recoilShots: 4,
+      recoilCoolS: 2,
+      cohesionMove: 0.99,
+      braceFire: 0.99,
+      ringPlateHp: 999,
+      lensK: 1.2,
+      lensFlat: 0.33
+    }),
     hsl_guidance_v1: JSON.stringify({ dismissed: true, moved: true, aimed: false }),
     hsl_zomboids_tutorial_v1: '1',
     hsl_record_v1: JSON.stringify({ games: 8, w: 3, l: 'bad', kills: 21, bestWave: 5, future: 99 }),
@@ -89,14 +108,17 @@ function same(actual, expected, message) {
     tip: _tipN,
     retiredShard: localStorage.getItem('hsl_shardpat'),
     retiredShardVersion: localStorage.getItem('hsl_shardpat_v'),
-    unrelated: localStorage.getItem('unrelated_key')
-    ,guideState: guideState,
+    unrelated: localStorage.getItem('unrelated_key'),
+    guideState: guideState,
     tutorialSeen: tutorialSeen(),
     record: record,
     onboardingSeen: onboardingSeen(),
     clientId: myClientId(),
     room: mpSavedRoom(),
     callsign: myCallsign,
+    exp: EXP,
+    tune: TUNE,
+    persistedKeys: Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).sort(),
     storeCalls: globalThis.__hslStoreCalls.slice()
   }));
 
@@ -126,6 +148,51 @@ function same(actual, expected, message) {
   for (const key of ['hsl_guidance_v1', 'hsl_zomboids_tutorial_v1', 'hsl_record_v1', 'hsl_onboarding_v1', 'hsl_cid', 'hsl_room_v1', 'hsl_callsign']) {
     assert(loaded.storeCalls.some(call => call[1] === key), `${key} initialization bypassed the bound storage adapter`);
   }
+  assert(loaded.storeCalls.some(call => call[1] === 'hsl_exp'), 'hsl_exp initialization bypassed the bound storage adapter');
+  assert(loaded.storeCalls.some(call => call[1] === 'hsl_tune'), 'hsl_tune initialization bypassed the bound storage adapter');
+  assert(loaded.exp.shapeSheet === true && loaded.exp.futureExperiment === 'keep', 'EXP stored fields did not survive the defaults merge');
+  for (const key of ['triShapes', 'varSize', 'wedgeCover', 'shieldWall', 'freeAim', 'hingeArmor', 'shardArmor', 'liveArmor']) {
+    assert(loaded.exp[key] === true, `${key} was not forced by EXP_BAKED after the stored merge`);
+  }
+  assert(loaded.exp._lar1 === 1, 'EXP _lar1 migration did not run after baked flags');
+  const physicalKeys = Object.keys(seeded).filter(key => key.startsWith('hsl_') && key !== 'hsl_shardpat' && key !== 'hsl_shardpat_v').sort();
+  same(loaded.persistedKeys.filter(key => key.startsWith('hsl_')), physicalKeys, 'migration added an alias key or removed an existing physical key');
+  const expWrites = loaded.storeCalls.filter(call => call[0] === 'writeJSON' && call[1] === 'hsl_exp').map(call => call[2]);
+  assert(expWrites.length === 1, `EXP bootstrap must write only _lar1 once, wrote ${expWrites.length} times`);
+  assert(expWrites[0]._lar1 === 1 && expWrites[0].liveArmor === true && expWrites[0].triShapes === true, 'EXP bootstrap write happened before baked flags and _lar1');
+
+  const retiredTuneKeys = ['tbBite', 'tbDeep', 'tbSlotMs', 'regroupPace', 'wallDark', 'recoilShots', 'recoilCoolS'];
+  for (const key of retiredTuneKeys) assert(!(key in loaded.tune), `retired TUNE key ${key} survived bootstrap`);
+  assert(loaded.tune.futureTune === 42, 'unknown TUNE value was clobbered');
+  const tuneWrites = loaded.storeCalls.filter(call => call[0] === 'writeJSON' && call[1] === 'hsl_tune').map(call => call[2]);
+  assert(tuneWrites.length === 7, `TUNE bootstrap must preserve seven distinct migration writes, wrote ${tuneWrites.length}`);
+  const sentinelOrder = ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2'];
+  assert(sentinelOrder.every(key => !(key in tuneWrites[0])), 'retired-key write was reordered after a sentinel');
+  sentinelOrder.forEach((key, index) => {
+    const write = tuneWrites[index + 1];
+    assert(write[key] === 1, `${key} was not introduced in migration position ${index + 2}`);
+    for (const later of sentinelOrder.slice(index + 1)) assert(!(later in write), `${later} ran before ${key}`);
+  });
+  assert(tuneWrites[1].cohesionMove === loaded.tune.cohesionMove, '_cm2 did not reset cohesionMove to the current default');
+  assert(tuneWrites[2].braceFire === loaded.tune.braceFire, '_bf3 did not reset braceFire to the current default');
+  assert(tuneWrites[6].lensK === loaded.tune.lensK, '_lens2 did not run last and reset current lensK');
+  assert(tuneWrites.every(write => write.futureTune === 42), 'a TUNE migration clobbered an unknown saved value');
+
+  await page.reload({ waitUntil: 'load' });
+  const repeat = await page.evaluate(() => ({
+    exp: EXP,
+    tune: TUNE,
+    writes: globalThis.__hslStoreCalls.filter(call => call[0] === 'writeJSON' && (call[1] === 'hsl_exp' || call[1] === 'hsl_tune'))
+  }));
+  assert(repeat.writes.length === 0, 'completed EXP/TUNE migrations repeated on reload');
+  assert(repeat.exp.futureExperiment === 'keep' && repeat.tune.futureTune === 42, 'reload clobbered unknown persisted EXP/TUNE values');
+  const explicitDialWrites = await page.evaluate(() => {
+    EXP = { shapeSheet: true, futureExperiment: 'raw' }; saveExp();
+    TUNE = { lensK: 0.25, futureTune: 'raw' }; saveTune();
+    return { exp: localStorage.getItem('hsl_exp'), tune: localStorage.getItem('hsl_tune') };
+  });
+  assert(explicitDialWrites.exp === '{"shapeSheet":true,"futureExperiment":"raw"}', 'saveExp changed its full-object JSON bytes');
+  assert(explicitDialWrites.tune === '{"lensK":0.25,"futureTune":"raw"}', 'saveTune changed its full-object JSON bytes');
 
   const group2Saved = await page.evaluate(() => {
     guideState = { dismissed: false, moved: true, aimed: true }; saveGuide();
@@ -207,6 +274,8 @@ function same(actual, expected, message) {
     localStorage.setItem('hsl_mycolor', '2.5');
     localStorage.setItem('hsl_custom', '["zomboid","rifle","rifle","shield","burst","shotgun"]');
     localStorage.setItem('hsl_tip', 'broken');
+    localStorage.setItem('hsl_exp', '{bad');
+    localStorage.setItem('hsl_tune', '{bad');
     localStorage.setItem('hsl_guidance_v1', '{bad');
     localStorage.setItem('hsl_zomboids_tutorial_v1', 'not-one');
     localStorage.setItem('hsl_record_v1', '{"games":"bad","w":2,"future":44}');
@@ -230,7 +299,9 @@ function same(actual, expected, message) {
     onboardingSeen: onboardingSeen(),
     generatedClientId: myClientId(),
     savedRoom: mpSavedRoom(),
-    callsign: myCallsign
+    callsign: myCallsign,
+    exp: EXP,
+    tune: TUNE
   }));
   same(rejected.devSquads, {}, 'array payload must not replace DEV_SQUADS');
   assert(rejected.dockSide === 'right', 'invalid dock side must use shipped default');
@@ -245,6 +316,27 @@ function same(actual, expected, message) {
   assert(typeof rejected.generatedClientId === 'string' && rejected.generatedClientId.length > 0, 'missing client id did not get a best-effort replacement');
   assert(rejected.savedRoom === null, 'expired room survived its TTL');
   assert(rejected.callsign === '', 'off-list callsign was accepted');
+  assert(rejected.exp._lar1 === 1 && rejected.exp.liveArmor === true && rejected.exp.triShapes === true, 'malformed EXP did not recover through defaults, baked flags, and _lar1');
+  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(rejected.tune[key] === 1, `malformed TUNE did not recover through ${key}`);
+
+  const rawShare = await page.evaluate(() => {
+    const NativeDate = Date;
+    globalThis.Date = class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : ['2026-08-24T12:34:56.000Z'])); }
+      static now() { return NativeDate.parse('2026-08-24T12:34:56.000Z'); }
+    };
+    localStorage.clear();
+    localStorage.setItem('hsl_raw_json', ' { "x" : 1 } ');
+    localStorage.setItem('hsl_raw_number', '01');
+    localStorage.setItem('not_hsl', 'excluded');
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value(payload) { globalThis.__sharedText = payload.text; return Promise.resolve(); }
+    });
+    shareShapes();
+    return { text: globalThis.__sharedText, bid: BUILD_ID };
+  });
+  assert(rawShare.text === `HSL SHAPES EXPORT\n{"bid":${rawShare.bid},"t":"2026-08-24T12:34:56.000Z","store":{"hsl_raw_json":" { \\"x\\" : 1 } ","hsl_raw_number":"01"}}`, 'shareShapes no longer exports exact raw hsl_* bytes');
 
   await page.addInitScript(() => {
     if (!location.search.includes('throwStorage=1')) return;
@@ -269,7 +361,9 @@ function same(actual, expected, message) {
     onboardingSeen: onboardingSeen(),
     clientId: myClientId(),
     savedRoom: mpSavedRoom(),
-    callsign: myCallsign
+    callsign: myCallsign,
+    exp: EXP,
+    tune: TUNE
   }));
   same(unavailable.uset, { autoReady: false, ordersSec: 20 }, 'unavailable storage must clone USET defaults');
   assert(unavailable.dockSide === 'right' && unavailable.muted === false && unavailable.pro === false, 'unavailable storage did not fall back safely');
@@ -280,9 +374,11 @@ function same(actual, expected, message) {
   same(unavailable.record, { games: 0, w: 0, l: 0, kills: 0, lost: 0, bestWave: 0, streak: 0, bestStreak: 0 }, 'unavailable storage must fall back to record defaults');
   assert(typeof unavailable.clientId === 'string' && unavailable.clientId.length > 0, 'unavailable storage must still return a best-effort session client id');
   assert(unavailable.savedRoom === null && unavailable.callsign === '', 'unavailable storage did not safely drop saved multiplayer identity');
+  assert(unavailable.exp._lar1 === 1 && unavailable.exp.liveArmor === true, 'unavailable storage did not recover EXP migrations in memory');
+  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(unavailable.tune[key] === 1, `unavailable storage did not recover ${key} in memory`);
 
   assertNoPageErrors(errors);
-  console.log('PASS storage adapter simple-preference integration');
+  console.log('PASS storage adapter persistence integration');
 }))().catch(error => {
   console.error(error);
   process.exitCode = 1;
