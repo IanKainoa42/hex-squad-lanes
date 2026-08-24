@@ -4506,3 +4506,87 @@ So the bitmap handoff that measured **142× faster** in Chrome on an M2 Ultra is
 Draw with the lens off: **1.67ms**. Regression: 850 frames across 6-FFA TDM, 6-FFA Rover, turn-based and CTF — zero exceptions.
 
 The honest way to have this effect for real is the world rendering in WebGL natively, so the pixels never make the trip. That is a renderer rewrite, not a tuning pass, and it is a decision rather than a task.
+
+## The renderer rewrite, part 1 — a WebGL world layer behind `EXP.glRender`
+
+"Rewrite the renderer" got a measurement first, because the whole plan rested on one
+unverified number: whether tessellating geometry in JS and feeding WebGL beats Canvas2D's
+native rasteriser **on the phone**. Canvas2D does the whole world in ~1.4ms of C++; a JS
+replacement that costs 5ms would have been thousands of lines spent making the game slower.
+
+**Three device runs to get one trustworthy number, and the first two were unreadable.**
+iOS clamps `performance.now()` to exactly **1.000ms**. Run 1 timed single frames and returned
+`7/7/5/2/2/2/0/0` — every value a whole integer. Run 2 batched a fixed 24 frames, but the fast
+GL paths only filled a 2ms window, so `webgl rebuild` came out *faster* than the JS tessellation
+it contains, an arithmetic impossibility that is the tell for a quantised read. Run 3 sized each
+batch to a 60ms+ window.
+
+**Then the per-frame GL numbers turned out to be void anyway: `gl.finish()` does not
+synchronise on iOS WebKit.** Those windows timed command submission, not rendering — the same
+failure that produced the fake "3.26ms lens" in build 293. The measurement that survives is the
+one that needs no flush, real animation frames through the compositor, on Ian's phone at
+**2.92 Mpx (2x the game canvas)**:
+
+```
+display cap             17.00 ms = 58.8 fps
+canvas2d only (today)   17.00 ms = 58.8 fps
+GL board + 2D text      17.00 ms = 58.8 fps
+GL + text + LENS max    17.00 ms = 58.8 fps
+```
+
+Against 13fps for the shipped Canvas2D pixel lens on that same phone. The arithmetic
+reconciles independently: device logs gave upload 35-47ms + composite 4-9ms inside a 65-70ms
+frame, leaving ~15-20ms of world render; at k=1.2 the oversized buffer is (2.2)^2 = 4.8x the
+pixels, so a ~3-4ms base render x 4.8 lands in that window. GL deletes the upload entirely.
+
+**Shape: a Canvas2D-compatible shim, not a call-site rewrite.** `app/www/js/gl-renderer.js`
+answers to the same method names `ctx` does, so the ~83KB world layer draws in the coordinates
+it always used and never learns the backend changed — which also keeps the diff small in a file
+another agent commits to hourly. `#glcv` is a second canvas in the SAME grid cell as `#cv`, so
+both get the identical fitted box with no absolute positioning to keep in sync. GL holds the
+world; the 2D canvas becomes a transparent overlay for screen-space UI and queued text. Text
+stays unbent on purpose — glyphs have to stay readable — but its POSITION is warped in JS to
+mirror the vertex shader, or labels drift off the troopers they name.
+
+**The lens is now a vertex displacement, and it is flat in k**: 1.97ms at k=0 -> 2.15ms at
+k=1.2, measured across the whole dial. Verified against the shipped pixel lens on a frozen
+frame: mean 6.07/255, 1.9% of pixels, the residual being resampling blur the GL path does not
+have — it should look *sharper*. The warp geometry is exact: 0px movement out to 0.69·DR, then
+18.8 -> 152 -> 423px inward at the rim. Flat centre, quadratic rim bend, as specified.
+
+**Five defects that only full game frames exposed, none of which a synthetic scene would
+have caught:**
+
+- **`Path2D` was ignored.** Walls, being interiors and the reach outline all paint via
+  `ctx.fill(path)`, and a native Path2D is opaque — so the shim filled whatever path was
+  current and every hex rendered as wall art. Fixed with a Path2D **subclass**: it still *is*
+  a real Path2D, so Canvas2D is untouched, it just also records its commands for replay.
+- **`clip()` was a no-op, and that is an information LEAK, not a cosmetic bug.** The world
+  layer's one clip is the fringe-sighting mask — a partially spotted enemy is shown only where
+  you actually hold their body. Without it the whole enemy renders from a sliver. Implemented
+  as a union of up to 8 discs in the fragment shader (the mask is a hex centre plus six
+  directions, max 7). Any other clip shape is refused loudly rather than ignored.
+- **Sub-pixel strokes were clamped to a minimum WIDTH**, which draws them solid. Canvas2D
+  paints a 0.4px line as 1px at 40% coverage. The wall shard seams are deliberately thin
+  (~2.5px in a ~7px band) and came out as bright bars across every wall. Now: hold the width
+  at 1px and scale alpha.
+- **`lineDashOffset` was stored and never applied**, freezing the marching-ants lane animation.
+- **Text scaled by rewriting "9px" to "20.35px" is a different glyph run** — hinting and
+  spacing differ, so centred labels rendered visibly wider. Now scaled by transform.
+
+Plus `globalCompositeOperation:'lighter'` (what makes a bolt read as a glow) via ordered blend
+ranges, and real gradient paint for fills and strokes. A multi-stop gradient FILL needs
+subdivision, not per-vertex colour: `t` is linear in space so barycentric interpolation carries
+it exactly, but colour is piecewise-linear *in* `t`, so interpolating between two vertices jumps
+clean over any stop between them — a three-stop ramp across a rect measured 57.68% of pixels
+wrong, now 0.00%.
+
+State: A/B vs Canvas2D passes 12 scenes; on live game frames solid mismatched pixels are down
+from 43.6% of the canvas to ~0.1% in 11 small clusters; 600 frames of live combat with zero
+render faults; ~41-51k triangles in ONE draw call. **Default is OFF** (`EXP.glRender:false`)
+and nothing has shipped. Remaining before it could: the last 0.1% of pixels, shadowBlur (6 sites,
+currently ignored), GL context-loss recovery (it falls back to 2D but never retries), and a real
+device pass on the actual game rather than a synthetic scene.
+
+**Measurement rule earned here, the hard way: never time GL work with a timer around GL calls.**
+`gl.finish()` lies on iOS. Drive real frames and read the frame interval.
