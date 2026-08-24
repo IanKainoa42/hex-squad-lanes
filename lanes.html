@@ -124,6 +124,8 @@
   #battle{background:#0a1020}
   .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;background-color:#0a1020;padding-bottom:calc(58px + var(--sab));
     background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="46" height="80" viewBox="0 0 46 80"><g fill="none" stroke="%2322d3ee" stroke-opacity=".05"><polygon points="23,1 45,13 45,39 23,51 1,39 1,13"/><polygon points="23,53 45,65 45,91 23,103 1,91 1,65"/></g></svg>');background-size:46px 80px}
+  .stage>canvas{grid-area:1/1}
+  #glcv{pointer-events:none;background:transparent}
   canvas{display:block;aspect-ratio:800 / 760;width:auto;height:auto;max-width:100%;max-height:100%;touch-action:none;cursor:crosshair}   /* AR-preserving fit inside the .stage grid -- adaptCanvasResolution() overrides aspect-ratio to the live backing store; never stretch */
   .pod{position:absolute;z-index:12;display:flex;align-items:center;gap:8px;padding:6px 10px;text-shadow:0 1px 5px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.7)}   /* THE BOARD IS THE STAGE (Ian 2026-08-03: "the map itself is what everything is built around ... right now it doesn't feel like the map is the main focus"). Every status panel used to be an opaque bordered card, so the board read as ONE CARD IN A STACK OF SIX rather than the thing the app is about. Cards are gone across the HUD -- status is now text sitting directly on the board, held legible by a double drop-shadow instead of a filled container (the .event-feed rule below has always worked this way; the rest of the HUD now matches it). Buttons inside a pod keep their own .btn/.icon-btn chrome -- an affordance you press still needs an edge; a label you read does not. */
   #phasePod{top:calc(10px + var(--sat));left:calc(10px + var(--sal))}
@@ -555,6 +557,7 @@
   }
 </style>
 <script src="build-info.js"></script>
+<script src="js/gl-renderer.js"></script>
 <script src="peerjs.min.js"></script>
 <script src="js/objective-ledger.js"></script>
 <script src="js/storage.js"></script>
@@ -665,7 +668,7 @@
 
 <!-- ===================== BATTLE — full-bleed board, HUD as overlay pods ===================== -->
 <div id="battle">
-  <div class="stage" id="stage"><canvas id="cv" width="800" height="760"></canvas><div id="rrRoleFlash"></div></div>
+  <div class="stage" id="stage"><canvas id="glcv" width="800" height="760" aria-hidden="true"></canvas><canvas id="cv" width="800" height="760"></canvas><div id="rrRoleFlash"></div></div>
   <div id="cineFade"></div>
   <div id="tutorialHud" role="status" aria-live="polite">
     <div class="tutorial-head"><span class="tutorial-kicker">FIRST CONTACT · ZOMBOIDS</span><button class="tutorial-skip" id="tutorialSkip">Skip</button></div>
@@ -1018,6 +1021,12 @@ function adaptCanvasResolution(){
   cvEl.style.maxHeight = '';
   cvEl.style.width = Math.round(fitW) + 'px';
   cvEl.style.height = Math.round(fitH) + 'px';
+  const glEl = document.getElementById('glcv');   /* THE GL BOARD MUST TRACK #cv EXACTLY -- same fitted CSS box AND same backing store. A half-pixel disagreement here puts the world layer and the HUD on two different grids, which reads as everything being subtly out of register rather than as a sizing bug. */
+  if(glEl){
+    glEl.style.aspectRatio = ''; glEl.style.maxWidth = ''; glEl.style.maxHeight = '';
+    glEl.style.width = Math.round(fitW) + 'px';
+    glEl.style.height = Math.round(fitH) + 'px';
+  }
   if(cvEl.width !== newCW || cvEl.height !== newCH){
     CW = newCW; CH = newCH;
     cx = Math.round(CW / 2); cy = Math.round(CH / 2);
@@ -1064,7 +1073,7 @@ settings.myColor=store.readNumber('hsl_mycolor',settings.myColor,v=>Number.isInt
 function saveCustomSquad(){store.writeJSON('hsl_custom',settings.customSquad);}   // tempo is the march pace in ms/hex. Player-issued moves sprint for the first two hexes at tempo/2, then settle into this march pace.
 /* ===================== EXPERIMENTS — default-OFF sandbox toggles (branch exp/triangle-beings) ===================== */
 /* TURN-BASED RULE (Ian 2026-08-02): every participating player permanently receives a three-action team pool, and the simultaneous planning round has one 20-second deadline. Online, the host owns that deadline so an idle or disconnected peer cannot stall the match; all participants exhausting their action pools can still end it earlier. */
-const EXP_DEFAULTS={shapeSheet:false,slingshotAim:false,shardArmor:true,triShapes:true,varSize:true,wedgeCover:true,shieldWall:true,freeAim:true,liveArmor:true,hingeArmor:true,perfHud:false};   /* lineFire (Ian 2026-07-28: "I wanted it to be more line specific. So if it misses the person on a hex, it keeps going... targeting the lines should dictate whether it hits you or not. Not like a randomizer.") -- real-time shots are PHYSICAL RAYS: no hit roll, the bolt flies the exact aim line at full weapon range and the FIRST enemy body it reaches takes the shard-geometry resolution; step off the line and it sails past you into whoever is behind. Default ON; toggle off to A/B against the old probability model. */   /* liveArmor GRADUATED 2026-07-19 (Ian: "I like this and I think it's here to stay") -- merged from exp/live-armor-ring and ON by default. Still panel-toggleable rather than baked into EXP_BAKED, because the dials are live and turning it off is the fastest way to A/B the feel. liveArmor (2026-07-19, exp/live-armor-ring): the outer plates come OFF the class silhouette and ride a free-spinning 12-slot bearing. Requires shardArmor. */   /* freeAim GRADUATED to core 2026-07-18 (Ian: "the free aim should be locked in") -- analog continuous aim is the intended default control scheme; baked ON (see EXP_BAKED) and pulled from the EXP panel. */   /* shardArmor (core-kill shape/armor combat) is DEFAULT ON 2026-07-13 (Ian: "the shapes and shape sheet should be the default -- a pretty fair fight"). Still toggleable in the panel; not baked. */   /* GRADUATED 2026-07-12 (Ian): triangle beings, class silhouettes, wedge cover, shield wall, shard fire and shards-only are THE game now -- not experiments. wedgeRotate/hexStack removed (they were panel stubs with zero code reads -- hexStack "never worked" because it was never wired; stacking stays on the someday list). wedgeGrid overlay retired. */
+const EXP_DEFAULTS={glRender:false,shapeSheet:false,slingshotAim:false,shardArmor:true,triShapes:true,varSize:true,wedgeCover:true,shieldWall:true,freeAim:true,liveArmor:true,hingeArmor:true,perfHud:false};   /* lineFire (Ian 2026-07-28: "I wanted it to be more line specific. So if it misses the person on a hex, it keeps going... targeting the lines should dictate whether it hits you or not. Not like a randomizer.") -- real-time shots are PHYSICAL RAYS: no hit roll, the bolt flies the exact aim line at full weapon range and the FIRST enemy body it reaches takes the shard-geometry resolution; step off the line and it sails past you into whoever is behind. Default ON; toggle off to A/B against the old probability model. */   /* liveArmor GRADUATED 2026-07-19 (Ian: "I like this and I think it's here to stay") -- merged from exp/live-armor-ring and ON by default. Still panel-toggleable rather than baked into EXP_BAKED, because the dials are live and turning it off is the fastest way to A/B the feel. liveArmor (2026-07-19, exp/live-armor-ring): the outer plates come OFF the class silhouette and ride a free-spinning 12-slot bearing. Requires shardArmor. */   /* freeAim GRADUATED to core 2026-07-18 (Ian: "the free aim should be locked in") -- analog continuous aim is the intended default control scheme; baked ON (see EXP_BAKED) and pulled from the EXP panel. */   /* shardArmor (core-kill shape/armor combat) is DEFAULT ON 2026-07-13 (Ian: "the shapes and shape sheet should be the default -- a pretty fair fight"). Still toggleable in the panel; not baked. */   /* GRADUATED 2026-07-12 (Ian): triangle beings, class silhouettes, wedge cover, shield wall, shard fire and shards-only are THE game now -- not experiments. wedgeRotate/hexStack removed (they were panel stubs with zero code reads -- hexStack "never worked" because it was never wired; stacking stays on the someday list). wedgeGrid overlay retired. */
 const EXP_BAKED=['triShapes','varSize','wedgeCover','shieldWall','freeAim','hingeArmor','shardArmor','liveArmor'];   /* shardArmor + liveArmor GRADUATED 2026-08-08 (Ian: "live armoring and shard combat is permanent now, so we should remove that from the experiments"). They were the last two flags the whole combat model actually depends on -- core-kill resolution, the 12-plate ring, the deflect, the spin, the crush arc and every exposure read are written against them being ON, and a device with either switched off has been playing a game nobody tests. Forced on and pulled out of the EXP panel; the liveArmorOn()/EXP.shardArmor readers stay put, since a baked flag is still read, just never false. */   /* hingeArmor GRADUATED 2026-08-05 (Ian: "it should be baked in, and it should not be part of the experience anymore") -- plates bolted to the class silhouette are the armour model now, forced on and pulled out of the EXP panel. */   /* freeAim GRADUATED 2026-07-18 (Ian: "the free aim should be locked in") -- analog continuous aim is THE control scheme now, forced on + removed from the EXP panel. */   /* shardOnly DE-baked 2026-07-12 (Ian: "I think I like the bullets better") -- back in the panel, default off, bolts carry the shot again with the lit lanes as accent */
 function mergeLegacyStoredObject(saved,defaults){if(saved==null||typeof saved!=='object'||Array.isArray(saved))return defaults;const proto=Object.getPrototypeOf(saved);return proto===Object.prototype||proto===null?{...defaults,...saved}:defaults;}
 let EXP=store.readJSON('hsl_exp',EXP_DEFAULTS,{mergeDefaults:mergeLegacyStoredObject});
@@ -1145,7 +1154,7 @@ const TUNE_META=[['lensK','Camera — edge lens strength',0,1.2,0.05,'How hard t
   ['aimLooseMul','Aim cone — just moved / just turned',0.5,4,0.05,'HOW WIDE the same trooper shoots at its WORST: firing the instant it plants after a move, or right after slewing its gun across to a new facing. Multiplies the same base cone, so 1.51 is a group roughly three times the tight end. The pair of dials IS the whole feel, and the gap between them is what makes repositioning a real cost: a narrow gap means you can walk into contact for free, a wide gap means the trooper you moved last is the one you should not be relying on this second.'],
   ['steadyS','Steady-up seconds after stopping',0,4,0.05,'Seconds a trooper must stand still and hold its facing before it is fully settled and shoots at the tight cone. Reset by a step or a real facing swing; a slow tracking adjustment does not count. Deliberately does NOT apply WHILE marching — the existing move-and-shoot accuracy penalty already owns that case, and stacking both would punish moving twice. This is only the window right AFTER you plant, which is exactly when a repositioning trooper is most likely to be shot at. Since troopers autofire on sight, this dial is really asking "how much does walking into a fight cost me versus letting it come to me" — the one spread lever whose answer is a move you actually make. 0 = off, plant and shoot at full precision instantly.'],['ringWarnS','Ring collapse — warning (s)',3,40,1,'How many seconds the outer ring blinks orange BEFORE it starts falling. Since 2026-08-17 this blink is the only warning the collapse gets -- the regroup pause that used to announce it is gone (Ian: "there shouldn\'t be a warning. The only warning should be the orange blinking ring on the outside, but you should be able to play through") -- and standing on the ring when it goes is now fatal rather than a shove inward. So this dial IS the fairness budget of the whole mechanic: how long you get to notice and walk off the edge. Default 15 is the number it always warned for. The AI already treats a warning hex as strongly undesirable, so lowering this punishes bots too, not just you.'],['ringCollapseS','Ring collapse — duration (s)',4,40,1,'How long the ring takes to crumble hex-by-hex around the circle once it starts, at full arena size; it tightens 2.5s per shrink down to a 6s floor, so late-match rings always go faster. Deliberately defaulted to the 15s the old regroup window used, so moving the collapse into live combat did not silently re-pace it. Shorter = a scramble you can lose troopers to; longer = a rolling hazard you fight around, and since combat never stops now, the collapse overlaps the first part of the next wave either way.']];
 function saveExp(){store.writeJSON('hsl_exp',EXP);}
-const EXP_META=[['shapeSheet','Shape sheet','Editable: tap 24-shard pieces (rim / core) to reshape each class silhouette'],['slingshotAim','Slingshot aim','Pull back from your trooper and release to manually aim & fire (slingshot / pull-back offensive shooting)'],['perfHud','Perf HUD','Live frame cost readout on the board: SIM ms · DRAW ms · fps. Turn on when the game feels slow so the numbers say which half is hurting.']];
+const EXP_META=[['glRender','GPU board','Render the world layer on the GPU instead of the 2D canvas. Makes the edge lens cost nothing; text and HUD stay on the 2D layer above.'],['shapeSheet','Shape sheet','Editable: tap 24-shard pieces (rim / core) to reshape each class silhouette'],['slingshotAim','Slingshot aim','Pull back from your trooper and release to manually aim & fire (slingshot / pull-back offensive shooting)'],['perfHud','Perf HUD','Live frame cost readout on the board: SIM ms · DRAW ms · fps. Turn on when the game feels slow so the numbers say which half is hurting.']];
 /* class SIZE is no longer a 1-6 wedge table -- it's the authored silhouette itself (BODY_ART), measured on the full 24-piece scale: sniper carries 6 of 24 pieces, shield 22 of 24. Bigger art = bigger target, automatically, through per-piece exposure sampling. */
 /* Per-class silhouette. Each class picks an AIM MODE and a set of wedge OFFSETS:
    aim:'side'   -> anchored on a wedge center, fires out a flat hex EDGE. offset 0 = the faced wedge; +/- = neighbors.
@@ -5817,18 +5826,84 @@ function drawWarpFx(now,vis){if(!warpFx.length)return;ctx.save();ctx.lineCap='ro
   ctx.restore();compactFx(warpFx,w=>now-w.t<Math.max(w.life||160,360));}
 let _drawThrew=0;   /* one-shot latch so a throwing frame logs its real stack ONCE instead of 60x/sec */
 function _guard(label,fn){const _m=ctx.getTransform();try{fn();}catch(e){ctx.setTransform(_m);if(!_drawThrew){_drawThrew=1;console.error('draw stage "'+label+'" threw:',e);try{lastEvent='RENDER FAULT · '+label+' · '+((e&&e.message)||e);}catch(_){}}}}   /* ===== ONE BAD STAGE MUST NOT BLANK THE BOARD (Ian 2026-08-04, build 191: "NOW I CANT SEE MY TROOPERS AT ALL, BUT THE ZOOM BUG IS FIXED"). 189 stopped a throw from wrecking the camera, but the whole world draw was still ONE try block, so a throw in an early decoration -- the Rover / CTF end-zone overlay sits ~40 lines into drawWorld, well BEFORE the unit loop -- skipped every trooper for that frame. Deaths and respawns flip the offending state in and out, which is why they "pop in and out every two seconds". Each stage now fails alone. Restores the transform BY VALUE rather than touching the save stack, because a blind restore() here would pop draw()'s own camera save and leave every later stage drawing in screen space; leaked stack depth is unwound at the top of the next frame instead. The label is surfaced in the event feed as well as the console -- on an iPad there is no console to read, and the label alone names the failing stage. */
-function draw(){if(_inSim){_forceDraw=true;return;}   /* A REPAINT ASKED FOR FROM INSIDE THE SIM IS A REPAINT REQUEST, NOT A REPAINT. loop() runs updateSim and then draws the same frame, so every draw() the combat code fires mid-tick is redundant work at full board cost -- and it is charged to _perfSim, which is why "SIM 10ms" read as a sim problem. Coalesced onto _forceDraw, which the frame loop already honours, so a paused board still repaints on the very next animation frame. Outside the sim (every input handler) draw() is untouched and still paints immediately. */
+
+/* ===== GL WORLD LAYER =====
+   The world stages render into #glcv (WebGL) instead of #cv (2D), and #cv keeps
+   only screen-space UI plus the text the GL layer queued. Nothing inside
+   drawWorld/drawUnit/drawRing/the FX stages changes: HSLGfx answers to the same
+   method names ctx does, so they draw in the coordinates they always used.
+   The lens becomes a vertex displacement in that backend -- flat in k, where
+   bending PIXELS cost ~7ms per megapixel of buffer on iOS at any k (measured on
+   device; the shipped Canvas2D lens runs at 13fps, this holds 60). */
+let _gfx=null,_gfxTried=false,_glSaved=null;
+function glGfx(){
+  if(_gfxTried) return (_gfx && !_gfx.lost()) ? _gfx : null;
+  _gfxTried=true;
+  try{ const el=document.getElementById('glcv'); if(el && window.HSLGfx) _gfx=window.HSLGfx.create(el); }catch(e){ _gfx=null; }
+  try{ console.log('[GL] world backend '+(_gfx?'ready':'UNAVAILABLE - staying on canvas2d')); }catch(e){}
+  return _gfx;
+}
+function glWarpPt(x,y,k){   /* MUST MIRROR THE VERTEX SHADER EXACTLY. Text lives on the flat 2D layer, so its POSITION has to be bent in JS or every label drifts off the trooper it names as the lens comes on. */
+  const DR=lensDR()||1, flat=lensFlat(), dx=x-CW/2, dy=y-CH/2, rd=Math.hypot(dx,dy);
+  if(rd<=0) return [x,y];
+  const u=Math.max(0,Math.min(1,(rd/DR-flat)/Math.max(1-flat,1e-4)));
+  const f=1/(1+k*u*u);
+  return [CW/2+dx*f, CH/2+dy*f];
+}
+function drawGlText(q,k){
+  if(!q||!q.length) return;
+  const bend=k>0.002;
+  ctx.save();
+  for(const t of q){
+    let x=t.x, y=t.y;
+    if(bend){ const w=glWarpPt(x,y,k); x=w[0]; y=w[1]; }
+    /* SCALE THE TEXT BY TRANSFORM, NOT BY REWRITING THE FONT SIZE. Rewriting
+       "9px" to "20.35px" is not the same glyph run: hinting and letter spacing
+       differ, so a centred label came out visibly wider than the 2D build drew
+       it. Anchoring the transform at the text's own position and drawing at the
+       origin reproduces exactly what Canvas2D did under the camera transform,
+       and lets lineWidth stay in the user units the call site wrote. */
+    const sc=t.scale||1;
+    ctx.setTransform(sc,0,0,sc,x,y);
+    ctx.globalAlpha=t.alpha;
+    ctx.font=t.font;
+    ctx.textAlign=t.align; ctx.textBaseline=t.base;
+    if(t.stroke && typeof t.stroke==='string'){ ctx.strokeStyle=t.stroke; ctx.lineWidth=t.lw||1; ctx.strokeText(t.t,0,0); }
+    if(t.fill && typeof t.fill==='string'){ ctx.fillStyle=t.fill; ctx.fillText(t.t,0,0); }
+  }
+  ctx.restore();
+  ctx.setTransform(1,0,0,1,0,0);
+}
+function glBegin(k){
+  const g=glGfx(); if(!g) return false;
+  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,CW,CH);   /* the 2D canvas is now a TRANSPARENT overlay -- clear it whole or last frame's HUD stays painted over the live board */
+  g.begin(CW,CH, k>0.002?{k:k,flat:lensFlat(),dr:lensDR()}:null);
+  _glSaved=ctx; ctx=g;
+  return true;
+}
+function glEnd(k){
+  const g=_gfx; if(!_glSaved||!g) return;
+  ctx=_glSaved; _glSaved=null;   /* BACK ON THE REAL CANVAS BEFORE ANYTHING ELSE DRAWS, same rule the lens buffer follows: a stage that threw must not leave the renderer pointed at the wrong target for the rest of the session */
+  const st=g.end();
+  _lensPath=(k>0.002?'gl+lens ':'gl ')+(st.tris|0)+'t/'+(st.draws|0)+'d';   /* rides the existing perf HUD field, so triangle and draw-call counts show up without touching the HUD line */
+  drawGlText(g.textQueue(),k);
+}
+function draw(){if(_inSim){_forceDraw=true;return;}
+  if(_glSaved){ctx=_glSaved;_glSaved=null;}   /* last frame died inside the GL world layer: take the renderer back off it before the unwind below, which is there to drop saves leaked on the REAL canvas */   /* A REPAINT ASKED FOR FROM INSIDE THE SIM IS A REPAINT REQUEST, NOT A REPAINT. loop() runs updateSim and then draws the same frame, so every draw() the combat code fires mid-tick is redundant work at full board cost -- and it is charged to _perfSim, which is why "SIM 10ms" read as a sim problem. Coalesced onto _forceDraw, which the frame loop already honours, so a paused board still repaints on the very next animation frame. Outside the sim (every input handler) draw() is untouched and still paints immediately. */
   for(let _r=0;_r<8;_r++)ctx.restore();   /* unwind any save() a throwing stage leaked last frame -- restore() on an empty stack is a spec no-op, and at the top of a frame the stack SHOULD be empty, so this can only ever remove garbage */
   ctx.setTransform(1,0,0,1,0,0);   /* ===== THE RUNAWAY-ZOOM FIX (Ian 2026-08-04: "a weird, very strange Zoom bug that glitches out and really breaks the whole thing ... zooms in way too far into the map, I can't even see anything"). ROOT CAUSE, measured live in-browser 2026-08-04: draw() used to START at whatever transform the previous frame left behind. Any throw inside the drawWorld() group below (observed: COLORS[team].c on a team index that is undefined or -1 -- COLORS has exactly 6 entries) escaped past the inner ctx.save() calls that had already run, so one save() was LEAKED per throw. The next frame's save()+scale(cam.z) then stacked on top of the leaked camera transform, and the effective zoom multiplied by cam.z EVERY time: 1.5, 2.25, 3.375, 5.06, 7.59... The board flew off-canvas at 1.5^5 = 7.59375x with the HUD (plain DOM) still sitting at normal size, which is exactly "only the board zooms". It never recovered because nothing ever reset the transform. Diagnosed WRONG twice as native WKWebView pinch-to-zoom -- it is not a touch bug at all, it reproduces in desktop Chrome, and the three-layer gesture kill shipped in build 188 could not have helped. Resetting to identity here makes the compounding structurally impossible whatever throws, and also guarantees the clearRect below actually clears the whole canvas rather than a transformed sub-rect (that partial clear is why the very bottom strip of the board kept showing stale pixels). */
   if(_lensSaved){ctx=_lensSaved.ctx;_lensSaved=null;for(let _r=0;_r<8;_r++)ctx.restore();ctx.setTransform(1,0,0,1,0,0);}   /* last frame died mid-lens: take the renderer back off the buffer before drawing anything */
-  const _lk=stepLens(),_lensOn=_lk>0.002;if(!_lensOn)_lensPath='off';
+  const _lk=stepLens();
+  const _glOn=!!(EXP.glRender&&glGfx()&&glBegin(_lk));   /* GL AND THE PIXEL LENS ARE MUTUALLY EXCLUSIVE. The GL path bends geometry in the vertex shader, so it needs no oversized buffer and no upload -- the two must never both run, or the world gets warped twice. */
+  const _lensOn=!_glOn&&_lk>0.002;if(!_lensOn&&!_glOn)_lensPath='off';
   if(_lensOn){const buf=lensBuffer();_lensSaved={ctx,mx:(buf.width-CW)/2,my:(buf.height-CH)/2};ctx=_lensCtx;
     ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,buf.width,buf.height);
     ctx.setTransform(1,0,0,1,_lensSaved.mx,_lensSaved.my);}   /* THE WHOLE WORLD LAYER RENDERS INTO THE OVERSIZED BUFFER, offset so screen (0,0) still lands at buffer (mx,my). Every stage below is untouched -- it draws in the same coordinates it always did and never learns the lens exists. The camera, HEXR, centers[] and the wallArt cache all stay exactly as they are, which is the entire reason this is a blit and not a geometry warp. */
-  ctx.clearRect(0,0,CW,CH);const g=ctx.createRadialGradient(cx,cy,40,cx,cy,Math.max(CW,CH)*.62*(_lensOn?lensBufFactor(_lk):1)),_bgd=TUNE.bgDark??0;g.addColorStop(0,_bgd>0?mixHex('#241a48','#0e1730',_bgd):'#241a48');g.addColorStop(1,_bgd>0?mixHex('#120b28','#080d1a',_bgd):'#120b28');/* background keeps some light, purple-shifted */ctx.fillStyle=g;if(_lensOn)ctx.fillRect(-_lensSaved.mx,-_lensSaved.my,_lensBuf.width,_lensBuf.height);else ctx.fillRect(0,0,CW,CH);   /* the backdrop has to reach the buffer's corners, not the screen's -- the surplus band is exactly the part the lens is about to pull into view */   // brightened ~2x from #0e1730/#080d1a (read as near-black on an iPad) -- bgDark (FEEL DIALS, 2026-07-21) blends back toward those exact old values so Ian dials the darkness himself instead of us re-guessing a fixed number
+  ctx.clearRect(0,0,CW,CH);const g=ctx.createRadialGradient(cx,cy,40,cx,cy,Math.max(CW,CH)*.62*((_lensOn||_glOn)?lensBufFactor(_lk):1)),_bgd=TUNE.bgDark??0;g.addColorStop(0,_bgd>0?mixHex('#241a48','#0e1730',_bgd):'#241a48');g.addColorStop(1,_bgd>0?mixHex('#120b28','#080d1a',_bgd):'#120b28');/* background keeps some light, purple-shifted */ctx.fillStyle=g;if(_lensOn)ctx.fillRect(-_lensSaved.mx,-_lensSaved.my,_lensBuf.width,_lensBuf.height);else if(_glOn&&_lk>0.002){const _e=1+_lk;ctx.fillRect(cx-CW*_e/2,cy-CH*_e/2,CW*_e,CH*_e);}else ctx.fillRect(0,0,CW,CH);   /* THE BACKGROUND HAS TO BE DRAWN OVERSIZED UNDER THE GL LENS. The warp pulls geometry INWARD (that is what buys field), so a screen-sized rect would shrink away from its own corners and leave the rim empty. */   /* the backdrop has to reach the buffer's corners, not the screen's -- the surplus band is exactly the part the lens is about to pull into view */   // brightened ~2x from #0e1730/#080d1a (read as near-black on an iPad) -- bgDark (FEEL DIALS, 2026-07-21) blends back toward those exact old values so Ian dials the darkness himself instead of us re-guessing a fixed number
   if(cascadeActive()){const l=doomList(),cnt=cascadeCount();for(let i=0;i<cnt;i++){const k=l[i];if(!_boomed.has(k)){_boomed.add(k);boom(k);}}}else if(!rt.cascading&&_boomed.size)_boomed.clear();   /* explosions derive from the synced clock, so multiplayer joiners see the ring blow too */   /* was `rt.phase!=='regroup'` -- the cascade no longer has a phase of its own, so the live flag is the thing that says "a ring is mid-collapse, keep the already-boomed set" */
   const cam=stepCamera();ctx.save();ctx.translate(cam.sx,cam.sy);ctx.scale(cam.z,cam.z);ctx.translate(-cam.x,-cam.y);
   try{_guard('world',drawWorld);_guard('pickups',drawPickups);_guard('booms',drawBooms);_guard('hitFx',drawHitFx);_guard('plateFx',drawPlateFx);_guard('breachCut',drawBreachCut);_guard('ring',drawRing);}finally{ctx.restore();}
+  if(_glSaved)_guard('glEnd',()=>glEnd(_lk));   /* flush the world layer to the GPU and paint its queued text on the 2D overlay, BEFORE any screen-space UI draws */
   if(_lensSaved){ctx.setTransform(1,0,0,1,0,0);ctx=_lensSaved.ctx;_lensSaved=null;   /* BACK ON THE REAL CANVAS BEFORE ANYTHING ELSE DRAWS. Restored in the same statement that bends the buffer onto it, so a stage that threw above cannot leave the renderer pointed at the buffer for the rest of the session -- that failure mode would blank the game, not just one stage. */
     ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,CW,CH);_guard('lens',()=>lensBlit(_lk));}
   /* everything below here is SCREEN space and deliberately unbent: the shape sheet, press flashes and the perf HUD are UI, not board. */   /* SIX INDEPENDENT STAGES, not one all-or-nothing block. A failure in pickups can no longer cost you the troopers, and vice versa. */   /* CATCH, not just finally (2026-08-04): a bare finally restored only the OUTER save -- every save() the world code had already made when it threw stayed on the stack forever, and an uncaught throw also killed the rest of loop() for that frame. The bounded restore loop unwinds those leaked frames (restore() on an empty stack is a spec no-op, so over-restoring is safe here -- draw() is only ever called from loop() and event handlers, never inside someone else's save). Paired with the setTransform above this makes the runaway zoom unreachable; the console.error is what will name the real thrower next time it fires. */   /* the ring lives in WORLD pixels (centers[]), so it must paint inside the camera transform -- and last, so it sits over the trooper it belongs to */
