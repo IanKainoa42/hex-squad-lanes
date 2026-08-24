@@ -4468,3 +4468,17 @@ Regression: 1900 frames of `updateSim`+`draw`+`renderDock`+`renderEspn`+`renderS
 Build 299 rather than reusing 298: his phone already carries a 298 that does not contain any of this, and the multiplayer mismatch warning is only worth having while the number is honest.
 
 **299 shipped and published.** Upload confirmed by fastlane; archive `public/index.html` is `58edde13…`, byte-identical to `git show HEAD:app/www/index.html`, with `BUILD_ID='299'`, `CFBundleVersion 299`, `SHOW_DOCK=false` and the `transferToImageBitmap` present path all verified *inside the archived payload*. ASC lagged again (still listing 297 several minutes after a confirmed upload — same processing delay as 296; trust the fastlane log, not the listing). Web build published to `cascadeian` after confirming the pre-push live md5 matched that repo's committed copy, and the live URL flipped to `2c7a892a…` matching local `lanes.html` after ~60s of Pages propagation.
+
+## Build 300 — the build says which lens path it is running
+
+Ian, on 299, on his phone: *"it's at 66 milliseconds"* — worse than the 40ms he read on 298. Two builds diagnosed by inference in a row, and inference had already been wrong once (he was reading 298 while I was reasoning about 299; his phone reported `Bundle Version 298` when asked).
+
+`DRAW` alone cannot distinguish the two things that have each cost ~30ms in this renderer: a **slow present path** and a **bigger board**. Removing the dock grew the canvas, and the lens buffer is `(1+k)×` the canvas, so 299's buffer is ~1.5× the area of 298's — if the fast path is *not* live on device, the same stall simply costs more. That is a complete and plausible story for 40 → 66, and so is "the fast path is live and something else regressed". Nothing on screen could tell them apart.
+
+So the build now says it. `_lensPath` records which present path actually ran — **`bmp`** (OffscreenCanvas handed to WebGL via `transferToImageBitmap`, the ~0.07ms one), **`cv`** (shader path but uploading an element canvas, i.e. a full GPU readback), **`band`** (no WebGL at all: 44 clipped `drawImage` annuli, i.e. 44 readbacks in one frame — a performance emergency at a 6.7 Mpx buffer, not a graceful degrade), or **`off`**. The perf HUD carries it along with both sizes: `SIM · DRAW · fps · L:<path> <buffer> c<canvas>`.
+
+And a one-shot `console.log('[LENS] …')` on the first present, because Capacitor bridges the JS console to the native log — so `devicectl device process launch --console` answers "is the fast path live on this phone" directly, instead of asking Ian to read a HUD off his own screen.
+
+Verified locally: path reports `bmp`, buffer 1761×3815 (6.7 Mpx) against an 800×1734 canvas. Note that buffer size — portrait canvas height grew from 1604 to 1734 when the dock's reservation went, and the lens multiplies it.
+
+Local only, no ship. Trio + `lanes.html` synced.
