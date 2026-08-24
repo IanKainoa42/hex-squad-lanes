@@ -159,6 +159,26 @@ test('writeJSON contains serialization-time exceptions', () => {
   assert.equal(storageModule.create(new FakeStorage()).writeJSON('value', value), false);
 });
 
+test('all adapter methods contain storage capability-access exceptions', () => {
+  const inaccessible = new Proxy({}, {
+    get() { throw new Error('storage capability denied'); },
+  });
+  const adapter = storageModule.create(inaccessible);
+  const fallback = { nested: { enabled: true } };
+  const json = adapter.readJSON('settings', fallback);
+  assert.deepEqual(json, fallback);
+  assert.notStrictEqual(json, fallback);
+  assert.notStrictEqual(json.nested, fallback.nested);
+  json.nested.enabled = false;
+  assert.deepEqual(fallback, { nested: { enabled: true } });
+  assert.equal(adapter.readString('title', 'fallback'), 'fallback');
+  assert.equal(adapter.readNumber('count', 7), 7);
+  assert.equal(adapter.writeJSON('settings', { enabled: true }), false);
+  assert.equal(adapter.writeString('title', 'Lanes'), false);
+  assert.equal(adapter.writeNumber('count', 3), false);
+  assert.equal(adapter.remove('settings'), false);
+});
+
 test('typed string and number methods preserve their types and validation rules', () => {
   const backing = new FakeStorage({ title: 'Lanes', count: '12', badNumber: '12ms' });
   const adapter = storageModule.create(backing);

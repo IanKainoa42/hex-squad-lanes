@@ -73,8 +73,9 @@
 
   function create(storage) {
     function get(key) {
-      if (!isKey(key) || storage == null || typeof storage.getItem !== 'function') return null;
+      if (!isKey(key) || storage == null) return null;
       try {
+        if (typeof storage.getItem !== 'function') return null;
         return storage.getItem(key);
       } catch (_) {
         return null;
@@ -82,8 +83,9 @@
     }
 
     function set(key, value) {
-      if (!isKey(key) || storage == null || typeof storage.setItem !== 'function') return false;
+      if (!isKey(key) || storage == null) return false;
       try {
+        if (typeof storage.setItem !== 'function') return false;
         storage.setItem(key, value);
         return true;
       } catch (_) {
@@ -173,8 +175,9 @@
     }
 
     function remove(key) {
-      if (!isKey(key) || storage == null || typeof storage.removeItem !== 'function') return false;
+      if (!isKey(key) || storage == null) return false;
       try {
+        if (typeof storage.removeItem !== 'function') return false;
         storage.removeItem(key);
         return true;
       } catch (_) {
