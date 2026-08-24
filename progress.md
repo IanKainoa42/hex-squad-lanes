@@ -4341,9 +4341,9 @@ Measuring the bar's own `scrollWidth` cannot answer "does this fit": mid-bug it 
 
 **Also fixed, same readout:** the compact tag was `allyName(a).slice(0,2)`, and an allied side's name is "Team 1"/"Team 2"/"Team 3" — so all three sides in a 2v2v2 read the same bare **"TE"**. There is now an `allyTag()` that returns `T1`/`T2`/`T3` for a side and `CY`/`RO`/`AM`/`VI`/`EM`/`CO` for a lone team, matching the `T1:`/`T2:` the Rover phase label uses.
 
-### Verified at 11 viewport sizes × 8 match configurations
+### Verified on the final build at 9 viewport sizes × 9 match configurations
 
-iPhone SE 375×667 · iPhone 15 393×852 · 15 Pro Max 430×932 · the same three in landscape (667×375, 852×393, 932×430) · iPad mini 744×1133 · iPad Pro 11" 1024×1366 · iPad Air landscape 1180×820 · iPad Pro landscape 1366×1024. Configurations covered 6-FFA, 6-2v2v2, 4-2v2 and 1v1 across TDM/Rover/CTF, with both a 3-trooper and a 5-trooper squad (pips are the widest optional element, so the small squad was *not* the worst case), plus multiplayer with presence dots and callsigns.
+iPhone SE 375×667 · iPhone 15 393×852 · 15 Pro Max 430×932 · the same three in landscape (667×375, 852×393, 932×430) · iPad mini 744×1133 · iPad Pro 11" 1024×1366 · iPad Pro landscape 1366×1024. Configurations covered 6-FFA, 6-2v2v2, 4-2v2 and 1v1 across TDM/Rover/CTF, with both a 3-trooper and a 5-trooper squad (pips are the widest optional element, so the small squad was *not* the worst case) and with negative Rover scores, plus multiplayer with presence dots and callsigns. (An earlier intermediate build was swept at 11 sizes including iPad Air landscape 1180×820; that number belongs to a build that no longer exists — the 9 above are the ones re-run against what is committed.)
 
 Every one: **pod spill 0, no clipped tag or score, no pod-to-pod overlap, nothing off-screen, no collision with the phase pod or score pod.** Before: spill 18–30px on all three phone portraits and on 667×375 landscape.
 
