@@ -1,1 +1,1 @@
-globalThis.HSL_BUILD_NUMBER = 304;
+globalThis.HSL_BUILD_NUMBER = 305;
