@@ -97,7 +97,7 @@ The harness starts an ephemeral local server unless `HSL_URL` is explicitly set:
 cd app
 npm run test:unit       # harness and artifact utility tests
 npm run test:smoke      # five focused browser regressions
-npm run test:full       # smoke suite plus ring-collapse completion
+npm run test:full       # smoke suite plus objective-mode and ring-collapse completion
 npm run check           # artifact check, unit tests, smoke suite
 ```
 
