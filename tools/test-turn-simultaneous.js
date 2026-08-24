@@ -41,17 +41,25 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       tbSimReady(); tbSimReady();
       out.roundAp = { opening, afterFirstPass, afterRoundOne, afterRoundTwo: { seat: tb.seat, round: tb.round, ap: units.filter(unit => unit.alive && unit.team === 0).map(unit => unit.tbAp) } };
 
-      // category: action-transition — a real move commits now and survives the handoff to the next seat.
+      // category: action-transition — a real move schedules and completes its own handoff callback.
       const moveFixture = boot();
+      const moveCallbacks = [];
+      gTimeout = (callback, delay) => { moveCallbacks.push({ callback, delay }); return moveCallbacks.length; };
       const firstPath = oneStep(moveFixture.team0), firstDestination = firstPath[1];
       const firstAccepted = tbOrderMove(moveFixture.team0, firstPath);
-      const firstAction = { accepted: firstAccepted, at: units[moveFixture.team0].hex, busy: tb.busy, phase: tb.phase };
-      tbEndTurn();
+      const firstAction = { accepted: firstAccepted, at: units[moveFixture.team0].hex, busy: tb.busy, phase: tb.phase, callbacks: moveCallbacks.length, delay: moveCallbacks[0] && moveCallbacks[0].delay };
+      if (moveCallbacks.length !== 1) throw new Error('Move did not schedule exactly one turn-handoff callback.');
+      moveCallbacks[0].callback();
       const afterHandoff = { seat: tb.seat, round: tb.round, at: units[moveFixture.team0].hex };
-      tbEndTurn();
+      tbSimReady();
+      const afterFullCycle = { seat: tb.seat, round: tb.round };
       const secondPath = oneStep(moveFixture.team0), secondDestination = secondPath[1];
       const secondAccepted = tbOrderMove(moveFixture.team0, secondPath);
-      out.actionTransition = { firstDestination, firstAction, afterHandoff, afterFullCycle: { seat: tb.seat, round: tb.round }, secondDestination, secondAccepted, secondAt: units[moveFixture.team0].hex };
+      const secondCallbacks = moveCallbacks.slice(1);
+      if (secondCallbacks.length !== 1) throw new Error('Second move did not schedule exactly one turn-handoff callback.');
+      secondCallbacks[0].callback();
+      out.actionTransition = { firstDestination, firstAction, afterHandoff, afterFullCycle, secondDestination, secondAccepted, secondAt: units[moveFixture.team0].hex, secondCallbacks: secondCallbacks.length, afterSecondHandoff: { seat: tb.seat, round: tb.round } };
+      gTimeout = () => 0;
 
       // category: free-aim — aim is free and live during the active seat; it must not consume the turn or move the unit.
       const aimFixture = boot();
@@ -92,11 +100,19 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       mpSendInput = originalSend;
       out.guestAuthority = { accepted: guestAccepted, before: guestBefore, after: units[guestFixture.team0].hex, seat: tb.seat, messages };
 
-      // category: protocol-validation — stale tbready payloads and foreign ownership cannot revive the retired plan schema.
+      // category: protocol-validation — stale plans and malformed current paths cannot change host state.
       const protocolFixture = boot({ mpMode: 'host' });
+      tbBeginTurn(1);
       const protocolBefore = { seat: tb.seat, round: tb.round, hasPlans: Object.hasOwn(tb, 'plans') };
       mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbready', plan: [{ ui: protocolFixture.team1, sight: [1, 2] }] });
-      out.protocolValidation = { before: protocolBefore, after: { seat: tb.seat, round: tb.round, hasPlans: Object.hasOwn(tb, 'plans'), phase: tb.phase } };
+      const afterLegacy = { seat: tb.seat, round: tb.round, hasPlans: Object.hasOwn(tb, 'plans'), phase: tb.phase };
+      const protocolUnit = units[protocolFixture.team1], legalProtocolPath = oneStep(protocolFixture.team1);
+      const malformedPath = [protocolUnit.hex, ...Array(tbMoveRange(protocolUnit) + 1).fill(legalProtocolPath[1])];
+      const malformedBefore = { hex: protocolUnit.hex, busy: tb.busy };
+      mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbmove', unit: protocolFixture.team1, path: malformedPath });
+      const malformedAfter = { hex: protocolUnit.hex, busy: tb.busy };
+      mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbmove', unit: protocolFixture.team1, path: legalProtocolPath });
+      out.protocolValidation = { before: protocolBefore, after: afterLegacy, malformed: { before: malformedBefore, after: malformedAfter, steps: malformedPath.length - 1, maxSteps: tbMoveRange(protocolUnit) }, legal: { destination: legalProtocolPath[1], at: protocolUnit.hex, busy: tb.busy } };
 
       // category: retired-surface — former plan/aim controls must not leak into the rendered API or UI.
       const surfaceFixture = boot();
@@ -122,11 +138,15 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(results.actionTransition.firstAction.accepted, true);
   assert.equal(results.actionTransition.firstAction.at, results.actionTransition.firstDestination);
   assert.equal(results.actionTransition.firstAction.busy, true);
+  assert.equal(results.actionTransition.firstAction.callbacks, 1);
+  assert.ok(results.actionTransition.firstAction.delay >= 260);
   assert.equal(results.actionTransition.afterHandoff.at, results.actionTransition.firstDestination);
   assert.deepEqual(results.actionTransition.afterHandoff, { seat: 1, round: 1, at: results.actionTransition.firstDestination });
   assert.deepEqual(results.actionTransition.afterFullCycle, { seat: 0, round: 2 });
   assert.equal(results.actionTransition.secondAccepted, true);
   assert.equal(results.actionTransition.secondAt, results.actionTransition.secondDestination);
+  assert.equal(results.actionTransition.secondCallbacks, 1);
+  assert.deepEqual(results.actionTransition.afterSecondHandoff, { seat: 1, round: 2 });
   assert.deepEqual(results.freeAim.before, { hex: results.freeAim.after.hex, seat: results.freeAim.after.seat, round: results.freeAim.after.round, busy: false });
   assert.equal(results.freeAim.after.focusSource, 'user');
   assert.equal(typeof results.freeAim.after.aimA, 'number');
@@ -139,8 +159,12 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(results.guestAuthority.after, results.guestAuthority.before);
   assert.equal(results.guestAuthority.seat, 0);
   assert.deepEqual(results.guestAuthority.messages.map(message => message.action), ['tbmove', 'tbpass']);
-  assert.deepEqual(results.protocolValidation.before, { seat: 0, round: 1, hasPlans: false });
-  assert.deepEqual(results.protocolValidation.after, { seat: 0, round: 1, hasPlans: false, phase: 'active' });
+  assert.deepEqual(results.protocolValidation.before, { seat: 1, round: 1, hasPlans: false });
+  assert.deepEqual(results.protocolValidation.after, { seat: 1, round: 1, hasPlans: false, phase: 'active' });
+  assert.ok(results.protocolValidation.malformed.steps > results.protocolValidation.malformed.maxSteps);
+  assert.deepEqual(results.protocolValidation.malformed.after, results.protocolValidation.malformed.before);
+  assert.equal(results.protocolValidation.legal.at, results.protocolValidation.legal.destination);
+  assert.equal(results.protocolValidation.legal.busy, true);
   assert.equal(results.retiredSurface.setSightButtons, 0);
   assert.equal(results.retiredSurface.hasPicking, false);
   assert.equal(results.retiredSurface.hasAutoaim, false);

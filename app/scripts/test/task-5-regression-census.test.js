@@ -9,12 +9,12 @@ test('turn regression retains every mapped behavioral category', () => {
   const source = fs.readFileSync(path.join(root, 'tools', 'test-turn-simultaneous.js'), 'utf8');
   const assertions = {
     'round-ap': 'results.roundAp.afterRoundTwo',
-    'action-transition': 'results.actionTransition.secondAt',
+    'action-transition': 'results.actionTransition.firstAction.callbacks',
     'free-aim': 'results.freeAim.after.focusSource',
     timeout: 'results.timeout.explicitPassSeat',
     'host-authority': 'results.hostAuthority.spoofAfter',
     'guest-authority': 'results.guestAuthority.messages.map',
-    'protocol-validation': 'results.protocolValidation.after',
+    'protocol-validation': 'results.protocolValidation.malformed.after',
     'retired-surface': 'results.retiredSurface.setSightButtons'
   };
   for (const [category, outcome] of Object.entries(assertions)) {
