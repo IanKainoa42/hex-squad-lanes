@@ -12,34 +12,13 @@
    - Math.random is seeded so a rerun is comparable.
    - A wiped round REVIVES everyone (wreckNextRound), so "unit is dead" is not a durable signal --
      ring kills are counted as they happen from a wrapped captureUnit, not from a final sweep. */
-const path = require('path');
-
-function loadPlaywright() {
-  const candidates = [
-    process.env.PLAYWRIGHT_MODULE,
-    path.join(process.env.HOME || '', '.codex/skills/develop-web-game/node_modules/playwright'),
-    'playwright'
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try { return require(candidate); } catch (_) {}
-  }
-  throw new Error('Playwright not found. Set PLAYWRIGHT_MODULE to its module directory.');
-}
-
-const { chromium } = loadPlaywright();
-const url = process.env.HSL_URL || 'http://127.0.0.1:8765/app/www/index.html';
+const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
 function assert(value, message) {
   if (!value) throw new Error(message);
 }
 
-(async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  const errors = [];
-  page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
-  page.on('pageerror', e => errors.push(`page: ${e.message}`));
-  await page.goto(url, { waitUntil: 'load' });
+(async () => withGamePage({ viewport: { width: 1280, height: 800 } }, async ({ page, errors }) => {
 
   const r = await page.evaluate(() => {
     /* deterministic RNG so a rerun is comparable */
@@ -165,7 +144,7 @@ function assert(value, message) {
 
   console.log(JSON.stringify(r, null, 2));
 
-  assert(errors.length === 0, `page/console errors:\n${errors.join('\n')}`);
+  assertNoPageErrors(errors);
   assert(r.cascadeRuns > 0, 'the ring never started collapsing in a full TDM match');
   assert(r.shrinkIncs > 0, 'rt.shrink never advanced -- the same ring would cascade forever');
   assert(r.endsUnexplained === 0,
@@ -327,5 +306,5 @@ function assert(value, message) {
   console.log('\nPASS  live lethal ring collapse: '
     + `${r.cascadeRuns} collapses, shrink ${r.shrinkSteps.join('->')}, ${r.ringKills} ring kills, `
     + `0 regroup ticks, 0 paused ticks, match ended wave ${r.maxWave} winner ${r.winner}`);
-  await browser.close();
-})().catch(err => { console.error('FAIL ' + err.message); process.exit(1); });
+  assertNoPageErrors(errors);
+}))().catch(err => { console.error('FAIL ' + err.message); process.exit(1); });

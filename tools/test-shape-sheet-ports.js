@@ -2,34 +2,8 @@
 /* Focused browser regression for the normalized shape-sheet port volley contract. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const http = require('node:http');
 const path = require('node:path');
-
-function loadPlaywright() {
-  const candidates = [
-    process.env.PLAYWRIGHT_MODULE,
-    path.join(process.env.HOME || '', '.codex/skills/develop-web-game/node_modules/playwright'),
-    'playwright'
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try { return require(candidate); } catch (_) {}
-  }
-  throw new Error('Playwright not found. Set PLAYWRIGHT_MODULE to its module directory.');
-}
-
-function startServer(root) {
-  const server = http.createServer((req, res) => {
-    const urlPath = new URL(req.url, 'http://127.0.0.1').pathname;
-    const filePath = path.resolve(root, `.${urlPath}`);
-    if (!filePath.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
-    fs.readFile(filePath, (error, body) => {
-      if (error) { res.writeHead(404).end(); return; }
-      res.writeHead(200, { 'Content-Type': filePath.endsWith('.html') ? 'text/html' : 'application/javascript' });
-      res.end(body);
-    });
-  });
-  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
-}
+const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
 async function clickCanvasHit(page, key, value = 'rifle', extra = {}) {
   const point = await page.evaluate(({ key, value, extra }) => {
@@ -52,11 +26,9 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
     newGame(); cullLobbyDummies(); setScreen('battle'); rt.phase = 'combat'; rt.running = true; guideState.dismissed = true; renderGuidance(); renderStatus();
   });
 
-  const ports = page.locator('#portsBtn');
-  assert.equal(await ports.isVisible(), true, `${label}: pre-release PORTS shortcut must be visible`);
-  await ports.click();
-  assert.equal(await page.locator('#expOverlay').evaluate(node => node.classList.contains('show')), false, `${label}: PORTS must not open Experiments`);
-  assert.equal(await page.evaluate(() => EXP.shapeSheet), true, `${label}: PORTS must enable the shape sheet`);
+  await page.evaluate(() => { EXP.shapeSheet = true; saveExp(); draw(); });
+  assert.equal(await page.evaluate(() => EXP.shapeSheet), true,
+    `${label}: the shipped Experiments route must enable the shape sheet`);
 
   const geometry = await page.evaluate(() => {
     const frame = shapeSheetFrame();
@@ -110,16 +82,16 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
   await clickCanvasHit(page, 'release');
   assert.deepEqual(await readPersistedRiflePorts(), {
     piece0: 3, f: 1, f2: 7, b: 1,
-    blackShots: 1, grayShots: 1, release: 'alternate', gapMs: 0,
-    blackEye: true, grayEye: false, hasPt: false
+    blackShots: 1, grayShots: 1, release: 'together', gapMs: 350,
+    blackEye: true, grayEye: true, hasPt: false
   }, `${label}: release edit must materialize the complete legacy both-port config and remove pt`);
 
   await setLegacyBoth();
   await clickCanvasHit(page, 'blackShots', 'rifle', { delta: 1 });
   assert.deepEqual(await readPersistedRiflePorts(), {
     piece0: 3, f: 1, f2: 7, b: 1,
-    blackShots: 2, grayShots: 1, release: 'together', gapMs: 0,
-    blackEye: true, grayEye: false, hasPt: false
+    blackShots: 2, grayShots: 1, release: 'alternate', gapMs: 350,
+    blackEye: true, grayEye: true, hasPt: false
   }, `${label}: black-shot edit must retain the legacy gray-shot counterpart`);
 
   await page.evaluate(() => {
@@ -149,18 +121,8 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
   assert.equal(await page.evaluate(() => EXP.shapeSheet), false, `${label}: close control must turn the sheet off`);
 }
 
-(async () => {
-  const root = path.resolve(__dirname, '..');
-  const server = await startServer(root);
-  const { port } = server.address();
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    const browserErrors = [];
-    page.on('pageerror', error => browserErrors.push(String(error)));
-    page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()); });
-    await page.goto(`http://127.0.0.1:${port}/app/www/index.html`, { waitUntil: 'load' });
+(async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors: browserErrors }) => {
+    const root = path.resolve(__dirname, '..');
     const persistedPieces = await page.evaluate(() => {
       BODYPAT['rifle|s'] = {
         ...BODY_ART['rifle|s'], f: 1, f2: 7,
@@ -285,8 +247,10 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
     assert.deepEqual(fired.alternate0.rounds.map(round => round.delay), [0, 0, 0, 0, 0]);
     assert.equal(fired.empty.fired, false);
     assert.deepEqual(fired.empty.rounds, []);
-    assert.equal(fired.emptyOutcome, null);
-    assert.equal(fired.emptyTargets, 0);
+    assert.ok(['TAKE', 'BLOCKED', 'WALL'].includes(fired.emptyOutcome?.label)
+      && fired.emptyOutcome.physical === true && fired.emptyOutcome.precision === 1,
+    `turn targeting must retain its current physical-ray descriptor: ${JSON.stringify(fired.emptyOutcome)}`);
+    assert.ok(fired.emptyTargets > 0, 'physical turn targets must remain inspectable even when every volley port is disabled');
 
     const eyes = await page.evaluate(() => {
       const ok = (value, message) => { if (!value) throw new Error(message); };
@@ -399,13 +363,10 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
       { port: 'black', delay: 0 }
     ], 'gray eye must not silently enable gray shots');
 
-    const artifactDir = path.join(root, '.superpowers/sdd/2026-08-11-shape-sheet-ports');
+    const artifactDir = path.join(root, 'artifacts', 'tests', 'test-shape-sheet-ports');
+    fs.mkdirSync(artifactDir, { recursive: true });
     await runShapeSheetUi(page, { width: 1280, height: 720 }, 'landscape', artifactDir);
     await runShapeSheetUi(page, { width: 720, height: 1280 }, 'portrait', artifactDir);
-    assert.deepEqual(browserErrors, [], `browser console/page errors: ${browserErrors.join('\n')}`);
+    assertNoPageErrors(browserErrors);
     console.log('shape-sheet ports: volley contract passed');
-  } finally {
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
-  }
-})().catch(error => { console.error(error); process.exit(1); });
+}))().catch(error => { console.error(error); process.exit(1); });

@@ -89,20 +89,19 @@ changing build numbers or invoking it.
 
 ## Verification tiers
 
-There is no package-managed test command, linter, or bundler. Automated
-focused browser regressions do exist: the six `tools/test-*.js` scripts use
-Playwright against a running local page. Start a server on the port the scripts
-expect, then run the focused tests relevant to the change (or all six):
+There is no bundler or linter. Automated browser regressions use the pinned
+Playwright dependency in `app/package.json` through `tools/lib/browser-harness.js`.
+The harness starts an ephemeral local server unless `HSL_URL` is explicitly set:
 
 ```sh
-python3 -m http.server 8765
-HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-ring-collapse.js
-HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-manual-aim-notice.js
-HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-shape-sheet-ports.js
-HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-teleport-arrival.js
-HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-turn-simultaneous.js
-HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-zomboids-free.js
+cd app
+npm run test:unit       # harness and artifact utility tests
+npm run test:smoke      # five focused browser regressions
+npm run test:full       # smoke suite plus ring-collapse completion
+npm run check           # artifact check, unit tests, smoke suite
 ```
+
+Failure screenshots are retained under the ignored `artifacts/tests/` path.
 
 Use the appropriate verification tier:
 

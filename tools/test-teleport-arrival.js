@@ -2,30 +2,9 @@
 /* Regression for teleport's logical-position/render-position split.
    Start a local server, then run:
    HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-teleport-arrival.js */
-const path = require('path');
+const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
-function loadPlaywright() {
-  const candidates = [
-    process.env.PLAYWRIGHT_MODULE,
-    path.join(process.env.HOME || '', '.codex/skills/develop-web-game/node_modules/playwright'),
-    'playwright'
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try { return require(candidate); } catch (_) {}
-  }
-  throw new Error('Playwright not found. Set PLAYWRIGHT_MODULE to its module directory.');
-}
-
-const { chromium } = loadPlaywright();
-const url = process.env.HSL_URL || 'http://127.0.0.1:8765/app/www/index.html';
-
-(async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  const errors = [];
-  page.on('console', message => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
-  page.on('pageerror', error => errors.push(`page: ${error.message}`));
-  await page.goto(url, { waitUntil: 'load' });
+(async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors }) => {
 
   const result = await page.evaluate(() => {
     const ok = (value, message) => { if (!value) throw new Error(message); };
@@ -81,7 +60,6 @@ const url = process.env.HSL_URL || 'http://127.0.0.1:8765/app/www/index.html';
     return { during, after };
   });
 
-  if (errors.length) throw new Error(errors.join('\n'));
+  assertNoPageErrors(errors);
   console.log(JSON.stringify({ pass: true, result }, null, 2));
-  await browser.close();
-})().catch(error => { console.error(error); process.exit(1); });
+}))().catch(error => { console.error(error); process.exit(1); });

@@ -1,0 +1,24 @@
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
+
+const mode = process.argv[2] || 'smoke';
+const tests = [
+  'test-manual-aim-notice.js',
+  'test-teleport-arrival.js',
+  'test-turn-simultaneous.js',
+  'test-zomboids-free.js',
+  'test-shape-sheet-ports.js'
+];
+
+if (mode === 'full') tests.unshift('test-ring-collapse.js');
+if (mode !== 'smoke' && mode !== 'full') throw new Error(`Unknown browser test mode: ${mode}`);
+
+const root = path.resolve(__dirname, '..', '..');
+for (const test of tests) {
+  const result = spawnSync(process.execPath, [path.join(root, 'tools', test)], {
+    cwd: root,
+    stdio: 'inherit'
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status || 1);
+}

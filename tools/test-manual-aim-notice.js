@@ -3,48 +3,9 @@
    outside the notice cone nor inside the rear blind spot while the body model
    eases toward the new aim. */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const http = require('node:http');
-const path = require('node:path');
+const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
-function loadPlaywright() {
-  const candidates = [
-    process.env.PLAYWRIGHT_MODULE,
-    path.join(process.env.HOME || '', '.codex/skills/develop-web-game/node_modules/playwright'),
-    'playwright'
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try { return require(candidate); } catch (_) {}
-  }
-  throw new Error('Playwright not found. Set PLAYWRIGHT_MODULE to its module directory.');
-}
-
-function startServer(root) {
-  const server = http.createServer((req, res) => {
-    const urlPath = new URL(req.url, 'http://127.0.0.1').pathname;
-    const filePath = path.resolve(root, `.${urlPath}`);
-    if (!filePath.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
-    fs.readFile(filePath, (error, body) => {
-      if (error) { res.writeHead(404).end(); return; }
-      res.writeHead(200, { 'Content-Type': filePath.endsWith('.html') ? 'text/html' : 'application/javascript' });
-      res.end(body);
-    });
-  });
-  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
-}
-
-(async () => {
-  const root = path.resolve(__dirname, '..');
-  const server = await startServer(root);
-  const { port } = server.address();
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    const errors = [];
-    page.on('console', message => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
-    page.on('pageerror', error => errors.push(`page: ${error.message}`));
-    await page.goto(`http://127.0.0.1:${port}/app/www/index.html`, { waitUntil: 'load' });
+(async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors }) => {
     const result = await page.evaluate(() => {
       const ok = (value, message) => { if (!value) throw new Error(message); };
       settings.format = '1v1'; settings.squad = 'trio'; settings.objective = 'tdm';
@@ -187,10 +148,6 @@ function startServer(root) {
       return { paths: paths.length, legacyMs, fastMs };
     });
     assert.ok(sightTrace.fastMs < sightTrace.legacyMs, `Sight wall trace did not improve over nearestHex: ${JSON.stringify(sightTrace)}`);
-    if (errors.length) throw new Error(errors.join('\n'));
+    assertNoPageErrors(errors);
     console.log(JSON.stringify({ pass: true, result, coverPeek, sightTrace }, null, 2));
-  } finally {
-    await browser.close();
-    await new Promise(resolve => server.close(resolve));
-  }
-})().catch(error => { console.error(error); process.exit(1); });
+}))().catch(error => { console.error(error); process.exit(1); });

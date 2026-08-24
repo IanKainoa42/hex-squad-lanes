@@ -2,34 +2,17 @@
 /* Focused browser regression for free-package Zomboids.
    Start a local server, then run:
    HSL_URL=http://127.0.0.1:8765/app/www/index.html node tools/test-zomboids-free.js */
-const path = require('path');
-
-function loadPlaywright() {
-  const candidates = [
-    process.env.PLAYWRIGHT_MODULE,
-    path.join(process.env.HOME || '', '.codex/skills/develop-web-game/node_modules/playwright'),
-    'playwright'
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try { return require(candidate); } catch (_) {}
-  }
-  throw new Error('Playwright not found. Set PLAYWRIGHT_MODULE to its module directory.');
-}
-
-const { chromium } = loadPlaywright();
-const url = process.env.HSL_URL || 'http://127.0.0.1:8765/app/www/index.html';
+const path = require('node:path');
+const fs = require('node:fs');
+const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
 function assert(value, message) {
   if (!value) throw new Error(message);
 }
 
-(async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  const errors = [];
-  page.on('console', message => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
-  page.on('pageerror', error => errors.push(`page: ${error.message}`));
-  await page.goto(url, { waitUntil: 'load' });
+(async () => withGamePage({ viewport: { width: 1280, height: 800 } }, async ({ page, errors }) => {
+  const artifactDir = path.join(__dirname, '..', 'artifacts', 'tests', 'test-zomboids-free');
+  fs.mkdirSync(artifactDir, { recursive: true });
 
   const setup = await page.evaluate(() => {
     setPro(false);
@@ -61,7 +44,7 @@ function assert(value, message) {
   assert(setup.paywallText.includes('Zomboids survival') && !setup.paywallText.includes('Raid, Zomboids'), 'Paywall still sells Zomboids as Pro content');
   await page.locator('[data-group="objective"]').evaluate(element => element.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(450);
-  await page.screenshot({ path: '/tmp/hsl-zomboids-free-setup.png', fullPage: true });
+  await page.screenshot({ path: path.join(artifactDir, 'setup.png'), fullPage: true });
 
   const training = await page.evaluate(() => {
     setPro(false);
@@ -95,7 +78,7 @@ function assert(value, message) {
   assert(training.afterContinue.objective === 'zomboids' && !training.afterContinue.paywallVisible, 'Training graduation changed mode or opened a paywall');
   assert(training.waveTwo === 2 && training.objective === 'zomboids' && training.liveHorde > 0, 'Wave 2 did not launch for a free player');
   assert(training.state.zomboids?.wave === 2, 'Rendered game state does not expose the continuing Zomboids match');
-  await page.screenshot({ path: '/tmp/hsl-zomboids-free-wave2.png', fullPage: true });
+  await page.screenshot({ path: path.join(artifactDir, 'wave2.png'), fullPage: true });
 
   const ordinary = await page.evaluate(() => {
     setPro(false);
@@ -109,7 +92,7 @@ function assert(value, message) {
   });
   assert(ordinary.wave === 2 && ordinary.objective === 'zomboids' && ordinary.liveHorde > 0 && !ordinary.locked,
     'Ordinary free Zomboids did not survive the Wave 1 to Wave 2 transition');
-  assert(errors.length === 0, errors.join('\n'));
+  assertNoPageErrors(errors);
 
   console.log(JSON.stringify({
     pass: true,
@@ -117,7 +100,6 @@ function assert(value, message) {
     training: { waveOne: training.waveOne, waveTwo: training.waveTwo, liveHorde: training.liveHorde },
     ordinary,
     errors,
-    screenshots: ['/tmp/hsl-zomboids-free-setup.png', '/tmp/hsl-zomboids-free-wave2.png']
+    screenshots: [path.join(artifactDir, 'setup.png'), path.join(artifactDir, 'wave2.png')]
   }, null, 2));
-  await browser.close();
-})().catch(error => { console.error(error); process.exit(1); });
+}))().catch(error => { console.error(error); process.exit(1); });

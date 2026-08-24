@@ -9,4 +9,5 @@ My Workspace/
 *.p8
 .playwright-mcp/
 .worktrees/
+artifacts/tests/
 __pycache__/
