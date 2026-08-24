@@ -69,7 +69,7 @@ git add app/www/index.html index.html cascade-lanes.html lanes.html progress.md
 
 **Never build a scripted edit from a character-range slice of `app/www/index.html`.** On 2026-07-31 a `s[s.index(A):s.index(B)]` replacement spanned from the `<style>` block into the `<script>` and **deleted 3086 lines — the entire game.** `new Function()` still reported "parses OK", because what remained was valid JavaScript. Use exact anchored strings with `assert old in s`, one edit at a time, and prefer the Edit tool. **After ANY scripted edit, assert the line count and run a feature census** — "it parses" proves nothing about whether half the file is gone:
 ```
-wc -l app/www/index.html          # ~4000, not ~900
+wc -l app/www/index.html          # roughly 6,000-7,000; never ~900
 for k in updateSim draw TIP_ART aimJitter 'const TIPS='; do echo "$k $(grep -c "$k" app/www/index.html)"; done
 ```
 Syncing the trio early and often doubles as a backup — `index.html` is the only reason that incident was recoverable.
