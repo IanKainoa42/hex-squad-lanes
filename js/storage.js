@@ -76,7 +76,11 @@
     if (!isPlainObject(defaults)) return clone(stored);
     if (!isPlainObject(stored)) return clone(defaults);
     const result = clone(defaults);
-    for (const key of Object.keys(stored)) result[key] = clone(stored[key]);
+    for (const key of Object.keys(stored)) {
+      result[key] = Object.prototype.hasOwnProperty.call(defaults, key)
+        ? mergeDefaultValues(defaults[key], stored[key])
+        : clone(stored[key]);
+    }
     return result;
   }
 

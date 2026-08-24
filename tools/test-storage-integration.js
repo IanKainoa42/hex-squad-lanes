@@ -43,11 +43,29 @@ same(
   IAN_TUNE_KEYS,
   '_ian1 source membership or order changed'
 );
+function assertLens2SourceLink(source) {
+  const block = source.match(/if\(!TUNE\._lens2\)\{([^}]+)\}/);
+  assert(block, 'could not find _lens2 migration block');
+  assert(block[1].includes('for(const _lk of TUNE_LENS2_RESET)'), '_lens2 must iterate TUNE_LENS2_RESET');
+  assert(!block[1].includes('TUNE_LENS_RESET'), '_lens2 must not iterate the broader _lens1 reset list');
+}
+assertLens2SourceLink(gameSource);
+let broaderLens2Rejected = false;
+try {
+  assertLens2SourceLink(gameSource.replace(
+    'for(const _lk of TUNE_LENS2_RESET)',
+    'for(const _lk of TUNE_LENS_RESET)'
+  ));
+} catch (_) {
+  broaderLens2Rejected = true;
+}
+assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader lens reset list');
 
 (async () => withGamePage({ viewport: { width: 1280, height: 800 } }, async ({ page, errors, url }) => {
   await page.addInitScript(() => {
     globalThis.__hslStoreCalls = [];
     globalThis.__hslStoreCreateCount = 0;
+    globalThis.__hslNamedMergeReads = [];
     let assigned;
     Object.defineProperty(globalThis, 'HSLStorage', {
       configurable: true,
@@ -63,6 +81,9 @@ same(
                 const value = target[property];
                 if (typeof value !== 'function') return value;
                 return (...args) => {
+                  if (property === 'readJSON' && typeof args[2]?.mergeDefaults === 'function') {
+                    globalThis.__hslNamedMergeReads.push([args[0], args[2].mergeDefaults.name]);
+                  }
                   const snapshot = args.map(argument => {
                     try { return JSON.parse(JSON.stringify(argument)); } catch (_) { return argument; }
                   });
@@ -142,6 +163,7 @@ same(
     tuneDefaults: TUNE_DEFAULTS,
     tuneLists: { graduated: TUNE_GRADUATED, lens: TUNE_LENS_RESET, lens2: TUNE_LENS2_RESET },
     adapterCreateCount: globalThis.__hslStoreCreateCount,
+    namedMergeReads: globalThis.__hslNamedMergeReads.slice(),
     persistedKeys: Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).sort(),
     storeCalls: globalThis.__hslStoreCalls.slice()
   }));
@@ -149,6 +171,24 @@ same(
   assertNoPageErrors(errors);
   assert(loaded.storageApi, 'storage adapter classic script was not loaded before the game');
   assert(loaded.adapterCreateCount === 1, `page must bind exactly one storage adapter, bound ${loaded.adapterCreateCount}`);
+  const legacyMergeProbe = await page.evaluate(() => ({
+    valid: mergeLegacyStoredObject(
+      { nested: { saved: true }, future: { kept: true } },
+      { nested: { default: true }, base: 1 }
+    ),
+    nullValue: mergeLegacyStoredObject(null, { nested: { default: true }, base: 1 }),
+    arrayValue: mergeLegacyStoredObject([{ ignored: true }], { nested: { default: true }, base: 1 }),
+    scalarValue: mergeLegacyStoredObject('ignored', { nested: { default: true }, base: 1 }),
+  }));
+  same(legacyMergeProbe.valid, { nested: { saved: true }, base: 1, future: { kept: true } }, 'legacy object merge must be shallow and preserve unknown fields');
+  same(legacyMergeProbe.nullValue, { nested: { default: true }, base: 1 }, 'legacy null merge must ignore the stored value');
+  same(legacyMergeProbe.arrayValue, { nested: { default: true }, base: 1 }, 'legacy array merge must ignore the stored value');
+  same(legacyMergeProbe.scalarValue, { nested: { default: true }, base: 1 }, 'legacy scalar merge must ignore the stored value');
+  same(
+    loaded.namedMergeReads.filter(([, name]) => name === 'mergeLegacyStoredObject').map(([key]) => key),
+    ['hsl_exp', 'hsl_tune', 'hsl_guidance_v1'],
+    'legacy shallow merger must be used only by EXP, TUNE, and guidance reads'
+  );
   same(loaded.adapterApi, ['readJSON', 'readNumber', 'readString', 'remove', 'writeJSON', 'writeNumber', 'writeString'], 'unexpected bound storage adapter API');
   same(loaded.statpat, { rifle: { hp: 9 } }, 'STATPAT did not load from its existing JSON key');
   same(loaded.devSquads, { 0: ['rifle'] }, 'DEV_SQUADS did not load from its existing JSON key');

@@ -58,14 +58,14 @@ test('readJSON returns isolated fallback clones for missing, corrupt, and unavai
   assert.deepEqual(storageModule.create(null).readJSON('tune', fallback), fallback);
 });
 
-test('readJSON shallow-merges object defaults without mutating inputs and preserves unknown keys', () => {
+test('readJSON recursively merges object defaults without mutating inputs and preserves unknown keys', () => {
   const fallback = { display: { sound: true, volume: 0.7 }, squads: ['alpha'] };
   const stored = { display: { volume: 0.2 }, future: { enabled: true } };
   const backing = new FakeStorage({ settings: JSON.stringify(stored) });
   const adapter = storageModule.create(backing);
   const result = adapter.readJSON('settings', fallback, { mergeDefaults: true });
   assert.deepEqual(result, {
-    display: { volume: 0.2 },
+    display: { sound: true, volume: 0.2 },
     squads: ['alpha'],
     future: { enabled: true },
   });
@@ -74,7 +74,7 @@ test('readJSON shallow-merges object defaults without mutating inputs and preser
   assert.deepEqual(fallback, { display: { sound: true, volume: 0.7 }, squads: ['alpha'] });
   assert.deepEqual(stored, { display: { volume: 0.2 }, future: { enabled: true } });
   assert.deepEqual(adapter.readJSON('settings', fallback, { mergeDefaults: true }), {
-    display: { volume: 0.2 },
+    display: { sound: true, volume: 0.2 },
     squads: ['alpha'],
     future: { enabled: true },
   });
