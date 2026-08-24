@@ -243,6 +243,73 @@ class ReleaseSupportTest < Minitest::Test
     end
   end
 
+  def test_release_payload_checker_receives_explicit_generated_and_archive_paths
+    Dir.mktmpdir do |repo|
+      app_dir = File.join(repo, "app")
+      checker = File.join(app_dir, "scripts", "check-release.mjs")
+      capture = File.join(repo, "checker-arguments.txt")
+      fake_node = File.join(repo, "fake-node")
+      FileUtils.mkdir_p(File.dirname(checker))
+      File.write(checker, "// fixture checker\n")
+      File.write(fake_node, <<~SH)
+        #!/bin/sh
+        printf '%s\n' "$@" > #{capture}
+      SH
+      FileUtils.chmod(0o755, fake_node)
+
+      ReleaseSupport.verify_release_payload!(
+        app_dir: app_dir,
+        public_dir: File.join(repo, "generated public"),
+        archive_path: File.join(repo, "archive.xcarchive"),
+        node: fake_node
+      )
+
+      assert_equal [
+        checker,
+        "--public-dir",
+        File.join(repo, "generated public"),
+        "--archive-path",
+        File.join(repo, "archive.xcarchive"),
+      ], File.readlines(capture, chomp: true)
+    end
+  end
+
+  def test_release_payload_checker_failure_is_fatal
+    Dir.mktmpdir do |repo|
+      app_dir = File.join(repo, "app")
+      checker = File.join(app_dir, "scripts", "check-release.mjs")
+      fake_node = File.join(repo, "fake-node")
+      FileUtils.mkdir_p(File.dirname(checker))
+      File.write(checker, "// fixture checker\n")
+      File.write(fake_node, <<~SH)
+        #!/bin/sh
+        echo 'nested payload mismatch' >&2
+        exit 9
+      SH
+      FileUtils.chmod(0o755, fake_node)
+
+      error = assert_raises(ReleaseSupport::Error) do
+        ReleaseSupport.verify_release_payload!(
+          app_dir: app_dir,
+          public_dir: File.join(repo, "generated-public"),
+          node: fake_node
+        )
+      end
+
+      assert_match(/release checker failed.*nested payload mismatch/m, error.message)
+    end
+  end
+
+  def test_app_creation_failure_is_re_raised_with_context
+    source = RuntimeError.new("provider rejected request")
+
+    error = assert_raises(ReleaseSupport::Error) do
+      ReleaseSupport.raise_app_creation_failure!(source)
+    end
+
+    assert_match(/APP_CREATE_FAILED.*RuntimeError.*provider rejected request/, error.message)
+  end
+
   def test_exact_selection_ignores_newer_versions_and_builds
     versions = [
       OpenStruct.new(version_string: "1.1", app_store_state: "PREPARE_FOR_SUBMISSION"),

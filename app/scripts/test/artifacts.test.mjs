@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -56,6 +56,10 @@ async function makeFixture({ html = null } = {}) {
 
 async function destroyFixture(root) {
   await rm(root, { recursive: true, force: true });
+}
+
+async function copyCanonicalPayload(root, payloadDir) {
+  await cp(path.join(root, 'app', 'www'), payloadDir, { recursive: true });
 }
 
 test('artifact check reports drift without rewriting the generated file', async (t) => {
@@ -167,7 +171,9 @@ test('build setter rolls back every generated-iOS file when configurator leaves 
     await writeFile(path.join(app, 'ios', 'App', 'App.xcodeproj', 'xcshareddata', 'xcschemes', 'Hex Squad Tactics.xcscheme'), 'mutated scheme\\n');
     await writeFile(path.join(app, 'ios', 'App', 'fastlane', 'Fastfile'), 'mutated fastfile\\n');
     await writeFile(path.join(app, 'ios', 'App', 'fastlane', 'Appfile'), 'mutated appfile\\n');
+    await writeFile(path.join(app, 'ios', 'App', 'fastlane', 'release_support.rb'), 'mutated release support\\n');
   `);
+  await writeFile(path.join(paths.fastlaneDir, 'release_support.rb'), 'original release support\n');
 
   const result = run('set-build-number.mjs', root, ['300']);
   assert.notEqual(result.status, 0);
@@ -179,6 +185,33 @@ test('build setter rolls back every generated-iOS file when configurator leaves 
   assert.equal(await readFile(paths.schemePath, 'utf8'), 'original scheme\n');
   assert.equal(await readFile(path.join(paths.fastlaneDir, 'Fastfile'), 'utf8'), 'original fastfile\n');
   assert.equal(await readFile(path.join(paths.fastlaneDir, 'Appfile'), 'utf8'), 'original appfile\n');
+  assert.equal(await readFile(path.join(paths.fastlaneDir, 'release_support.rb'), 'utf8'), 'original release support\n');
+});
+
+test('build setter restores an absent generated release helper when the release check fails', async (t) => {
+  const root = await makeFixture();
+  t.after(() => destroyFixture(root));
+  const paths = await writeGeneratedIOS(root, 299, `
+    import { writeFile } from 'node:fs/promises';
+    import path from 'node:path';
+    const app = path.resolve(import.meta.dirname, '..');
+    await writeFile(path.join(app, 'ios', 'App', 'App.xcodeproj', 'project.pbxproj'), 'CURRENT_PROJECT_VERSION = 300;\\nCURRENT_PROJECT_VERSION = 300;\\n');
+    await writeFile(path.join(app, 'ios', 'App', 'App', 'Info.plist'), '<plist><key>CFBundleVersion</key><string>300</string></plist>\\n');
+    await writeFile(path.join(app, 'ios', 'App', 'fastlane', 'release_support.rb'), 'created by failed configuration\\n');
+  `);
+  const helperPath = path.join(paths.fastlaneDir, 'release_support.rb');
+  await rm(helperPath, { force: true });
+  const publicDir = path.join(paths.appDir, 'public');
+  await copyCanonicalPayload(root, publicDir);
+  await writeFile(path.join(publicDir, 'unexpected.txt'), 'unexpected\n');
+
+  const result = run('set-build-number.mjs', root, ['300']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Generated public payload.*unexpected/i);
+  assert.equal(await readFile(path.join(root, 'app', 'www', 'build-info.js'), 'utf8'), 'globalThis.HSL_BUILD_NUMBER = 299;\n');
+  await assert.rejects(readFile(helperPath, 'utf8'));
+  assert.equal(await readFile(path.join(paths.projectDir, 'project.pbxproj'), 'utf8'), 'CURRENT_PROJECT_VERSION = 299;\nCURRENT_PROJECT_VERSION = 299;\n');
+  assert.equal(await readFile(path.join(paths.appDir, 'Info.plist'), 'utf8'), '<plist><key>CFBundleVersion</key><string>299</string></plist>\n');
 });
 
 test('build setter accepts a configurator output with matching native build identity', async (t) => {
@@ -232,6 +265,47 @@ test('release check skips absent generated iOS payloads and validates present pu
   assert.match(result.stderr, /generated public payload.*js/i);
 });
 
+test('release check recursively verifies the complete generated public payload', async (t) => {
+  const root = await makeFixture();
+  t.after(() => destroyFixture(root));
+  await mkdir(path.join(root, 'app', 'www', 'img'), { recursive: true });
+  await mkdir(path.join(root, 'app', 'www', 'sfx', 'voice'), { recursive: true });
+  await mkdir(path.join(root, 'app', 'www', 'js'), { recursive: true });
+  await writeFile(path.join(root, 'app', 'www', 'img', 'home-bg.jpg'), 'canonical image\n');
+  await writeFile(path.join(root, 'app', 'www', 'sfx', 'shot.mp3'), 'canonical shot\n');
+  await writeFile(path.join(root, 'app', 'www', 'sfx', 'voice', 'callout.mp3'), 'canonical voice\n');
+  await writeFile(path.join(root, 'app', 'www', 'js', 'runtime.js'), 'canonical module\n');
+  assert.equal(run('sync-artifacts.mjs', root).status, 0);
+
+  const publicDir = path.join(root, 'generated-public');
+  await copyCanonicalPayload(root, publicDir);
+  await writeFile(path.join(publicDir, 'cordova.js'), 'capacitor generated\n');
+  await writeFile(path.join(publicDir, 'cordova_plugins.js'), 'capacitor generated\n');
+  assert.equal(run('check-release.mjs', root, ['--public-dir', publicDir]).status, 0);
+
+  await writeFile(path.join(publicDir, 'img', 'home-bg.jpg'), 'wrong image\n');
+  await rm(path.join(publicDir, 'sfx', 'voice', 'callout.mp3'));
+  await writeFile(path.join(publicDir, 'sfx', 'unexpected.mp3'), 'unexpected\n');
+  const mismatch = run('check-release.mjs', root, ['--public-dir', publicDir]);
+  assert.notEqual(mismatch.status, 0);
+  assert.match(mismatch.stderr, /Generated public payload differs for img\/home-bg\.jpg/i);
+  assert.match(mismatch.stderr, /Generated public payload is missing sfx\/voice\/callout\.mp3/i);
+  assert.match(mismatch.stderr, /Generated public payload has unexpected file sfx\/unexpected\.mp3/i);
+});
+
+test('release check rejects malformed explicit payload options before checking files', async (t) => {
+  const root = await makeFixture();
+  t.after(() => destroyFixture(root));
+  assert.equal(run('sync-artifacts.mjs', root).status, 0);
+
+  const missingValue = run('check-release.mjs', root, ['--public-dir']);
+  assert.notEqual(missingValue.status, 0);
+  assert.match(missingValue.stderr, /--public-dir requires a path/i);
+  const unknown = run('check-release.mjs', root, ['--payload']);
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /unknown release-check option/i);
+});
+
 test('artifact approval rejects a stale installed PeerJS package', async (t) => {
   const root = await makeFixture();
   t.after(() => destroyFixture(root));
@@ -255,7 +329,7 @@ test('artifact approval rejects a stale lockfile and invalid browser distributio
   assert.match(distributionResult.stderr, /expected browser bundle/i);
 });
 
-test('release check recognizes an App-named archive payload when supplied', async (t) => {
+test('release check rejects a retired App-named archive payload', async (t) => {
   const root = await makeFixture();
   t.after(() => destroyFixture(root));
   assert.equal(run('sync-artifacts.mjs', root).status, 0);
@@ -265,23 +339,28 @@ test('release check recognizes an App-named archive payload when supplied', asyn
   for (const relativePath of ['index.html', 'build-info.js', 'peerjs.min.js']) {
     await writeFile(path.join(payloadDir, relativePath), await readFile(path.join(root, 'app', 'www', relativePath)));
   }
-  const result = run('check-release.mjs', root, [], { HSL_ARCHIVE_PATH: archive });
-  assert.equal(result.status, 0, result.stderr);
+  const result = run('check-release.mjs', root, ['--archive-path', archive]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Hex Squad Tactics\.app.*missing/i);
 });
 
-test('release check detects a future js module missing from an archive payload', async (t) => {
+test('release check recursively verifies the exact Hex Squad Tactics archive payload', async (t) => {
   const root = await makeFixture();
   t.after(() => destroyFixture(root));
   await mkdir(path.join(root, 'app', 'www', 'js'), { recursive: true });
   await writeFile(path.join(root, 'app', 'www', 'js', 'future.js'), 'future\n');
   assert.equal(run('sync-artifacts.mjs', root).status, 0);
   const archive = path.join(root, 'archive');
-  const payloadDir = path.join(archive, 'Products', 'Applications', 'App.app', 'public');
-  await mkdir(payloadDir, { recursive: true });
-  for (const relativePath of ['index.html', 'build-info.js', 'peerjs.min.js']) {
-    await writeFile(path.join(payloadDir, relativePath), await readFile(path.join(root, 'app', 'www', relativePath)));
-  }
-  const result = run('check-release.mjs', root, [], { HSL_ARCHIVE_PATH: archive });
+  await mkdir(path.join(root, 'app', 'www', 'img'), { recursive: true });
+  await mkdir(path.join(root, 'app', 'www', 'sfx'), { recursive: true });
+  await writeFile(path.join(root, 'app', 'www', 'img', 'home-bg.jpg'), 'canonical image\n');
+  await writeFile(path.join(root, 'app', 'www', 'sfx', 'shot.mp3'), 'canonical shot\n');
+  const payloadDir = path.join(archive, 'Products', 'Applications', 'Hex Squad Tactics.app', 'public');
+  await copyCanonicalPayload(root, payloadDir);
+  await rm(path.join(payloadDir, 'js', 'future.js'));
+  await writeFile(path.join(payloadDir, 'img', 'home-bg.jpg'), 'wrong image\n');
+  const result = run('check-release.mjs', root, ['--archive-path', archive]);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /archive payload.*js\/future\.js/i);
+  assert.match(result.stderr, /archive payload differs for img\/home-bg\.jpg/i);
 });

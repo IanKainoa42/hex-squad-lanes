@@ -144,7 +144,7 @@ platform :ios do
         )
         UI.message("APP_CREATED=true id=#{created.id}")
       rescue => error
-        UI.message("APP_CREATE_FAILED=#{error.message.to_s[0, 300]}")
+        ReleaseSupport.raise_app_creation_failure!(error)
       end
     end
   end
@@ -161,6 +161,14 @@ platform :ios do
     app_dir = File.join(repo_root, "app")
     UI.user_error!("stale-payload guard cannot locate the app dir") unless File.file?(File.join(app_dir, "package.json"))
     sh "cd #{Shellwords.escape(app_dir)} && npm run ios:sync"
+
+    public_dir = File.join(app_dir, "ios", "App", "App", "public")
+    begin
+      ReleaseSupport.verify_release_payload!(app_dir: app_dir, public_dir: public_dir)
+    rescue ReleaseSupport::Error => error
+      UI.user_error!(error.message)
+    end
+    UI.message("GENERATED_RELEASE_PAYLOAD_VERIFIED=true")
 
     begin
       generated_identity = ReleaseSupport.verify_generated_build_identity!(
@@ -216,6 +224,12 @@ platform :ios do
       "ARCHIVE_BUILD_IDENTITY_VERIFIED build=#{archive_identity.fetch(:plist_version)} " \
       "plist=#{archive_identity.fetch(:plist_path)}"
     )
+    begin
+      ReleaseSupport.verify_release_payload!(app_dir: app_dir, archive_path: archive_path)
+    rescue ReleaseSupport::Error => error
+      UI.user_error!(error.message)
+    end
+    UI.message("ARCHIVE_RELEASE_PAYLOAD_VERIFIED=true")
     upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
   end
 

@@ -3,16 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { artifactDrift, artifactPlan, buildInfoPath, parseBuildInfo, repositoryRoot } from './artifact-utils.mjs';
 
+const CAPACITOR_GENERATED_PUBLIC_EXTRAS = new Set([
+  'cordova.js',
+  'cordova_plugins.js',
+]);
+
 async function exists(filePath) {
   return fs.access(filePath).then(() => true, () => false);
-}
-
-async function sameFile(left, right) {
-  try {
-    return (await fs.readFile(left)).equals(await fs.readFile(right));
-  } catch {
-    return false;
-  }
 }
 
 async function filesUnder(directory, relative = '') {
@@ -28,21 +25,52 @@ async function filesUnder(directory, relative = '') {
 }
 
 async function checkPayload(payloadDir, canonicalDir, label, errors) {
-  for (const relativePath of ['index.html', 'build-info.js', 'peerjs.min.js']) {
-    if (!await sameFile(path.join(payloadDir, relativePath), path.join(canonicalDir, relativePath))) {
-      errors.push(`${label} differs for ${relativePath}.`);
-    }
+  if (!await exists(payloadDir)) {
+    errors.push(`${label} directory is missing: ${payloadDir}`);
+    return;
   }
-  const expectedJs = await filesUnder(path.join(canonicalDir, 'js'));
-  const actualJs = await filesUnder(path.join(payloadDir, 'js'));
-  for (const relativePath of new Set([...expectedJs, ...actualJs])) {
-    if (!await sameFile(path.join(payloadDir, 'js', relativePath), path.join(canonicalDir, 'js', relativePath))) {
-      errors.push(`${label} differs for js/${relativePath}.`);
+
+  const expectedFiles = await filesUnder(canonicalDir);
+  const actualFiles = await filesUnder(payloadDir);
+  const expectedSet = new Set(expectedFiles);
+  const actualSet = new Set(actualFiles);
+
+  for (const relativePath of expectedFiles) {
+    if (!actualSet.has(relativePath)) {
+      errors.push(`${label} is missing ${relativePath}.`);
+      continue;
+    }
+    const expected = await fs.readFile(path.join(canonicalDir, relativePath));
+    const actual = await fs.readFile(path.join(payloadDir, relativePath));
+    if (!actual.equals(expected)) errors.push(`${label} differs for ${relativePath}.`);
+  }
+
+  for (const relativePath of actualFiles) {
+    if (!expectedSet.has(relativePath) && !CAPACITOR_GENERATED_PUBLIC_EXTRAS.has(relativePath)) {
+      errors.push(`${label} has unexpected file ${relativePath}.`);
     }
   }
 }
 
-export async function releaseErrors(root = repositoryRoot()) {
+export function parseReleaseOptions(args = process.argv.slice(2), env = process.env) {
+  const options = {};
+  if (env.HSL_ARCHIVE_PATH) options.archivePath = path.resolve(env.HSL_ARCHIVE_PATH);
+  for (let index = 0; index < args.length; index += 1) {
+    const option = args[index];
+    if (option !== '--public-dir' && option !== '--archive-path') {
+      throw new Error(`Unknown release-check option: ${option}`);
+    }
+    const value = args[index + 1];
+    if (!value || value.startsWith('--')) throw new Error(`${option} requires a path.`);
+    const key = option === '--public-dir' ? 'publicDir' : 'archivePath';
+    if (options[key]) throw new Error(`${option} may be provided only once.`);
+    options[key] = path.resolve(value);
+    index += 1;
+  }
+  return options;
+}
+
+export async function releaseErrors(root = repositoryRoot(), options = {}) {
   const errors = [];
   let build;
   try {
@@ -51,7 +79,8 @@ export async function releaseErrors(root = repositoryRoot()) {
     errors.push(error.message);
   }
 
-  const canonicalHtmlPath = path.join(root, 'app', 'www', 'index.html');
+  const canonicalDir = path.join(root, 'app', 'www');
+  const canonicalHtmlPath = path.join(canonicalDir, 'index.html');
   const canonicalHtml = await fs.readFile(canonicalHtmlPath, 'utf8').catch((error) => {
     errors.push(`Unable to read canonical HTML: ${error.message}`);
     return '';
@@ -84,30 +113,34 @@ export async function releaseErrors(root = repositoryRoot()) {
   const infoPlistPath = path.join(root, 'app', 'ios', 'App', 'App', 'Info.plist');
   if (build && await exists(infoPlistPath)) {
     const infoPlist = await fs.readFile(infoPlistPath, 'utf8');
-    if (!new RegExp(`<key>CFBundleVersion</key>\\s*<string>${build}</string>`).test(infoPlist)) errors.push('Generated Info.plist build number does not match build-info.js.');
+    if (!new RegExp(`<key>CFBundleVersion</key>\\s*<string>${build}</string>`).test(infoPlist)) {
+      errors.push('Generated Info.plist build number does not match build-info.js.');
+    }
   }
-  const publicDir = path.join(root, 'app', 'ios', 'App', 'App', 'public');
-  if (await exists(publicDir)) await checkPayload(publicDir, path.join(root, 'app', 'www'), 'Generated public payload', errors);
 
-  const archivePath = process.env.HSL_ARCHIVE_PATH;
-  if (archivePath) {
-    const applicationsDir = path.join(path.resolve(archivePath), 'Products', 'Applications');
-    const candidates = ['Hex Squad Tactics.app', 'App.app', 'Hex Squad Lanes.app'];
-    const payloadDirs = candidates.map((name) => path.join(applicationsDir, name, 'public'));
-    let payloadDir = null;
-    for (const candidate of payloadDirs) if (await exists(candidate)) { payloadDir = candidate; break; }
-    if (!payloadDir) errors.push(`Archive payload is missing: ${payloadDirs.join(' or ')}`);
-    else await checkPayload(payloadDir, path.join(root, 'app', 'www'), 'Archive payload', errors);
+  const defaultPublicDir = path.join(root, 'app', 'ios', 'App', 'App', 'public');
+  const publicDir = options.publicDir || defaultPublicDir;
+  if (options.publicDir || await exists(defaultPublicDir)) {
+    await checkPayload(publicDir, canonicalDir, 'Generated public payload', errors);
+  }
+
+  if (options.archivePath) {
+    const bundleDir = path.join(options.archivePath, 'Products', 'Applications', 'Hex Squad Tactics.app');
+    if (!await exists(bundleDir)) {
+      errors.push(`Archive bundle Hex Squad Tactics.app is missing: ${bundleDir}`);
+    } else {
+      await checkPayload(path.join(bundleDir, 'public'), canonicalDir, 'Archive payload', errors);
+    }
   }
   return errors;
 }
 
-export async function assertRelease(root = repositoryRoot()) {
-  const errors = await releaseErrors(root);
+export async function assertRelease(root = repositoryRoot(), options = {}) {
+  const errors = await releaseErrors(root, options);
   if (errors.length) throw new Error(`Release check failed:\n${errors.map((message) => `- ${message}`).join('\n')}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await assertRelease();
+  await assertRelease(repositoryRoot(), parseReleaseOptions());
   console.log('Release artifacts are consistent.');
 }

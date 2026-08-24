@@ -46,6 +46,7 @@ if (generatedProjectExists) {
     path.join(root, 'app', 'ios', 'App', 'App', 'Info.plist'),
     path.join(root, 'app', 'ios', 'App', 'fastlane', 'Fastfile'),
     path.join(root, 'app', 'ios', 'App', 'fastlane', 'Appfile'),
+    path.join(root, 'app', 'ios', 'App', 'fastlane', 'release_support.rb'),
   ];
   for (const nativeFile of nativeFiles) snapshots.set(nativeFile, await capturePath(nativeFile));
 }

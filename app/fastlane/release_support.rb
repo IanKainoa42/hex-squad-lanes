@@ -150,6 +150,30 @@ module ReleaseSupport
     { plist_path: plist_path, plist_version: plist_version }
   end
 
+  def verify_release_payload!(app_dir:, public_dir: nil, archive_path: nil, node: ENV.fetch("HSL_NODE_BIN", "node"))
+    checker = File.join(app_dir, "scripts", "check-release.mjs")
+    raise Error, "release checker is missing: #{checker}" unless File.file?(checker)
+
+    arguments = [checker]
+    arguments.concat(["--public-dir", public_dir.to_s]) if public_dir
+    arguments.concat(["--archive-path", archive_path.to_s]) if archive_path
+    stdout, stderr, status = Open3.capture3(node, *arguments)
+    unless status.success?
+      details = [stdout, stderr].reject(&:empty?).join("\n").strip
+      raise Error, "release checker failed: #{details}"
+    end
+
+    stdout
+  rescue SystemCallError => error
+    raise Error, "release checker could not run: #{error.message}"
+  end
+
+  def raise_app_creation_failure!(error)
+    raise Error,
+          "APP_CREATE_FAILED (#{error.class}): #{error.message.to_s[0, 300]}",
+          error.backtrace
+  end
+
   def stage_metadata(repo_root:, output_dir:, python: "/usr/bin/python3")
     script = File.join(repo_root, "store", "build-metadata.py")
     raise Error, "metadata generator is missing: #{script}" unless File.file?(script)
