@@ -38,6 +38,18 @@
     return valid;
   }
 
+  function isCloneableJSONShape(value, seen) {
+    if (value == null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') return true;
+    if (typeof value !== 'object') return false;
+    if (!Array.isArray(value) && !isPlainObject(value)) return false;
+    if (seen.has(value)) return false;
+    seen.add(value);
+    const values = Array.isArray(value) ? value : Object.values(value);
+    const valid = values.every((child) => isCloneableJSONShape(child, seen));
+    seen.delete(value);
+    return valid;
+  }
+
   function encodeJSON(value) {
     try {
       if (!isJSONValue(value, new Set())) return null;
@@ -61,13 +73,10 @@
   }
 
   function mergeDefaultValues(defaults, stored) {
-    if (!isPlainObject(defaults) || !isPlainObject(stored)) return clone(stored);
+    if (!isPlainObject(defaults)) return clone(stored);
+    if (!isPlainObject(stored)) return clone(defaults);
     const result = clone(defaults);
-    for (const key of Object.keys(stored)) {
-      result[key] = Object.prototype.hasOwnProperty.call(defaults, key)
-        ? mergeDefaultValues(defaults[key], stored[key])
-        : clone(stored[key]);
-    }
+    for (const key of Object.keys(stored)) result[key] = clone(stored[key]);
     return result;
   }
 
@@ -107,8 +116,6 @@
       } catch (_) {
         return fallbackValue(fallback);
       }
-      if (!isJSONValue(value, new Set())) return fallbackValue(fallback);
-
       const settings = options && typeof options === 'object' ? options : {};
       try {
         if (settings.mergeDefaults === true) {
@@ -118,7 +125,7 @@
         } else {
           value = clone(value);
         }
-        if (!isJSONValue(value, new Set())) return fallbackValue(fallback);
+        if (!isCloneableJSONShape(value, new Set())) return fallbackValue(fallback);
         const beforeMigration = clone(value);
         if (typeof settings.migrate === 'function') value = settings.migrate(clone(value));
         if (!isJSONValue(value, new Set())) return fallbackValue(fallback);

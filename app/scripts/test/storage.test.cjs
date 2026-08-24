@@ -58,14 +58,14 @@ test('readJSON returns isolated fallback clones for missing, corrupt, and unavai
   assert.deepEqual(storageModule.create(null).readJSON('tune', fallback), fallback);
 });
 
-test('readJSON merges nested defaults without mutating inputs and preserves unknown keys', () => {
+test('readJSON shallow-merges object defaults without mutating inputs and preserves unknown keys', () => {
   const fallback = { display: { sound: true, volume: 0.7 }, squads: ['alpha'] };
   const stored = { display: { volume: 0.2 }, future: { enabled: true } };
   const backing = new FakeStorage({ settings: JSON.stringify(stored) });
   const adapter = storageModule.create(backing);
   const result = adapter.readJSON('settings', fallback, { mergeDefaults: true });
   assert.deepEqual(result, {
-    display: { sound: true, volume: 0.2 },
+    display: { volume: 0.2 },
     squads: ['alpha'],
     future: { enabled: true },
   });
@@ -74,11 +74,21 @@ test('readJSON merges nested defaults without mutating inputs and preserves unkn
   assert.deepEqual(fallback, { display: { sound: true, volume: 0.7 }, squads: ['alpha'] });
   assert.deepEqual(stored, { display: { volume: 0.2 }, future: { enabled: true } });
   assert.deepEqual(adapter.readJSON('settings', fallback, { mergeDefaults: true }), {
-    display: { sound: true, volume: 0.2 },
+    display: { volume: 0.2 },
     squads: ['alpha'],
     future: { enabled: true },
   });
   assert.deepEqual(backing.writes, []);
+});
+
+test('readJSON treats non-object JSON as missing when merging object defaults', () => {
+  const fallback = { enabled: true, nested: { pace: 2 } };
+  for (const raw of ['null', '[]', '7', '"scalar"']) {
+    const result = storageModule.create(new FakeStorage({ settings: raw })).readJSON('settings', fallback, { mergeDefaults: true });
+    assert.deepEqual(result, fallback, `unexpected merge result for ${raw}`);
+    result.nested.pace = 99;
+    assert.deepEqual(fallback, { enabled: true, nested: { pace: 2 } });
+  }
 });
 
 test('readJSON supports a custom default merger without persistence', () => {
@@ -89,6 +99,22 @@ test('readJSON supports a custom default merger without persistence', () => {
     },
   });
   assert.deepEqual(result, { added: 1, kept: 4, merged: true });
+  assert.deepEqual(backing.writes, []);
+});
+
+test('custom default merging can retain finite fields from a partially nonfinite JSON object', () => {
+  const raw = '{"games":8,"w":1e400,"kills":21}';
+  const backing = new FakeStorage({ record: raw });
+  const result = storageModule.create(backing).readJSON('record', { games: 0, w: 0, kills: 0 }, {
+    mergeDefaults(stored, defaults) {
+      for (const key of Object.keys(defaults)) {
+        if (typeof stored[key] === 'number' && Number.isFinite(stored[key])) defaults[key] = stored[key];
+      }
+      return defaults;
+    },
+  });
+  assert.deepEqual(result, { games: 8, w: 0, kills: 21 });
+  assert.equal(backing.values.get('record'), raw);
   assert.deepEqual(backing.writes, []);
 });
 
@@ -112,6 +138,32 @@ test('readJSON migrates a changed valid legacy value and persists only after val
   assert.deepEqual(result, { schema: 2, speed: 4 });
   assert.equal(backing.values.get('tune'), JSON.stringify({ schema: 2, speed: 4 }));
   assert.deepEqual(backing.writes, [['tune', JSON.stringify({ schema: 2, speed: 4 })]]);
+});
+
+test('readJSON lets a migration sanitize parsed nonfinite values before final validation', () => {
+  const backing = new FakeStorage({ tune: '{"schema":1,"speed":1e400}' });
+  const result = storageModule.create(backing).readJSON('tune', { schema: 2, speed: 1 }, {
+    migrate(legacy) {
+      return { schema: 2, speed: Number.isFinite(legacy.speed) ? legacy.speed : 1 };
+    },
+  });
+  assert.deepEqual(result, { schema: 2, speed: 1 });
+  assert.equal(backing.values.get('tune'), '{"schema":2,"speed":1}');
+  assert.deepEqual(backing.writes, [['tune', '{"schema":2,"speed":1}']]);
+});
+
+test('readJSON falls back without writing when a migration returns unsafe JSON', () => {
+  for (const migrate of [
+    () => ({ schema: 2, speed: Infinity }),
+    () => { const cyclic = {}; cyclic.self = cyclic; return cyclic; },
+  ]) {
+    const raw = '{"schema":1,"speed":4}';
+    const backing = new FakeStorage({ tune: raw });
+    const result = storageModule.create(backing).readJSON('tune', { schema: 2, speed: 1 }, { migrate });
+    assert.deepEqual(result, { schema: 2, speed: 1 });
+    assert.equal(backing.values.get('tune'), raw);
+    assert.deepEqual(backing.writes, []);
+  }
 });
 
 test('readJSON leaves storage untouched on failed migration and returns fallback', () => {

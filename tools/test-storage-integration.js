@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
 const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
 function assert(value, message) {
@@ -11,8 +13,41 @@ function same(actual, expected, message) {
   if (got !== want) throw new Error(`${message}: expected ${want}, got ${got}`);
 }
 
+const RETIRED_TUNE_KEYS = ['tbBite', 'tbDeep', 'tbSlotMs', 'regroupPace', 'wallDark', 'recoilShots', 'recoilCoolS'];
+const GRADUATED_TUNE_KEYS = ['regroupGraceS', 'regroupMaxDist', 'tbRaidRespawn', 'visionGraceS', 'musicVol', 'sfxVol', 'voiceVol', 'ringSpin', 'ringPlateHp', 'ringSway', 'ringSwayS', 'ringRipple', 'ringSpring', 'ringDamp', 'ringInertia', 'ringPlateEase', 'ringSnapMs', 'tbMarchMul', 'tbSimMs', 'tbSimSettle', 'tbCineMs', 'tbWarpLock', 'ringStall', 'hingeLean', 'hitAlpha', 'reactorR', 'reactorAlpha', 'boltGlowW', 'boltGlowA', 'wallFlashA', 'bgDark', 'aiIdleMaxS', 'moveBlockGraceMs', 'tbMarchMax', 'warpFree', 'warpBase', 'warpLin', 'warpQuad', 'raidTokenOut', 'tbSettleMs', 'bulletThick', 'zoomMax', 'moveMul', 'aiCmdMs', 'braceFire', 'aimSpreadDeg', 'cohesionMove', 'cohesionRange', 'steadyS', 'roundMul', 'suddenS', 'regroupIdleS', 'tbWarpFree', 'tbWarpStep', 'nzZone', 'nzKick', 'nzStunMs'];
+const IAN_TUNE_KEYS = ['advBrace', 'boltBiteBump', 'standoffMul', 'boundFrac', 'boundRange', 'bodyShardHp', 'zHordeArc', 'zStraggler', 'fringeFade', 'warpGlideMul', 'burstGapMs', 'trackRampMul', 'spinMs', 'spinCoolS', 'spinBite', 'spinAllyBite', 'coneMul', 'coneFocusMul', 'targetDelayMul', 'rrRoundS', 'joltMs', 'aimTightMul', 'aimLooseMul', 'ringPlateHp', 'coverHoldS', 'flockSpace'];
+const LENS_TUNE_KEYS = ['lensK', 'lensFlat', 'lensRings', 'zoomCalm', 'zoomTight', 'zoomTightPad', 'zoomTightSlack', 'noiseMoveR', 'noiseShotR', 'noiseErrHex'];
+const LENS2_TUNE_KEYS = ['lensK'];
+const legacyTuneValues = Object.fromEntries(
+  [...new Set([...GRADUATED_TUNE_KEYS, ...IAN_TUNE_KEYS, ...LENS_TUNE_KEYS])].map((key, index) => [key, -1000 - index])
+);
+const seededTune = {
+  futureTune: 42,
+  ...legacyTuneValues,
+  ...Object.fromEntries(RETIRED_TUNE_KEYS.map((key, index) => [key, -2000 - index])),
+};
+
+const gameSource = fs.readFileSync(path.join(__dirname, '..', 'app', 'www', 'index.html'), 'utf8');
+function sourceList(pattern, label) {
+  const match = gameSource.match(pattern);
+  assert(match, `could not find ${label} source list`);
+  return Array.from(match[1].matchAll(/'([^']+)'/g), item => item[1]);
+}
+same(
+  sourceList(/for\(const key of \[(.*?)\]\)if\(Object\.prototype\.hasOwnProperty\.call\(TUNE,key\)\)/, 'retired TUNE'),
+  RETIRED_TUNE_KEYS,
+  'retired TUNE source membership or order changed'
+);
+same(
+  sourceList(/if\(!TUNE\._ian1\)\{for\(const _ik of \[(.*?)\]\)TUNE\[_ik\]=TUNE_DEFAULTS\[_ik\]/, '_ian1'),
+  IAN_TUNE_KEYS,
+  '_ian1 source membership or order changed'
+);
+
 (async () => withGamePage({ viewport: { width: 1280, height: 800 } }, async ({ page, errors, url }) => {
   await page.addInitScript(() => {
+    globalThis.__hslStoreCalls = [];
+    globalThis.__hslStoreCreateCount = 0;
     let assigned;
     Object.defineProperty(globalThis, 'HSLStorage', {
       configurable: true,
@@ -22,7 +57,7 @@ function same(actual, expected, message) {
           ...api,
           create(storage) {
             const adapter = api.create(storage);
-            globalThis.__hslStoreCalls = [];
+            globalThis.__hslStoreCreateCount += 1;
             return new Proxy(adapter, {
               get(target, property) {
                 const value = target[property];
@@ -57,24 +92,10 @@ function same(actual, expected, message) {
     hsl_lastsong: 'march-family',
     hsl_tip: '7',
     hsl_exp: JSON.stringify({ shapeSheet: true, triShapes: false, liveArmor: false, futureExperiment: 'keep' }),
-    hsl_tune: JSON.stringify({
-      futureTune: 42,
-      tbBite: 0.1,
-      tbDeep: 0.2,
-      tbSlotMs: 33,
-      regroupPace: 1,
-      wallDark: 0,
-      recoilShots: 4,
-      recoilCoolS: 2,
-      cohesionMove: 0.99,
-      braceFire: 0.99,
-      ringPlateHp: 999,
-      lensK: 1.2,
-      lensFlat: 0.33
-    }),
+    hsl_tune: JSON.stringify(seededTune),
     hsl_guidance_v1: JSON.stringify({ dismissed: true, moved: true, aimed: false }),
     hsl_zomboids_tutorial_v1: '1',
-    hsl_record_v1: JSON.stringify({ games: 8, w: 3, l: 'bad', kills: 21, bestWave: 5, future: 99 }),
+    hsl_record_v1: '{"games":8,"w":1e400,"kills":21}',
     hsl_onboarding_v1: '1',
     hsl_cid: 'stable-client-id',
     hsl_room_v1: JSON.stringify({ code: 'ABCD', host: true, t: Date.now() }),
@@ -118,12 +139,16 @@ function same(actual, expected, message) {
     callsign: myCallsign,
     exp: EXP,
     tune: TUNE,
+    tuneDefaults: TUNE_DEFAULTS,
+    tuneLists: { graduated: TUNE_GRADUATED, lens: TUNE_LENS_RESET, lens2: TUNE_LENS2_RESET },
+    adapterCreateCount: globalThis.__hslStoreCreateCount,
     persistedKeys: Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).sort(),
     storeCalls: globalThis.__hslStoreCalls.slice()
   }));
 
   assertNoPageErrors(errors);
   assert(loaded.storageApi, 'storage adapter classic script was not loaded before the game');
+  assert(loaded.adapterCreateCount === 1, `page must bind exactly one storage adapter, bound ${loaded.adapterCreateCount}`);
   same(loaded.adapterApi, ['readJSON', 'readNumber', 'readString', 'remove', 'writeJSON', 'writeNumber', 'writeString'], 'unexpected bound storage adapter API');
   same(loaded.statpat, { rifle: { hp: 9 } }, 'STATPAT did not load from its existing JSON key');
   same(loaded.devSquads, { 0: ['rifle'] }, 'DEV_SQUADS did not load from its existing JSON key');
@@ -141,7 +166,7 @@ function same(actual, expected, message) {
   assert(loaded.unrelated === 'leave-me-alone', 'migration clobbered an unrelated key');
   same(loaded.guideState, { dismissed: false, moved: true, aimed: false }, 'persisted guide dismissal was not neutralized');
   assert(loaded.tutorialSeen === true && loaded.onboardingSeen === true, 'tutorial/onboarding sentinels changed');
-  same(loaded.record, { games: 8, w: 3, l: 0, kills: 21, lost: 0, bestWave: 5, streak: 0, bestStreak: 0 }, 'record finite-field filtering changed');
+  same(loaded.record, { games: 8, w: 0, l: 0, kills: 21, lost: 0, bestWave: 0, streak: 0, bestStreak: 0 }, 'record must retain finite counters while skipping only a nonfinite field');
   assert(loaded.clientId === 'stable-client-id', 'stable client id did not survive reload');
   assert(loaded.room && loaded.room.code === 'ABCD' && loaded.room.host === true, 'valid saved room did not survive reload');
   assert(loaded.callsign === 'HAWK', 'allowed callsign did not survive reload');
@@ -161,31 +186,84 @@ function same(actual, expected, message) {
   assert(expWrites.length === 1, `EXP bootstrap must write only _lar1 once, wrote ${expWrites.length} times`);
   assert(expWrites[0]._lar1 === 1 && expWrites[0].liveArmor === true && expWrites[0].triShapes === true, 'EXP bootstrap write happened before baked flags and _lar1');
 
-  const retiredTuneKeys = ['tbBite', 'tbDeep', 'tbSlotMs', 'regroupPace', 'wallDark', 'recoilShots', 'recoilCoolS'];
-  for (const key of retiredTuneKeys) assert(!(key in loaded.tune), `retired TUNE key ${key} survived bootstrap`);
+  same(loaded.tuneLists.graduated, GRADUATED_TUNE_KEYS, 'TUNE_GRADUATED membership or order changed');
+  same(loaded.tuneLists.lens, LENS_TUNE_KEYS, '_lens1 reset membership or order changed');
+  same(loaded.tuneLists.lens2, LENS2_TUNE_KEYS, '_lens2 must reset only lensK');
+  for (const key of RETIRED_TUNE_KEYS) assert(!(key in loaded.tune), `retired TUNE key ${key} survived bootstrap`);
   assert(loaded.tune.futureTune === 42, 'unknown TUNE value was clobbered');
   const tuneWrites = loaded.storeCalls.filter(call => call[0] === 'writeJSON' && call[1] === 'hsl_tune').map(call => call[2]);
   assert(tuneWrites.length === 7, `TUNE bootstrap must preserve seven distinct migration writes, wrote ${tuneWrites.length}`);
-  const sentinelOrder = ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2'];
-  assert(sentinelOrder.every(key => !(key in tuneWrites[0])), 'retired-key write was reordered after a sentinel');
-  sentinelOrder.forEach((key, index) => {
-    const write = tuneWrites[index + 1];
-    assert(write[key] === 1, `${key} was not introduced in migration position ${index + 2}`);
-    for (const later of sentinelOrder.slice(index + 1)) assert(!(later in write), `${later} ran before ${key}`);
-  });
-  assert(tuneWrites[1].cohesionMove === loaded.tune.cohesionMove, '_cm2 did not reset cohesionMove to the current default');
-  assert(tuneWrites[2].braceFire === loaded.tune.braceFire, '_bf3 did not reset braceFire to the current default');
-  assert(tuneWrites[6].lensK === loaded.tune.lensK, '_lens2 did not run last and reset current lensK');
-  assert(tuneWrites.every(write => write.futureTune === 42), 'a TUNE migration clobbered an unknown saved value');
+  const expectedTune = { ...loaded.tuneDefaults, ...seededTune };
+  for (const key of RETIRED_TUNE_KEYS) delete expectedTune[key];
+  same(tuneWrites[0], expectedTune, 'retired-key stage changed an unintended key or missed a retired key');
+  expectedTune.cohesionMove = loaded.tuneDefaults.cohesionMove;
+  expectedTune._cm2 = 1;
+  same(tuneWrites[1], expectedTune, '_cm2 stage must reset exactly cohesionMove and add its sentinel');
+  expectedTune.braceFire = loaded.tuneDefaults.braceFire;
+  expectedTune._bf3 = 1;
+  same(tuneWrites[2], expectedTune, '_bf3 stage must reset exactly braceFire and add its sentinel');
+  for (const key of GRADUATED_TUNE_KEYS) expectedTune[key] = loaded.tuneDefaults[key];
+  expectedTune._grad5 = 1;
+  same(tuneWrites[3], expectedTune, '_grad5 stage did not reset its complete exact key set');
+  for (const key of IAN_TUNE_KEYS) expectedTune[key] = loaded.tuneDefaults[key];
+  expectedTune._ian1 = 1;
+  same(tuneWrites[4], expectedTune, '_ian1 stage did not reset its complete exact key set');
+  for (const key of LENS_TUNE_KEYS) expectedTune[key] = loaded.tuneDefaults[key];
+  expectedTune._lens1 = 1;
+  same(tuneWrites[5], expectedTune, '_lens1 stage did not reset its complete exact key set');
+  for (const key of LENS2_TUNE_KEYS) expectedTune[key] = loaded.tuneDefaults[key];
+  expectedTune._lens2 = 1;
+  same(tuneWrites[6], expectedTune, '_lens2 must be last and touch only lensK plus its sentinel');
+  same(loaded.tune, expectedTune, 'runtime TUNE does not equal the final persisted migration snapshot');
 
   await page.reload({ waitUntil: 'load' });
   const repeat = await page.evaluate(() => ({
     exp: EXP,
     tune: TUNE,
+    adapterCreateCount: globalThis.__hslStoreCreateCount,
     writes: globalThis.__hslStoreCalls.filter(call => call[0] === 'writeJSON' && (call[1] === 'hsl_exp' || call[1] === 'hsl_tune'))
   }));
+  assert(repeat.adapterCreateCount === 1, `reload must bind exactly one storage adapter, bound ${repeat.adapterCreateCount}`);
   assert(repeat.writes.length === 0, 'completed EXP/TUNE migrations repeated on reload');
   assert(repeat.exp.futureExperiment === 'keep' && repeat.tune.futureTune === 42, 'reload clobbered unknown persisted EXP/TUNE values');
+
+  for (const raw of ['null', '[]', '7', '"scalar"']) {
+    await page.evaluate(({ raw }) => {
+      localStorage.setItem('hsl_exp', raw);
+      localStorage.setItem('hsl_tune', raw);
+      localStorage.setItem('hsl_guidance_v1', raw);
+      localStorage.setItem('unrelated_key', 'leave-me-alone');
+    }, { raw });
+    await page.reload({ waitUntil: 'load' });
+    const recovered = await page.evaluate(() => ({
+      exp: EXP,
+      tune: TUNE,
+      guide: guideState,
+      unrelated: localStorage.getItem('unrelated_key'),
+      adapterCreateCount: globalThis.__hslStoreCreateCount,
+      writes: globalThis.__hslStoreCalls.filter(call => call[0] === 'writeJSON' && (call[1] === 'hsl_exp' || call[1] === 'hsl_tune')),
+    }));
+    assert(recovered.adapterCreateCount === 1, `${raw} recovery bound ${recovered.adapterCreateCount} adapters`);
+    assert(recovered.exp && typeof recovered.exp === 'object' && !Array.isArray(recovered.exp), `${raw} EXP did not recover to a plain defaults object`);
+    assert(recovered.tune && typeof recovered.tune === 'object' && !Array.isArray(recovered.tune), `${raw} TUNE did not recover to a plain defaults object`);
+    assert(recovered.guide && typeof recovered.guide === 'object' && !Array.isArray(recovered.guide), `${raw} guidance did not recover to a plain defaults object`);
+    same(recovered.guide, { dismissed: false, moved: false, aimed: false }, `${raw} guidance defaults changed`);
+    assert(recovered.exp.shapeSheet === false && recovered.exp.liveArmor === true && recovered.exp._lar1 === 1, `${raw} EXP defaults/migrations did not complete`);
+    for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(recovered.tune[key] === 1, `${raw} TUNE did not persist ${key}`);
+    assert(recovered.writes.filter(call => call[1] === 'hsl_exp').length === 1, `${raw} EXP must persist its migration exactly once`);
+    assert(recovered.writes.filter(call => call[1] === 'hsl_tune').length === 6, `${raw} TUNE must persist its six sentinel migrations exactly once`);
+    assert(recovered.unrelated === 'leave-me-alone', `${raw} recovery clobbered an unrelated key`);
+    assertNoPageErrors(errors);
+
+    await page.reload({ waitUntil: 'load' });
+    const secondReload = await page.evaluate(() => ({
+      adapterCreateCount: globalThis.__hslStoreCreateCount,
+      writes: globalThis.__hslStoreCalls.filter(call => call[0] === 'writeJSON' && (call[1] === 'hsl_exp' || call[1] === 'hsl_tune')),
+    }));
+    assert(secondReload.adapterCreateCount === 1, `${raw} second reload bound ${secondReload.adapterCreateCount} adapters`);
+    assert(secondReload.writes.length === 0, `${raw} migrations repeated on the second reload`);
+  }
+
   const explicitDialWrites = await page.evaluate(() => {
     EXP = { shapeSheet: true, futureExperiment: 'raw' }; saveExp();
     TUNE = { lensK: 0.25, futureTune: 'raw' }; saveTune();
