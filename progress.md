@@ -4423,3 +4423,46 @@ Verified by staging a device that had played an older build (old lens/zoom/noise
 Build 298 (`BUILD_ID`, `CURRENT_PROJECT_VERSION` ×2, `CFBundleVersion`) rather than rebuilding 297, so no two payloads claim the same build number — the multiplayer mismatch warning is only worth having if the number is honest.
 
 Installed directly to Ian's iPhone 17 Pro Max over the wireless `devicectl` tunnel rather than through TestFlight — no build burned on ASC, no processing wait. Note the Debug device build is not what TestFlight users get (no distribution signing, no release optimisation), so perf off it is indicative rather than final.
+
+## Build 299 — the lens was never affordable, and the dock is gone
+
+Ian: *"ship after removing the dock i dont think its necessary and takes up map space, also the draw is back up on 297."*
+
+### The draw regression, and what was actually under it
+
+He was right, and the cause is worse than the crank. Measured properly (batched draws, then **one** `getImageData` flush — canvas paint is deferred, so an unflushed timer measures recorded commands, not rasterisation):
+
+| lens k | buffer | draw() before | draw() after |
+|---|---|---|---|
+| 0 (off) | — | 1.68ms | 1.47ms |
+| **0.35** (old shipped default) | 1.63 Mpx | **21.68ms** | **3.22ms** |
+| 0.7 | 2.58 Mpx | 27.56ms | 3.22ms |
+| **1.2** (297's default) | 4.32 Mpx | **39.03ms** | **3.23ms** |
+
+So my crank roughly doubled it — but **the lens had been costing ~20ms a frame since build 293**, at the gentle default, in every shipped build. The b293 note claiming "3.26ms" was measuring un-flushed command recording. Ian only felt it once 297 pushed it past the frame budget.
+
+**The cost was not the bend and not the bigger buffer.** Splitting the frame: rendering the world into the oversized buffer is **1.37ms at any k**; presenting it was everything else. Uploading an *element* canvas that is also drawn into every frame forces a GPU→CPU readback — the browser cannot keep a surface accelerated while it is simultaneously a 2D render target and a texture source. Isolated at 2583×1673: paint 0.03ms, **paint + `texImage2D` 9.95ms**, and a plain `drawImage` present was no better (17.9ms in-frame). A freshly-painted canvas of the same size blits in 2.52ms — it is the *ping-pong* that costs, not the pixels.
+
+Fix: make the lens buffer an **`OffscreenCanvas`** and hand it to WebGL with **`transferToImageBitmap()`**, which passes the GPU surface over with no readback. Same measurement: **9.95ms → 0.07ms, 142×.** Draw is now **flat in k** — the lens costs ~1.75ms whatever it is set to, so Ian can max the dial for free, which is the whole reason the harvest was worth shipping.
+
+Guards: falls back to a real element canvas when `OffscreenCanvas` is missing or WebGL failed, because the banded fallback re-reads the buffer 44 times and a transferred bitmap can only be handed over once; a GL fault now also drops `_lensBuf` so the next frame rebuilds the right kind. `transferToImageBitmap` leaves the OffscreenCanvas blank, which is harmless — `draw()` already `clearRect`s the whole buffer before rendering into it.
+
+### The dock
+
+Removed. Every command it carried has a home, checked one at a time rather than assumed:
+
+- **PASS TURN** — already the phase pod's own button; confirmed reading "PASS" with `tbOn()` true.
+- **DOCK LEFT** — existed only to move the dock.
+- **DESELECT** — board gesture, and `ensureSelection()` means "nothing selected" was never a stable RT state anyway.
+- **REGROUP** — the one genuine orphan. Moved into the radial ring beside its twin ON ME (`orderRally(null)` vs `orderRally(ui)` is what keeps them distinct). The old comment said squad-wide commands belong in a tray rather than on a trooper's card; that rule was written when a tray existed, and PERIMETER had already broken it for the same reason.
+- **ALL SQUAD** — not strictly orphaned (`toggleMultiSelect` builds the same group by tapping each trooper) but that is one tap against six on a phone, so it went into the ring too. The ring is now seven wedges; all seven run without throwing.
+- **What genuinely goes** is the selected trooper's stat line (HP / range / cone / state). The core light is the state channel now, and he asked for the space. `SHOW_DOCK` puts it back in one flip.
+
+**The removal was two edits, not one, and the second is the one that mattered.** Hiding the element only returns the band `cameraFrame()` measures. `adaptCanvasResolution()` carries a *separate* reservation that sizes the canvas itself (`dockW = isLand ? 168 : 0`), and with that left in, landscape reclaimed **15px instead of 168** — the change would have looked like it did nothing in the orientation Ian plays in. Measured board area against the previous commit served side by side:
+
+- **iPhone landscape 852×393: +25.1%** (board width 1296 → 1621 canvas px)
+- **iPhone portrait 393×852: +18.6%** (height 1315 → 1560)
+
+Regression: 1900 frames of `updateSim`+`draw`+`renderDock`+`renderEspn`+`renderScore` across 1v1/6-FFA/6-2v2v2/4-2v2 in TDM, Rover, CTF, raid and zomboids, plus turn-based — zero exceptions. Ship flags `SHOW_DOCK=false`, `DEV_TOOLS=false`, `DEV_IAP_STUB=false`, `RELEASE_HIDE_MP=false`.
+
+Build 299 rather than reusing 298: his phone already carries a 298 that does not contain any of this, and the multiplayer mismatch warning is only worth having while the number is honest.
