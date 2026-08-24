@@ -4,15 +4,20 @@
   "private": true,
   "description": "Hex Squad Tactics — real-time hex squad command sim (waves, fog of war, weapon cones). Universal iPhone + iPad app via Capacitor.",
   "scripts": {
+    "artifacts:sync": "node scripts/sync-artifacts.mjs",
+    "artifacts:check": "node scripts/sync-artifacts.mjs --check",
     "ios:add": "cap add ios && node scripts/configure-ios-project.mjs",
     "ios:assets": "capacitor-assets generate --ios --iconBackgroundColor '#080c18' --iconBackgroundColorDark '#080c18' --splashBackgroundColor '#080c18' --splashBackgroundColorDark '#080c18'",
     "ios:sync": "cap sync ios && node scripts/configure-ios-project.mjs",
-    "ios:open": "cap open ios"
+    "ios:open": "cap open ios",
+    "release:set": "node scripts/set-build-number.mjs",
+    "release:check": "node scripts/check-release.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^8.3.4",
     "@capacitor/ios": "^8.3.4",
-    "@revenuecat/purchases-capacitor": "^13.2.2"
+    "@revenuecat/purchases-capacitor": "^13.2.2",
+    "peerjs": "1.5.4"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
