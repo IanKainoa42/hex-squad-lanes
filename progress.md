@@ -4590,3 +4590,58 @@ device pass on the actual game rather than a synthetic scene.
 
 **Measurement rule earned here, the hard way: never time GL work with a timer around GL calls.**
 `gl.finish()` lies on iOS. Drive real frames and read the frame interval.
+
+## 2026-08-24 — The GPU board was never slow; the timer was
+
+Reversed a conclusion from earlier the same day. The session opened with "GL is 3.5x slower
+than Canvas2D on device" (39.66ms vs 11.34ms) and an approved plan to fix it by caching board
+geometry in a static GPU buffer — 90.4% of a frame's triangles are board/wall geometry rebuilt
+every frame, so the target looked obvious. **Both the premise and the plan were wrong.**
+
+The 39.66ms came from the perf HUD's `_perfDraw`, a `performance.now()` timer around `draw()`.
+On iOS WebKit that clock is clamped to 1ms and `gl.finish()` does not synchronise, so it
+measures **command submission** plus the previous frame's GPU back-pressure. This repo's own
+notes already said so about the lens; it got walked past anyway.
+
+Measured properly on an iPhone 17 Pro Max (43,217 tris, 800x1738, 9 alive), comparing **within
+each pass** so scene drift cannot confound it:
+
+| pass | GL | Canvas2D | ratio |
+|---|---|---|---|
+| AAon#1 | 2.56ms | 22.00ms | 8.6x |
+| AAon#2 | 2.31ms | 27.63ms | 12.0x |
+| AAoff | 1.78ms | 21.75ms | 12.2x |
+
+`EXP_DEFAULTS.glRender` is now **true**. Canvas2D at ~22ms a draw is also why `loop()` needs
+its `FRAME_MS=1000/40` thermal throttle. Kept as a toggle rather than baked: the GL layer still
+ignores `shadowBlur` at 6 sites (glow halos read flatter), differs on ~0.1% of pixels, and does
+not retry after a context loss.
+
+**Two other measurement methods failed first, both silently.** rAF frame interval gave seven
+identical rows of `17.00ms` — the loop is throttled to 40fps and never saturates the display,
+and rAF ticks at the refresh rate regardless, so interval can only see cost *exceeding* the
+refresh interval. And a single pass with no warm-up read 18.15ms baseline / 34.69ms for `+sub`
+against a ~2.2ms steady state, which also produced a confident "bufferSubData saves 1.13ms"
+that evaporated once a discarded warm pass ran first.
+
+What works, and is now `HSLGfx.bench()` (off by default, writes no persistent state): burst
+`window.advanceTime(0)`, force rasterisation with a readback (`readPixels`/`getImageData` — the
+flush `gl.finish()` refuses to be), and measure and subtract the state serialisation
+`advanceTime` does on the way out (~70% of the window). `api.lost()` honours a `forceLost` knob
+so the renderers swap **live on one scene**; `api.setAA()` rebuilds on a fresh canvas because
+`antialias` is fixed at context creation. Two recorded passes with a drift gate — it flagged
+177% on the contaminated run, 13% after the warm pass.
+
+**Not claimed:** `bufferSubData` (2.88/2.25/1.75 vs baseline 2.56/2.31/1.78) and render scale
+both land inside noise; MSAA is confounded because troopers died mid-run and the serialisation
+baseline fell ~10.5ms -> ~4ms by the third pass. The component decomposition printed
+`upload -0.13ms` — physically impossible, i.e. at its resolution limit. Trust the 10x headline,
+nothing finer.
+
+**The platform sign flips**: desktop Chrome on the same scene is Canvas2D 1.13ms, GL
+1.88-2.03ms — Canvas2D *wins*. Desktop measurement would have confirmed the wrong answer, the
+same way it did for the lens.
+
+The static-VBO redesign is dead: its target was tessellation plus the re-upload of it, and GL
+is already ~10x under budget. The edge lens is now essentially free, which was the thing
+actually wanted five builds ago.
