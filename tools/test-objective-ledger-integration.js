@@ -240,17 +240,21 @@ function assert(value, message) {
     }
 
     {
-      setup('1v1', 'ctf');
-      ctf.score = [4, 99];
-      rr = { score: [-2, 99] };
-      raid = { banked: [[1], [0]], tokens: [] };
-      S.score = [-3, 99];
+      const sides = setup('3-ffa', 'ctf');
+      const team = sides[1];
+      ctf.score = [99, 4, 88];
+      rr = { score: [99, -2, 88] };
+      raid = { banked: [[1, 2], [0], [0, 1]], tokens: [] };
+      S.score = [99, -3, 88];
       out.isolation = {
+        format: settings.format,
+        players: S.players,
+        team,
         sides: alliesInPlay(),
-        ctf: ctfAllyScore(0),
-        rover: rrAllyScore(0),
-        raid: [...raidAllyBanked(0)],
-        wreck: wreckScoreOfAlly(allyOf(0))
+        ctf: ctfAllyScore(team),
+        rover: rrAllyScore(team),
+        raid: [...raidAllyBanked(team)],
+        wreck: wreckScoreOfAlly(allyOf(team))
       };
     }
 
@@ -281,10 +285,28 @@ function assert(value, message) {
       S.score = Array(S.players).fill(0); S.score[team] = 4; S.score[mate] = 2; S.score[foes[0]] = 5;
       S.kills = Array.from({ length: S.players }, (_, index) => index + 1);
       S.surv = Array(S.players).fill(0); S.surv[team] = 2; S.surv[mate] = 1; S.surv[foes[0]] = 1;
+      const clone = value => JSON.parse(JSON.stringify(value));
+      const wireShape = value => ({
+        top: Object.keys(value).sort(),
+        S: Object.keys(value.S).sort(),
+        ctf: Object.keys(value.ctf).sort(),
+        rr: Object.keys(value.rr).sort(),
+        raid: Object.keys(value.raid).sort(),
+        raidTokenTuples: value.raid.tokens.every(token => Array.isArray(token) && token.length === 4 && token.every(Number.isInteger)),
+        raidBankedLists: value.raid.banked.length === value.S.players && value.raid.banked.every(bank => Array.isArray(bank) && bank.every(Number.isInteger))
+      });
+      const liveLedgerState = () => clone({
+        S: { current: S.current, players: S.players, ai: S.ai, kills: S.kills, score: S.score, surv: S.surv },
+        ctf,
+        rr,
+        raid,
+        homes
+      });
       const snap = mpSnap();
       snap.settings.players = 2;
       snap.settings.objective = 'redrover';
-      const before = JSON.parse(JSON.stringify(snap));
+      const before = clone(snap);
+      const inputShape = wireShape(before);
       settings.players = 2;
       mpApply(snap);
       updatePhaseUI();
@@ -303,24 +325,39 @@ function assert(value, message) {
       derived.espn = espnScores();
       derived.status = document.getElementById('phaseLabel').textContent;
       raid = savedRaid;
-      const afterApplyInput = JSON.parse(JSON.stringify(snap));
+      const afterApplyInput = clone(snap);
+      const liveBeforeInputMutation = liveLedgerState();
+      snap.S.players = 99;
+      snap.S.ai[team] = !snap.S.ai[team];
+      snap.S.kills[team] = 901; snap.S.score[team] = 902; snap.S.surv[team] = 903;
+      snap.ctf.round = 99; snap.ctf.score[team] = 904; snap.ctf.captures[team] = 905; snap.ctf.wrecks[team] = 906;
+      snap.rr.round = 99; snap.rr.offAlliances.push(99); snap.rr.score[team] = 907; snap.rr.crossings[team] = 908; snap.rr.conceded[team] = 909;
+      snap.raid.tokens[0][0] = 99; snap.raid.banked[team].push(99); snap.raid.homes[team] = 99;
+      const inputToLiveIsolated = JSON.stringify(liveBeforeInputMutation) === JSON.stringify(liveLedgerState());
+      for (const key of Object.keys(snap)) delete snap[key];
+      Object.assign(snap, clone(before));
+
+      const inputBeforeLiveMutation = clone(snap);
+      S.players = 98;
+      S.ai[team] = !S.ai[team];
+      S.kills[team] = 801; S.score[team] = 802; S.surv[team] = 803;
+      ctf.round = 98; ctf.score[team] = 804; ctf.captures[team] = 805; ctf.wrecks[team] = 806;
+      rr.round = 98; rr.offAlliances.push(98); rr.score[team] = 807; rr.crossings[team] = 808; rr.conceded[team] = 809;
+      raid.tokens[0].home = 98; raid.banked[team].push(98);
+      homes[team] = 98;
+      const liveToInputIsolated = JSON.stringify(inputBeforeLiveMutation) === JSON.stringify(snap);
+      mpApply(snap);
+      const restoredAfterAliasProbes = JSON.stringify(liveBeforeInputMutation) === JSON.stringify(liveLedgerState());
+
       const roundTrip = mpSnap();
-      const logical = value => ({
-        keys: Object.keys(value).sort(),
-        players: value.S.players,
-        score: value.S.score,
-        kills: value.S.kills,
-        surv: value.S.surv,
-        ctf: value.ctf,
-        rr: value.rr,
-        raid: value.raid
-      });
-      const roundTripBefore = JSON.parse(JSON.stringify(logical(before)));
-      const roundTripAfter = JSON.parse(JSON.stringify(logical(roundTrip)));
-      const ctfLive = ctf.score[team], roverLive = rr.score[team], raidLive = raid.banked[team].slice();
+      const outputShape = wireShape(roundTrip);
+      const roundTripBefore = clone({ S: before.S, ctf: before.ctf, rr: before.rr, raid: before.raid });
+      const roundTripAfter = clone({ S: roundTrip.S, ctf: roundTrip.ctf, rr: roundTrip.rr, raid: roundTrip.raid });
+      const ctfLive = ctf.score[team], roverLive = rr.score[team], roverOffAlliancesLive = rr.offAlliances.slice(), raidLive = raid.banked[team].slice();
       const scoreLive = S.score[team], killsLive = S.kills[team], survLive = S.surv[team];
       roundTrip.ctf.score[team] = 999;
       roundTrip.rr.score[team] = 999;
+      roundTrip.rr.offAlliances.push(999);
       roundTrip.raid.banked[team].push(999);
       roundTrip.S.score[team] = 999;
       roundTrip.S.kills[team] = 999;
@@ -331,8 +368,12 @@ function assert(value, message) {
         derived,
         inputUnchanged: JSON.stringify(before) === JSON.stringify(afterApplyInput),
         roundTripEqual: JSON.stringify(roundTripBefore) === JSON.stringify(roundTripAfter),
-        cloneIsolated: ctf.score[team] === ctfLive && rr.score[team] === roverLive && JSON.stringify(raid.banked[team]) === JSON.stringify(raidLive) && S.score[team] === scoreLive && S.kills[team] === killsLive && S.surv[team] === survLive,
-        fields: Object.keys(roundTrip).sort()
+        inputToLiveIsolated,
+        liveToInputIsolated,
+        restoredAfterAliasProbes,
+        cloneIsolated: ctf.score[team] === ctfLive && rr.score[team] === roverLive && JSON.stringify(rr.offAlliances) === JSON.stringify(roverOffAlliancesLive) && JSON.stringify(raid.banked[team]) === JSON.stringify(raidLive) && S.score[team] === scoreLive && S.kills[team] === killsLive && S.surv[team] === survLive,
+        inputShape,
+        outputShape
       };
     }
 
@@ -371,9 +412,10 @@ function assert(value, message) {
   assert(result.wreck.total === 6 && result.wreck.scores[0] === 6 && result.wreck.breakdownTotal === 6, 'Wreck scoreboard, winner, and breakdown totals disagreed');
   assert(result.wreck.banner.includes('6') && JSON.stringify(result.wreck.winningPhysical.slice().sort()) === JSON.stringify([2, 4]), 'Wreck banner or physical team ledger changed semantics');
 
-  assert(JSON.stringify(result.isolation.sides) === JSON.stringify([0, 1]), '1v1 side enumeration merged opposing teams');
-  assert(result.isolation.ctf === 4 && result.isolation.rover === -2 && result.isolation.wreck === -3, '1v1 numeric ledgers leaked opposing team values');
-  assert(JSON.stringify(result.isolation.raid) === JSON.stringify([1]), '1v1 Raid union leaked the opposing team bank');
+  assert(result.isolation.format === '3-ffa' && result.isolation.players === 3, 'FFA isolation fixture did not exercise a true 3-team match');
+  assert(JSON.stringify(result.isolation.sides) === JSON.stringify([0, 1, 2]), '3-team FFA side enumeration merged opposing teams');
+  assert(result.isolation.ctf === 4 && result.isolation.rover === -2 && result.isolation.wreck === -3, '3-team FFA numeric ledgers leaked opposing team values');
+  assert(JSON.stringify(result.isolation.raid) === JSON.stringify([0]), '3-team FFA Raid union leaked an opposing team bank');
 
   assert(result.snapshot.settingsPlayers === 2 && result.snapshot.livePlayers === 4, 'snapshot authority fixture did not preserve a settings/S player-count mismatch');
   assert(result.snapshot.derived.ctf === 6 && result.snapshot.derived.rover === 6 && result.snapshot.derived.wreck === 6, 'guest derived scores ignored host S.players');
@@ -381,6 +423,23 @@ function assert(value, message) {
   assert(result.snapshot.derived.espn[0] === 6 && result.snapshot.derived.status.includes('6'), 'guest scoreboard/status did not use host S.players');
   assert(result.snapshot.inputUnchanged, 'mpApply mutated its snapshot input');
   assert(result.snapshot.roundTripEqual, 'mpSnap/mpApply changed objective ledger wire fields');
+  const expectedWireShape = {
+    top: ['S', 'brc', 'cells', 'ctf', 'deploymentZones', 'flag', 'fx', 'homes', 'hostTeam', 'hv', 'lastEvent', 'lrdy', 'names', 'now', 'pal', 'pickups', 'pres', 'raid', 'rph', 'rr', 'rt', 'settings', 'shotFx', 'stage', 'tb', 'tn', 'units', 'warpFx'],
+    S: ['ai', 'current', 'kills', 'over', 'players', 'score', 'surv', 'winner'],
+    ctf: ['captures', 'round', 'score', 'wrecks'],
+    rr: ['conceded', 'crossings', 'offAlliances', 'round', 'roundMs', 'score'],
+    raid: ['banked', 'homes', 'tokens']
+  };
+  for (const [label, shape] of [['input', result.snapshot.inputShape], ['round-trip output', result.snapshot.outputShape]]) {
+    for (const key of ['top', 'S', 'ctf', 'rr', 'raid']) {
+      assert(JSON.stringify(shape[key]) === JSON.stringify(expectedWireShape[key]), `${label} ${key} wire keys changed: ${shape[key].join(', ')}`);
+    }
+    assert(shape.raidTokenTuples, `${label} Raid tokens stopped being four-value wire tuples`);
+    assert(shape.raidBankedLists, `${label} Raid banks stopped being per-team arrays`);
+  }
+  assert(result.snapshot.inputToLiveIsolated, 'mutating the original mpApply input changed live objective state');
+  assert(result.snapshot.liveToInputIsolated, 'mutating live objective state changed the original mpApply input');
+  assert(result.snapshot.restoredAfterAliasProbes, 'snapshot fixtures were not restored after alias probes');
   assert(result.snapshot.cloneIsolated, 'mpSnap objective arrays alias live state');
 
   for (const method of ['sideIds', 'sumForSide', 'sumForTeam', 'unionForSide', 'unionForTeam', 'meetsTargetForTeam']) {
