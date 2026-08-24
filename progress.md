@@ -4225,3 +4225,57 @@ Verified with synthesised pointer events on the live board: with an enemy provab
 Worth keeping: **a write-only variable made a live gate look intentional.** The gate read as "an enemy tap is a different gesture, don't start aiming" and had a plausible-looking consumer sitting right next to it — which had been dead the whole time.
 
 Local only, build 295. Trio + `lanes.html` synced.
+
+## HOLD survives a fight, ON ME follows, PERIMETER, and no more damage numbers
+
+Four asks in one breath, plus one more mid-way.
+
+### A hold is suspended by a fight, not ended by one
+
+Ian: *"after a hold command is interrupted by engaging an enemy automatically, if nobody touches him, he should go back to holding."*
+
+A posted trooper that starts taking rounds has its lane released by `returnFireTick` so it can turn and answer — right, and it is what makes HOLD survivable. But the hold itself never ended: `rgHold` was still true, he was still standing where you put him, and the only thing he lost was the angle. `holdHex` now remembers the post's lane, and `holdResumeTick` walks his eyes back onto it once the fight is genuinely over — **nothing watched, nothing incoming, and the contact memory expired**, which is what stops him snapping back the instant an enemy ducks behind a wall.
+
+Verified: posted (lane locked) → a fight releases the lane but the hold survives → fight ends → focus back on the remembered lane.
+
+### It ends when you re-aim him or move him — not when you select him
+
+Ian: *"the only other time it should stop is if the trooper gets reselected and only after the troopers aim adjusted or commanded to move."*
+
+`setFocusHex` gains a `fromHold` door: a `'user'` aim that is *not* the hold's own now clears `rgHold`. Selecting alone does nothing to it, which is what "and only after" asks for. Moving him already cleared it. Verified both ways — selection survives, an aim adjustment ends it.
+
+### ON ME is a follow
+
+Ian: *"also on me command should be follow me too."*
+
+The rally target was frozen at whatever hex you were standing on when you called, so a caller who kept walking got his squad delivered to where he *used to be*. `rallyAnchor` now re-reads the caller's hex every decision tick and tops the budget back up whenever he has actually moved. Stand still and they arrive and stop — which is what ends the follow without needing a second button. REGROUP (no anchor) keeps its fixed centre-of-mass point; that is the whole difference between the two commands now.
+
+Verified: called on hex 7 → caller walks to 32 → the follower's target re-targets to 32 with the budget refreshed, and it closes on the new spot.
+
+### PERIMETER
+
+Ian: *"And then perimeter. Set up a perimeter."*
+
+A fifth ring command, squad-wide and anchored on the trooper you long-pressed, cyan like the other orders about where feet go. Six bearings are dealt around the centre — one per trooper, each starting from the bearing he already stands on, so the ring keeps the shape the squad had instead of spinning everyone across it. The anchor is the centre and takes no arc.
+
+**Deliberately built on top of HOLD rather than as a new standing state.** Each trooper walks to his post and then simply *holds* it with an outward lane. So everything the hold already does applies for free: he turns to answer fire and then walks his eyes back to his arc, moving him clears just his post, re-aiming him does the same. There is nothing new to maintain once the ring has formed. Radius is a dial (`Perimeter — ring radius`, default 2).
+
+Three real defects found and fixed by measurement, not review:
+
+- **Two men on one post.** The taken-set tracked *bearings*; when a ring hex is a wall or off-board, two different bearings fell through to the same fallback hex. Now posts are tracked too.
+- **One man's lane pointed inward across his own squad.** The outward direction was taken from the bearing he was *dealt*, but a blocked ring hex sends him to a fallback that is no longer on that bearing. Now derived with `dirBetween(centre, post)` — out from the centre through where he *actually* stands.
+- **Rim posts got no lane at all.** A perimeter set near the board edge — which is where squads deploy — has posts on the rim, and every outward projection clamps back onto the post itself. Falls back to the adjacent hex furthest from the centre: a short lane, but the facing is what the hold keeps.
+
+Plus a trooper who cannot reach his post now retries twice and then posts where he actually got to, rather than being left standing with a dead assignment and no hold.
+
+Verified across three independent boards: **4 of 4 crew posted, all posts unique, all with an outward lane, and zero troopers facing inward** in every run.
+
+### No more damage numbers
+
+Ian: *"why numbers when i get hit? cant they just be felt instead?"*
+
+Gone. Taking a round is already the loudest thing that happens to a body on this board: the core blinks white twice in 300ms, the armour ring jolts, a plate shatters off the arc that was hit, the aim veers with the flinch, and the impact sound fires. The `-2` was a receipt for something you had already felt four ways, and it was the last label left on a trooper after `spent`, the SUPPRESS badge and MISS/DODGED. What survives is the small white spark at the point of impact — a mark, not a readout.
+
+5000-frame soak with a perimeter standing: no exceptions, draw 0.7ms, sim 1.1ms. Turn-based unaffected — every new reflex gates on `tbOn()`.
+
+Local only, build 295. Trio + `lanes.html` synced.
