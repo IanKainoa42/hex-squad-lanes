@@ -114,6 +114,27 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbmove', unit: protocolFixture.team1, path: legalProtocolPath });
       out.protocolValidation = { before: protocolBefore, after: afterLegacy, malformed: { before: malformedBefore, after: malformedAfter, steps: malformedPath.length - 1, maxSteps: tbMoveRange(protocolUnit) }, legal: { destination: legalProtocolPath[1], at: protocolUnit.hex, busy: tb.busy } };
 
+      // category: snapshot-validation — retired planning or malformed phases collapse into the current sequential wire state.
+      const applyIncomingPhase = (phase, legacy = {}) => {
+        boot({ mpMode: 'guest' });
+        const snap = JSON.parse(JSON.stringify(mpSnap()));
+        snap.tb = { ...snap.tb, seat: 1, phase, ...legacy };
+        snap.S.current = 1;
+        mpApply(snap);
+        return {
+          phase: tb && tb.phase,
+          seat: tb && tb.seat,
+          busy: !!(tb && tb.busy),
+          legacyKeys: ['clockMs', 'clkTot', 'actsLeft', 'ready', 'plans', 'planStates', 'wallGhosts', 'snap']
+            .filter(key => tb && Object.hasOwn(tb, key))
+        };
+      };
+      out.snapshotValidation = {
+        active: applyIncomingPhase('active'),
+        oldPlan: applyIncomingPhase('plan', { clockMs: 9000, clkTot: 20000, actsLeft: 2, ready: [0] }),
+        malformed: applyIncomingPhase('bogus-phase', { plans: [{ unit: 0 }] })
+      };
+
       // category: remote-command-legality — every sequential command is a request.
       // A rejected request must leave the host board, action state, FX, and busy latch byte-for-byte unchanged.
       const hostActionFixture = () => {
@@ -147,10 +168,13 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
           stunned: unit.tbStunnedThisTurn, spinMs: unit.spinMs || 0,
           spinCoolMs: unit.spinCoolMs || 0, suppressing: !!unit.suppressing,
           supCoolMs: unit.supCoolMs || 0, sprinting: !!unit.sprinting,
-          overwatch: unit.ow ? unit.ow.slice() : null, facing: unit.facing, focus: unit.focus
+          overwatch: unit.ow ? unit.ow.slice() : null, facing: unit.facing, focus: unit.focus,
+          focusSource: unit.focusSource, aimA: unit.aimA, hand: unit.hand, rgHold: !!unit.rgHold,
+          breachCutT: unit.breachCutT || 0
         })),
         walls: cells.map(cell => cell.wall ? [1, cell.hard ? 1 : 0, cell.wtype || 0] : 0),
-        shotFx: shotFx.length, fx: fx.length, warpFx: warpFx.length
+        shotFx: shotFx.length, fx: fx.length, warpFx: warpFx.length,
+        breachCuts: BREACH_CUT.map(cut => ({ team: cut.team, walls: cut.walls.slice(), breachers: cut.breachers.slice() }))
       });
       const request = (fixture, message) => {
         const before = actionState();
@@ -249,12 +273,78 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       }
       out.remoteLegality = { rejected, wrongUnit, whileBusy, legal, passRejected };
 
-      // category: retired-surface — former plan/aim controls must not leak into the rendered API or UI.
+      // category: legacy-remote-gate — real-time commands stay inert in sequential mode;
+      // focus and flip remain free only for the live active seat while the turn is not busy.
+      const legacyRealtime = {};
+      {
+        const f = hostActionFixture(); legacyRealtime.move = request(f, { action: 'move', unit: f.actor, path: oneStep(f.actor) });
+      }
+      {
+        const f = hostActionFixture(); const wall = hexShift(units[f.actor].hex, 1, 1); cells[wall].wall = true;
+        legacyRealtime.push = request(f, { action: 'push', unit: f.actor, hex: wall });
+      }
+      {
+        const f = hostActionFixture(); legacyRealtime.spin = request(f, { action: 'spin', unit: f.actor });
+      }
+      {
+        const f = hostActionFixture(); units[f.actor].focus = units[f.foe].hex;
+        legacyRealtime.rghold = request(f, { action: 'rghold', unit: f.actor });
+      }
+      {
+        const f = hostActionFixture(), actorHex = units[f.actor].hex;
+        units[f.mate].hex = (adj[actorHex] || []).find(hex => hex !== units[f.foe].hex && !cells[hex].wall);
+        let pair = null;
+        for (const wa of adj[actorHex] || []) {
+          for (const wb of adj[units[f.mate].hex] || []) {
+            if (wa !== wb && (adj[wa] || []).includes(wb) && !unitAt(wa) && !unitAt(wb)) { pair = [wa, wb]; break; }
+          }
+          if (pair) break;
+        }
+        if (!pair) throw new Error('No valid breach pair fixture.');
+        cells[pair[0]].wall = true; cells[pair[1]].wall = true; _wallGen++; occTouch(); _brMemo = null;
+        legacyRealtime.breachAvailable = !!breachClusterFor(f.actor);
+        legacyRealtime.breach = request(f, { action: 'breach', unit: f.actor });
+      }
+      const forgedFree = {};
+      for (const action of ['focus', 'flip']) {
+        const f = hostActionFixture(); tb.seat = 0;
+        forgedFree[`offTurn${action}`] = request(f, action === 'focus'
+          ? { action, unit: f.actor, hex: units[f.foe].hex, dir: 2 }
+          : { action, unit: f.actor });
+      }
+      for (const action of ['focus', 'flip']) {
+        const f = hostActionFixture(); tb.busy = true;
+        forgedFree[`busy${action}`] = request(f, action === 'focus'
+          ? { action, unit: f.actor, hex: units[f.foe].hex, dir: 2 }
+          : { action, unit: f.actor });
+      }
+      const legalFree = {};
+      {
+        const f = hostActionFixture(), actor = units[f.actor], before = { ap: actor.tbAp, busy: tb.busy, seat: tb.seat };
+        mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'focus', unit: f.actor, hex: units[f.foe].hex, dir: 2 });
+        legalFree.focus = { before, after: { ap: actor.tbAp, busy: tb.busy, seat: tb.seat, focus: actor.focus, facing: actor.facing }, expectedFocus: units[f.foe].hex };
+      }
+      {
+        const f = hostActionFixture(), actor = units[f.actor], before = { ap: actor.tbAp, busy: tb.busy, seat: tb.seat, hand: actor.hand };
+        mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'flip', unit: f.actor });
+        legalFree.flip = { before, after: { ap: actor.tbAp, busy: tb.busy, seat: tb.seat, hand: actor.hand } };
+      }
+      out.legacyRemoteGate = { legacyRealtime, forgedFree, legalFree };
+
+      // category: retired-surface — former plan/aim controls must not be constructed or leak into the rendered API/UI.
       const surfaceFixture = boot();
+      let retiredPlanningReads = 0;
+      const retiredPlanningValues = { actsLeft: 3, clockMs: 0, clkTot: null, ready: new Set(), wallGhosts: [] };
+      for (const [key, value] of Object.entries(retiredPlanningValues)) Object.defineProperty(tb, key, {
+        configurable: true,
+        get() { retiredPlanningReads++; return value; }
+      });
       const state = JSON.parse(render_game_to_text());
       tb.busy = true;
       const busyState = JSON.parse(render_game_to_text());
       tb.busy = false;
+      for (const key of Object.keys(retiredPlanningValues)) delete tb[key];
+      wizStep = 1; renderWizard();
       out.retiredSurface = {
         setSightButtons: [...document.querySelectorAll('button')].filter(button => /set sight/i.test(button.textContent)).length,
         hasPicking: !!(state.tb && Object.hasOwn(state.tb, 'picking')),
@@ -263,8 +353,10 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
         activeSeat: tb.seat,
         fixture: surfaceFixture,
         helpText: document.getElementById('helpList').textContent,
+        setupText: document.getElementById('setupSheet').textContent,
         settingsText: (() => { renderSetPanel(); return document.getElementById('setBody').textContent; })(),
         protocolTbKeys: Object.keys(mpSnap().tb || {}).sort(),
+        retiredPlanningReads,
         textApiTb: state.tb,
         busyTextApiTb: busyState.tb
       };
@@ -319,6 +411,27 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.deepEqual(results.remoteLegality.legal.tbpass, { before: { seat: 1, round: 1 }, after: { seat: 0, round: 2 } });
   assert.equal(results.remoteLegality.passRejected.wrongSeat.unchanged, true);
   assert.equal(results.remoteLegality.passRejected.busy.unchanged, true);
+  assert.equal(results.legacyRemoteGate.legacyRealtime.breachAvailable, true);
+  for (const [action, result] of Object.entries(results.legacyRemoteGate.legacyRealtime)) {
+    if (action === 'breachAvailable') continue;
+    assert.equal(result.unchanged, true, `legacy ${action} command mutated sequential state`);
+  }
+  for (const [action, result] of Object.entries(results.legacyRemoteGate.forgedFree)) {
+    assert.equal(result.unchanged, true, `forged ${action} command mutated sequential state`);
+  }
+  assert.equal(results.legacyRemoteGate.legalFree.focus.after.focus, results.legacyRemoteGate.legalFree.focus.expectedFocus);
+  assert.deepEqual(
+    { ap: results.legacyRemoteGate.legalFree.focus.after.ap, busy: results.legacyRemoteGate.legalFree.focus.after.busy, seat: results.legacyRemoteGate.legalFree.focus.after.seat },
+    results.legacyRemoteGate.legalFree.focus.before
+  );
+  assert.notEqual(results.legacyRemoteGate.legalFree.flip.after.hand, results.legacyRemoteGate.legalFree.flip.before.hand);
+  assert.deepEqual(
+    { ap: results.legacyRemoteGate.legalFree.flip.after.ap, busy: results.legacyRemoteGate.legalFree.flip.after.busy, seat: results.legacyRemoteGate.legalFree.flip.after.seat },
+    { ap: results.legacyRemoteGate.legalFree.flip.before.ap, busy: results.legacyRemoteGate.legalFree.flip.before.busy, seat: results.legacyRemoteGate.legalFree.flip.before.seat }
+  );
+  assert.deepEqual(results.snapshotValidation.active, { phase: 'active', seat: 1, busy: false, legacyKeys: [] });
+  assert.deepEqual(results.snapshotValidation.oldPlan, { phase: 'active', seat: 1, busy: false, legacyKeys: [] });
+  assert.deepEqual(results.snapshotValidation.malformed, { phase: 'active', seat: 1, busy: false, legacyKeys: [] });
   assert.equal(results.retiredSurface.setSightButtons, 0);
   assert.equal(results.retiredSurface.hasPicking, false);
   assert.equal(results.retiredSurface.hasAutoaim, false);
@@ -348,7 +461,10 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.match(results.retiredSurface.helpText, /BLOCKED means another body or the lane itself stops the shot\./);
   assert.doesNotMatch(results.retiredSurface.helpText, /simultaneous|20-second|shared round|ready locks|turn style|bottom roster dock|trooper cards dock/i);
   assert.doesNotMatch(results.retiredSurface.helpText, /\b(?:CLEAR|PLATE|BODY|CORE)\b/);
+  assert.match(results.retiredSurface.setupText, /one seat at a time/i);
+  assert.doesNotMatch(results.retiredSurface.setupText, /plan, then resolve/i);
   assert.doesNotMatch(results.retiredSurface.settingsText, /orders timer|auto-ready|round automatically/i);
+  assert.equal(results.retiredSurface.retiredPlanningReads, 0, 'public text API still constructs retired planning fields before hiding them');
   assert.equal(results.retiredSurface.textApiTb.turnSystem, 'sequential');
   assert.equal(results.retiredSurface.textApiTb.phasePresentation, 'ACTIVE TURN');
   for (const field of ['actionPool', 'actionsLeft', 'timerTotalMs', 'timerRemainingMs', 'endCondition', 'plannedGhosts', 'plannedWalls', 'participatingPlayers', 'playersCommitted']) {
