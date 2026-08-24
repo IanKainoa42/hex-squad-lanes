@@ -862,11 +862,11 @@
       <li><b>The neutral zone.</b> In Teleport and Turn-based, every trooper claims a small personal bubble (by default, just the adjacent ring). An enemy that <i>steps into</i> it has encroached — tap that adjacent enemy to <b>punt it</b> straight down the line it came in on (walls, bodies and the board edge stop the slide early) and briefly stun it. Standing outside the bubble is always legal, however far someone travelled to get there — only stepping in is the infraction.</li>
       <li><b>Rover is a corner-running game.</b> Every squad starts inside its own seven-cell corner hex. Runners score by reaching a defending corner; defenders must move outside their own glow to fight. Every board hex remains traversable, but you cannot finish a route or fire from your own end zone. Nobody opens fire on their own — aim at a target, or return fire when attacked. The point is getting through, not winning a deathmatch — set <b>Engagement: Free fire</b> in Advanced for the old shoot-on-sight.</li>
       <li><b>Turn-based uses the same physical shots as Teleport.</b> The marker over a target previews what the committed ray meets: <b>WALL</b>, <b>CLEAR</b>, another unit intercepting the lane, or the target's <b>PLATE</b>, <b>BODY</b>, or exposed <b>CORE</b>. Accuracy tightens or widens that launch line; it never rolls hit versus miss. The same positions, bearing, range, armour orientation, muzzle, and aim always produce the same ray. A plate absorbs its configured toughness, then shatters; repeat fire through that opening reaches the body shard and finally the core.</li>
-      <li><b>Turn-based is simultaneous.</b> Every participating player plans up to <b>3 actions</b> from the same round-start state, then all submitted movement and fire play together through the live simulation. The shared round resolves when its <b>20-second timer</b> expires, or earlier when every player is out of actions. READY locks a plan early; an idle or disconnected online player cannot hold the round open. The replay lifts the fog so everyone can watch the physical trajectories and impacts, then planning resumes with each side's own sight information.</li>
+      <li><b>Turn-based is sequential.</b> There is <b>one active seat</b> at a time. That commander chooses one legal move, shot, wall push, spin, or suppress action with an eligible trooper, or presses <b>PASS</b> explicitly to hand control to the next seat. Aim and shoulder flips remain free.</li>
       <li><b>AI skill.</b> On the <b>Squad</b> step: <b>Recruit</b>, <b>Regular</b> or <b>Veteran</b>. It does not touch the dice -- every trooper's hit chance is identical at all three. What changes is how well the enemy is <i>run</i>: how often it re-tasks its squad, how many troopers it can redirect at once, how long it must hold you in view before it may fire, and how quickly it reacts once it has. Veteran squads flow; Recruit squads are slow to notice you and slower to answer. Real-time only -- turn-based runs a different AI.</li>
       <li><b>Service record.</b> Your wins, losses, kills and best wave reached are kept on this device and shown under the wordmark on the home screen. Zomboids never counts as a loss -- it is endless, so it logs your best wave instead. Nothing is uploaded anywhere; <b>Reset record</b> at the bottom of this guide wipes it.</li>
       <li><b>Blast knockback.</b> Optional and experimental: when a unit drops to 0 HP, the impact shoves adjacent enemies one hex away if there is room.</li>
-      <li><b>Multiplayer.</b> Create a room to get a 4-letter code, then tap SHARE INVITE — friends open the link or type the code and appear in your lobby. Whoever joins takes the next open team (up to as many teams as the Format allows; the rest stay AI); the host starts the battle when everyone's in. The host is the only device actually running the battle -- everyone else sends move/focus/ready requests and watches the result. If a phone lock or app switch kills the link, both sides notice within seconds, the joiner auto-rejoins the same room, and until they return their team plays as AI. A room chat is built in. <b>Turn-based works online too:</b> every player plans the shared simultaneous round on their own device; the host owns the 20-second deadline and resolves the submitted plans through the same physical simulation for everyone.</li>
+      <li><b>Multiplayer.</b> Create a room to get a 4-letter code, then tap SHARE INVITE — friends open the link or type the code and appear in your lobby. Whoever joins takes the next open team (up to as many teams as the Format allows; the rest stay AI); the host starts the battle when everyone's in. The host is the only device actually running the battle -- everyone else sends requests and watches the result. If a phone lock or app switch kills the link, both sides notice within seconds, the joiner auto-rejoins the same room, and until they return their team plays as AI. A room chat is built in. <b>Turn-based works online too:</b> the active seat sends one legal action or PASS; the host validates it, resolves it, then advances the seat for everyone.</li>
       <li><b>Event feed.</b> The scrolling panel above the field logs recent shots, hits, and captures, not just the single latest line in the status bar.</li>
   </ul></details>
   </div>
@@ -1617,16 +1617,8 @@ function renderExpPanel(){const host=document.getElementById('expBody');if(!host
   const kb=document.createElement('button');kb.type='button';kb.className='btn ghost';kb.textContent='↺ reset keys to defaults';kb.style.cssText='width:100%;margin-top:6px';kb.addEventListener('click',()=>{KEYMAP=Object.assign({},KEYMAP_DEFAULTS);_rebind=null;saveKeys();renderExpPanel();});host.appendChild(kb);
   _expTail();}
 /* ===== SETTINGS PANEL (Ian 2026-08-06: "start making a real ship-ready settings panel") — device-level preferences backed by USET/hsl_usettings_v1. Reachable from the home nav and the battle menu. Grow this panel, not the match wizard, when a preference should follow the PLAYER rather than the match. ===== */
-const ORDERS_SEC_CHOICES=[10,15,20,30,45];
 function renderSetPanel(){const host=document.getElementById('setBody');if(!host)return;host.innerHTML='';
-  const row=document.createElement('button');row.type='button';row.className='btn ghost';row.style.cssText='display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;width:100%;margin:4px 0';
-  row.innerHTML=`<span><b>Auto-ready</b><br><span style="opacity:.6;font-size:12px">Turn-based: commit your round automatically once every trooper has acted and nobody has a shot left. Off: the round runs until you press READY or the orders timer expires.</span></span><span style="font-size:16px">${USET.autoReady?'●':'○'}</span>`;
-  row.addEventListener('click',()=>{USET.autoReady=!USET.autoReady;saveUset();renderSetPanel();});host.appendChild(row);
-  const lab=document.createElement('div');lab.style.cssText='margin:10px 0 4px;font:600 13px ui-sans-serif';lab.innerHTML=`<b>Orders timer</b><br><span style="opacity:.6;font-size:12px;font-weight:600">Seconds to plan each turn-based round. In an online room the host’s timer runs the round.</span>`;host.appendChild(lab);
-  const seg=document.createElement('div');seg.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:4px 0';
-  for(const s of ORDERS_SEC_CHOICES){const b=document.createElement('button');b.type='button';b.className='btn ghost';b.textContent=s+'s';b.style.cssText='flex:1;min-width:52px'+(USET.ordersSec===s?';background:rgba(94,224,240,.18);border-color:rgba(94,224,240,.6);color:#bff0fb':'');
-    b.addEventListener('click',()=>{USET.ordersSec=s;saveUset();renderSetPanel();updatePhaseUI();});seg.appendChild(b);}
-  host.appendChild(seg);}
+  const turnNote=document.createElement('div');turnNote.className='lobby-card';turnNote.style.cssText='margin:4px 0;text-align:left';turnNote.innerHTML='<b>Sequential turn-based play</b><br><span style="opacity:.7;font-size:12px">One seat acts at a time. Take one legal action with an eligible trooper, or press PASS explicitly to hand over the turn.</span>';host.appendChild(turnNote);}
 function openSettings(){renderSetPanel();showOverlay('setOverlay',true);}
 let N=7,HEXR=32,cells=[],coordsG=[],coordIndex=new Map(),adj=[],centers=[],boardRad=0,homes=[],deploymentZones=[],units=[],flag=null,raid=null,rr=null,ctf=null,S=null;
 let pickups=[];
@@ -4110,7 +4102,7 @@ cv.addEventListener('contextmenu',e=>{e.preventDefault();if(EXP.shapeSheet)retur
 function orderLook(ui,pt){const u=units[ui];if(!u)return;if(S.selGroup&&S.selGroup.length>1&&S.selGroup.includes(ui)){fanGroupCover(S.selGroup,pt,ui);return;}const c=centers[u.hex],dir=aimDirFromVector(pt.x-c.x,pt.y-c.y),rawA=Math.atan2(pt.y-c.y,pt.x-c.x),a=EXP.freeAim?rawA:(EXP.triShapes?beingAim(u.type,aimAngle(dir),u.hand==='L'):aimAngle(dir)),range=WEAP[u.type]?.range||3,h=nearestHex(c.x+Math.cos(a)*HEXR*1.55*range,c.y+Math.sin(a)*HEXR*1.55*range);if(EXP.freeAim)u.aimA=rawA;else u.aimA=null;/* free aim: hold the exact cursor angle so the turn eases to it, not to a snapped lane */orderFocus(ui,h>=0?h:nearestHex(pt.x,pt.y),dir);}   /* the TAPPED 12-step direction rides along explicitly -- deriving facing back from the snapped focus HEX collapsed whole 60-degree arcs onto side facings (Ian: "I can only look at six") */   // tap ANY hex: the aim snaps to the nearest of the 12 facets and the focus is projected along the REAL fire lane, so the laser lands exactly on the wedge line you meant   // look is DIRECTIONAL: aim toward the tapped point, projected out to weapon range, so tapping near your trooper still sets a clean facing instead of a useless point-blank focus. Automated scan-ahead is the default (setMoveOrder); this is the manual override, and it holds until the trooper notices a threat.
 function dirFromVector(vx,vy){return aimDirFromVector(vx,vy);}
 
-/* ===================== TURN-BASED MODE — permanent simultaneous/WEGO. Every participant plans from the same round-start state, then ordinary movement, sight and Teleport's physical projectile simulation resolve the plans together. ===================== */
+/* ===================== TURN-BASED MODE — sequential seat turns. One active seat takes one validated action or passes, then control advances. Retired plan/replay helpers below remain read-only compatibility for old snapshots only. ===================== */
 const TB_AI_MIN_SHOT=.22;   // AI takes a physically plausible shot above this precision score; otherwise it plants overwatch
 function tbShotClockMs(){if(mp.active&&!mp.isHost&&tb&&tb.clkTot)return tb.clkTot;return Math.max(5,Math.round(USET.ordersSec||TB_TURN_MS/1000))*1000;}   /* THE ORDERS TIMER IS A USER SETTING (Ian 2026-08-06: "make it 20 seconds for the orders and start with that") -- default 20s, set in the Settings panel. Every reader of the planning deadline goes through here, never TB_TURN_MS directly. In a room the HOST's timer governs: it rides the snapshot as tb.clkTot so a guest counts down the host's clock, not its own preference. */
 /* ---- notification tone: a short WebAudio chime when it becomes YOUR turn. iOS WKWebView needs the context resumed on a user gesture, so we lazily create + unlock it on first pointerdown ---- */
@@ -4226,6 +4218,8 @@ function tbGuidedOn(){return!!(tb&&isHumanTeam(tb.seat)&&isMyTeam(tb.seat));}
 function tbActiveInput(){if(!tb||rt.phase!=='turns')return true;return !tb.busy&&isHumanTeam(tb.seat)&&isMyTeam(tb.seat);}
 function tbWaiting(){return!!(rt.phase==='turns'&&tb&&!tbActiveInput()&&humanTeamsAlive().length>0);}
 function tbCanCommand(u){return !!(tb&&!tb.busy&&u&&u.alive&&u.team===tb.seat&&isHumanTeam(tb.seat)&&(!mp.active||isMyTeam(u.team)));}
+function tbActionActorLegal(ui){const u=Number.isInteger(ui)?units[ui]:null;return !!(tbOn()&&tb&&S&&!S.over&&!tb.busy&&u&&u.alive&&u.team===tb.seat&&tbUnitCanAct(u));}   /* CONTROLLER-INDEPENDENT TURN AUTHORITY. Local input and remote requests both arrive at the same executors, so legality is board state only: active seat, living owned piece, personal action available, and no action already resolving. isMyTeam belongs to the UI/transport edge, never to this rule. */
+function tbCanPass(team){return !!(tbOn()&&tb&&S&&!S.over&&!tb.busy&&Number.isInteger(team)&&team===tb.seat);}
 
 function tbBeginTurn(seat){
   if(!tb||!S||S.over)return;
@@ -4248,19 +4242,20 @@ function tbBeginTurn(seat){
     gTimeout(()=>{if(tb&&tb.seat===seat&&!S.over&&!tb.busy){try{tbRunAITurn(seat);}catch(e){try{console.error('TB FAULT · ai turn · '+((e&&e.message)||e));}catch(_){}if(tb){tb.busy=false;tbEndTurn();}}}},420);
   }
 }
-function tbEndTurn(){
-  if(!tb||!S||S.over)return;
+function tbAdvanceTurn(){
+  if(!tb||!S||S.over)return false;
   tbRememberSeatSel();   /* REMEMBER THE PIECE YOU PICKED, before the seat changes. tbBeginTurn re-selects with tbPickSeatSel, which restores tbSeatLastSel[seat] and otherwise falls back to tbOrderedUnits(seat)[0] -- your LEFTMOST living trooper. The only caller of tbRememberSeatSel used to live in the WEGO round-transition functions, and the chess rework replaced those, so nothing ever wrote the memory: the fallback fired every single turn and the selection snapped back to the same trooper no matter what you picked (Ian 2026-08-16: "it always goes back to the rifleman"). Guarded on units[S.sel].team===tb.seat, so the AI clobbering S.sel during its own turn only ever records against the AI's seat. */
-  if(mp.active&&!mp.isHost){mpSendInput({action:'tbpass'});return;}
   tb.busy=false;checkWipe();
-  if(S.over){renderStatus();draw();return;}
+  if(S.over){renderStatus();draw();return true;}
   const alive=tbAliveTeams();
-  if(!alive.length){checkWipe();return;}
+  if(!alive.length){checkWipe();return true;}
   let idx=alive.indexOf(tb.seat);idx=(idx+1)%alive.length;
   if(idx===0){tb.round=(tb.round||1)+1;ringSettleTurn();}
   tb.turn=(tb.turn||1)+1;
-  tbBeginTurn(alive[idx]);
+  tbBeginTurn(alive[idx]);return true;
 }
+function tbEndTurn(){if(!tbCanPass(tb&&tb.seat))return false;if(mp.active&&!mp.isHost){mpSendInput({action:'tbpass'});return true;}return tbAdvanceTurn();}   /* PASS is a real command, not an escape hatch from a half-resolved action. Remote and local callers share the same active-seat/not-busy predicate. */
+function tbFinishAction(){if(!tb||!tb.busy)return false;return tbAdvanceTurn();}   /* action callbacks use a separate completion edge so the busy latch that blocks a forged PASS can still hand the completed action to the next seat */
 
 function tbReactionShots(mi,path){const mv=units[mi];if(!tb||!mv||!mv.alive||!path||path.length<2)return false;let fired=false;
   for(let di=0;di<units.length;di++){const dfd=units[di];
@@ -4288,8 +4283,8 @@ function tbReactionShots(mi,path){const mv=units[mi];if(!tb||!mv||!mv.alive||!pa
   return fired;}
 
 function tbExecuteMove(ui,path){
-  if(!tb||tb.busy||!S||S.over)return false;
-  const u=units[ui];if(!u||!u.alive||!path||path.length<2)return false;
+  if(!tbCanExecuteMove(ui,path))return false;
+  const u=units[ui];
   if(mp.active&&!mp.isHost){mpSendInput({action:'tbmove',unit:ui,path:path});return true;}
   tb.busy=true;
   u.moveCooldown=0;
@@ -4305,7 +4300,7 @@ function tbExecuteMove(ui,path){
   const _mvN=path.length-1;lastEvent=COLORS[u.team].n+" "+WEAP[u.type].label+" moves "+_mvN+" hex"+(_mvN===1?"":"es")+".";
   tbLogAction(u,`moves ${_mvN} hex${_mvN===1?'':'es'}`,0,'turn');if(isHumanTeam(u.team)&&isMyTeam(u.team))guideMark('tbActed');
   tbReactionShots(ui,path);
-  if(!u.alive){refreshReach();renderStatus();draw();gTimeout(()=>{if(tb)tbEndTurn();},Math.max(360,(u.glideDur||220)+120));return true;}
+  if(!u.alive){refreshReach();renderStatus();draw();gTimeout(()=>{if(tb)tbFinishAction();},Math.max(360,(u.glideDur||220)+120));return true;}
   refreshReach();renderStatus();draw();
 
   for(let si=0;si<units.length;si++){
@@ -4349,7 +4344,7 @@ function tbExecuteMove(ui,path){
   }
 
   const glideMs=(u&&u.glideDur)||220;
-  gTimeout(()=>{if(tb)tbEndTurn();},Math.max(260,glideMs+60));
+  gTimeout(()=>{if(tb)tbFinishAction();},Math.max(260,glideMs+60));
   return true;
 }
 
@@ -4366,10 +4361,16 @@ function tbValidNetworkMovePath(ui,path){
   }
   return true;
 }   /* peer routes are requests, never authority: require the host's exact live reach path, with the shotgun's canonical one-leg knight jump as the only non-adjacent class move */
+function tbCanExecuteMove(ui,path){return tbActionActorLegal(ui)&&tbValidNetworkMovePath(ui,path);}
+function tbCanExecuteShoot(si,ti){if(!tbActionActorLegal(si)||!Number.isInteger(ti))return false;const s=units[si],t=units[ti];if(!t||!t.alive||allyOf(t.team)===allyOf(s.team)||!tbCanShoot(s))return false;const target=tbTargets(si).find(entry=>entry.i===ti);return !!(target&&tbOutcome(si,ti,target.info)?.kill);}   /* a shot is legal only when the host's current board says enemy, visible, in range, and physically reachable by the ray. The executor and every transport caller use this one answer. */
+function tbPushGeometryLegal(ui,wallHex){const u=units[ui],cell=Number.isInteger(wallHex)?cells[wallHex]:null;if(!u||!cell||!cell.wall||cell.hard||fallenRing(wallHex)||!(adj[u.hex]||[]).includes(wallHex))return false;const d=dirBetween(u.hex,wallHex),beyond=hexShift(wallHex,d),blocked=h=>h<0||fallenRing(h)||pickups.some(pk=>pk.hex===h)||(flag&&flag.carrier==null&&flag.hex===h);if(blocked(beyond))return false;if(cells[beyond]&&cells[beyond].wall){if(cells[beyond].hard)return false;const b2=hexShift(beyond,d);if(b2<0||(cells[b2]&&cells[b2].wall)||blocked(b2)||unitAt(b2))return false;}const occupant=unitAt(beyond);return !(occupant&&allyOf(occupant.team)===allyOf(u.team));}
+function tbCanExecutePush(ui,wallHex){return tbActionActorLegal(ui)&&tbPushGeometryLegal(ui,wallHex);}
+function tbCanExecuteSpin(ui){const u=units[ui];return !!(tbActionActorLegal(ui)&&!u.horde&&!u.sprinting&&(u.spinMs||0)<=0&&(u.spinCoolMs||0)<=0);}
+function tbCanExecuteSuppress(ui){const u=units[ui];return !!(tbActionActorLegal(ui)&&!u.horde&&!u.suppressing&&(u.supCoolMs||0)<=0);}
 
 function tbExecuteShoot(si,ti){
-  if(!tb||tb.busy||!S||S.over)return false;
-  const s=units[si],t=units[ti];if(!s||!t||!s.alive||!t.alive)return false;
+  if(!tbCanExecuteShoot(si,ti))return false;
+  const s=units[si],t=units[ti];
   if(mp.active&&!mp.isHost){mpSendInput({action:'tbshoot',shooter:si,target:ti});return true;}
   tb.busy=true;
   s.facing=dirToward(s.hex,t.hex);s.faceAngle=aimAngle(s.facing);
@@ -4404,25 +4405,25 @@ function tbExecuteShoot(si,ti){
   lastEvent=COLORS[s.team].n+" "+WEAP[s.type].label+" fires at "+_tn+".";
   tbLogAction(s,`fires at ${_tn}`,0,'turn');if(isHumanTeam(s.team)&&isMyTeam(s.team))guideMark('tbActed');
   refreshReach();renderStatus();draw();
-  gTimeout(()=>{if(tb)tbEndTurn();},Math.max(450,travelMs+_volMs+180));
+  gTimeout(()=>{if(tb)tbFinishAction();},Math.max(450,travelMs+_volMs+180));
   return true;
 }
 
 function tbExecutePush(ui,wallHex){
-  if(!tb||tb.busy||!S||S.over)return;
-  if(mp.active&&!mp.isHost){mpSendInput({action:'tbpush',unit:ui,hex:wallHex});return;}
+  if(!tbCanExecutePush(ui,wallHex))return false;
+  if(mp.active&&!mp.isHost){mpSendInput({action:'tbpush',unit:ui,hex:wallHex});return true;}
   tb.busy=true;
-  tryPushWall(ui,wallHex,{turnAction:true});
+  if(!tryPushWall(ui,wallHex,{turnAction:true})){tb.busy=false;return false;}
   lastEvent=COLORS[units[ui].team].n+" "+WEAP[units[ui].type].label+" pushes barricade.";
   tbLogAction(units[ui],'pushes a barricade',0,'turn');if(isHumanTeam(units[ui].team)&&isMyTeam(units[ui].team))guideMark('tbActed');
   refreshReach();renderStatus();draw();
-  gTimeout(()=>{if(tb)tbEndTurn();},250);
+  gTimeout(()=>{if(tb)tbFinishAction();},250);return true;
 }
 
 function tbExecuteSpin(ui){
-  if(!tb||tb.busy||!S||S.over)return;
-  const u=units[ui];if(!u||!u.alive)return;
-  if(mp.active&&!mp.isHost){mpSendInput({action:'tbspin',unit:ui});return;}
+  if(!tbCanExecuteSpin(ui))return false;
+  const u=units[ui];
+  if(mp.active&&!mp.isHost){mpSendInput({action:'tbspin',unit:ui});return true;}
   tb.busy=true;
   u.spinMs=Math.max(100,Math.round(TUNE.spinMs??700));u.spinTotal=u.spinMs;
   u.spinDir=(u.hand==='L')?-1:1;
@@ -4440,7 +4441,7 @@ function tbExecuteSpin(ui){
   lastEvent=COLORS[u.team].n+" "+WEAP[u.type].label+" spins"+(hits?` and hits ${hits} piece${hits>1?'s':''}!`:": nothing in reach.");
   tbLogAction(u,hits?`spins — ${hits} hit`:'spins at nothing',0,'turn');if(isHumanTeam(u.team)&&isMyTeam(u.team))guideMark('tbActed');
   refreshReach();renderStatus();draw();
-  gTimeout(()=>{if(tb)tbEndTurn();},400);
+  gTimeout(()=>{if(tb)tbFinishAction();},400);return true;
 }
 
 function tbLaneEndHex(u,dist){
@@ -4458,9 +4459,9 @@ function tbLaneEndHex(u,dist){
 }
 
 function tbExecuteSuppress(ui){
-  if(!tb||tb.busy||!S||S.over)return;
-  const u=units[ui];if(!u||!u.alive)return;
-  if(mp.active&&!mp.isHost){mpSendInput({action:'tbsuppress',unit:ui});return;}
+  if(!tbCanExecuteSuppress(ui))return false;
+  const u=units[ui];
+  if(mp.active&&!mp.isHost){mpSendInput({action:'tbsuppress',unit:ui});return true;}
   tb.busy=true;
   u.suppressing=true;u.supActiveMs=0;u.supFacing=u.facing;u.supHex=u.hex;
   playTrooperSfx(u.type,u.hex);
@@ -4471,7 +4472,7 @@ function tbExecuteSuppress(ui){
   lastEvent=COLORS[u.team].n+" "+WEAP[u.type].label+" enters suppressing overwatch on this lane.";
   tbLogAction(u,'locks a suppress lane',0,'turn');if(isHumanTeam(u.team)&&isMyTeam(u.team))guideMark('tbActed');
   refreshReach();renderStatus();draw();
-  gTimeout(()=>{if(tb)tbEndTurn();},350);
+  gTimeout(()=>{if(tb)tbFinishAction();},350);return true;
 }
 
 function tbExecuteSlingshot(si,ang){
@@ -4505,7 +4506,7 @@ function tbExecuteSlingshot(si,ang){
   lastEvent=`${COLORS[s.team].n} ${WEAP[s.type].label} manual slingshot fires down the lane.`;
   tbLogAction(s,'slingshot fire',0,'turn');
   refreshReach();renderStatus();draw();
-  gTimeout(()=>{if(tb)tbEndTurn();},Math.max(450,travelMs+_volMs+180));
+  gTimeout(()=>{if(tb)tbFinishAction();},Math.max(450,travelMs+_volMs+180));
 }
 function tbRunAITurn(seat){
   if(!tb||S.over||tb.seat!==seat||!S.ai[seat]||tb.busy)return;
@@ -5169,7 +5170,7 @@ function renderWizard(){const st=WIZ[0];if(!st)return;wizStep=1;
   markAll();renderRuleSummary();setupArtStart();body.scrollTop=keepScroll;requestAnimationFrame(updateWizardScrollHint);}
 function markAll(){document.querySelectorAll('[data-group]').forEach(seg=>{const k=seg.dataset.group;seg.querySelectorAll('button').forEach(b=>b.classList.toggle('active',String(settings[k])===b.dataset.v));});}
 function renderSeats(){const host=document.getElementById('seats');if(!host)return;host.innerHTML='';for(let p=0;p<settings.players;p++){if(settings.seats[p]===undefined)settings.seats[p]=p!==0;const s=document.createElement('button');s.className='btn ghost';s.type='button';s.style.color=COLORS[p].c;s.textContent=`${COLORS[p].n}: ${settings.seats[p]?'AI':'Human'}`;s.addEventListener('click',()=>{settings.seats[p]=!settings.seats[p];renderSeats();if(S&&p<S.players){S.ai[p]=settings.seats[p];ensureSelection();refreshReach();}});host.appendChild(s);}}   // #seats only exists while the wizard's step 1 is rendered -- guard for calls from mpApply
-function renderRuleSummary(){if(!ruleSummary)return;const f=FORMATS[settings.format]||FORMATS['1v1'],teams=f.ally.some((a,i,arr)=>i<f.np&&arr.indexOf(a)!==i),mode=f.np===2?'duel':teams?'teams':'free-for-all',tempo=tempoMeta().name,objective=settings.objective==='ctf'?'CTF':settings.objective==='raid'?'Flag Raid':settings.objective==='zomboids'?'Zomboids':settings.objective==='redrover'?'Rover':'Team Wreckmatch',squadSize=squadSlots().length,squadLabel=(CONTROL_GROUPS.find(g=>g.key==='squad').options.find(o=>o[0]===settings.squad)||[])[1]||'Standard',moveMode=settings.mode==='turns'?'simultaneous turn-based':settings.mode==='teleport'?'teleport':'real-time',goal=settings.objective==='tdm'?` · first to ${wreckTarget()} after a complete round`:'',turnRule=settings.mode==='turns'?` · ${TB_ACTIONS} actions/player · 20s round; ends early when every player is out`:'';_setHTML(ruleSummary,`<b>${objective}</b><span class="meta">${moveMode}${turnRule} · ${f.np} squads · ${mode}${goal} · ${squadLabel} (${squadSize} troopers each) · ${settings.walls} walls${settings.mode==='turns'?'':` · AI ${settings.difficulty}`}${devSquadsActive()?' · <b style="color:#ffc400">per-team loadouts</b>':''}</span>`);}   /* a live DEV_SQUADS override is called out here on purpose: it persists in localStorage, so without a visible marker a match set up weeks ago would just quietly be asymmetric and read as a balance bug. */   /* tempo dropped from the summary with the picker -- it is baked to Fast for every match now, so printing it was a constant that read like a setting. Also closes the dangling separator the turn-based branch used to leave hanging. */
+function renderRuleSummary(){if(!ruleSummary)return;const f=FORMATS[settings.format]||FORMATS['1v1'],teams=f.ally.some((a,i,arr)=>i<f.np&&arr.indexOf(a)!==i),mode=f.np===2?'duel':teams?'teams':'free-for-all',tempo=tempoMeta().name,objective=settings.objective==='ctf'?'CTF':settings.objective==='raid'?'Flag Raid':settings.objective==='zomboids'?'Zomboids':settings.objective==='redrover'?'Rover':'Team Wreckmatch',squadSize=squadSlots().length,squadLabel=(CONTROL_GROUPS.find(g=>g.key==='squad').options.find(o=>o[0]===settings.squad)||[])[1]||'Standard',moveMode=settings.mode==='turns'?'sequential turn-based':settings.mode==='teleport'?'teleport':'real-time',goal=settings.objective==='tdm'?` · first to ${wreckTarget()} after a complete round`:'',turnRule=settings.mode==='turns'?' · one active seat · act or pass explicitly':'';_setHTML(ruleSummary,`<b>${objective}</b><span class="meta">${moveMode}${turnRule} · ${f.np} squads · ${mode}${goal} · ${squadLabel} (${squadSize} troopers each) · ${settings.walls} walls${settings.mode==='turns'?'':` · AI ${settings.difficulty}`}${devSquadsActive()?' · <b style="color:#ffc400">per-team loadouts</b>':''}</span>`);}   /* a live DEV_SQUADS override is called out here on purpose: it persists in localStorage, so without a visible marker a match set up weeks ago would just quietly be asymmetric and read as a balance bug. */   /* tempo dropped from the summary with the picker -- it is baked to Fast for every match now, so printing it was a constant that read like a setting. Also closes the dangling separator the turn-based branch used to leave hanging. */
 
 function mpLiveHumanCount(){if(!mp.active)return 0;if(mp.isHost)return mp.conns.filter(c=>c&&c.open&&c._team!=null).length;const c=mp.conns[0];return c&&c.open?1:0;}
 /* ===== PRESENCE: one truthful per-seat connection status every device shares ===== */
@@ -6111,11 +6112,7 @@ function tbExpireSimRound(){if(!tb||tb.phase!=='plan'||(mp.active&&!mp.isHost))r
   const seats=tbSimParticipants();
   for(const seat of seats)if(!tb.ready.has(seat)){if(seat===tb.seat&&isMyTeam(seat))tb.plans[seat]=tbSerializePlan(seat);else if(!tb.plans[seat])tb.plans[seat]=[];tb.ready.add(seat);}
   lastEvent=`20s expired — unresolved players hold; resolving every submitted order.`;tbSimResolve();}   // host/solo authority: missing online peers and unvisited hotseat players cannot hold a simultaneous round open
-function tickShotClock(dt){if(!S||S.over||rt.phase!=='turns'||!tb||tb.phase!=='plan')return;
-  if(mp.active&&!mp.isHost){if(!tbGuidedOn()||(tb.ready&&tb.ready.has(tb.seat)))return;tb.clockMs=(tb.clockMs||0)+dt;if(tb.clockMs>=tbShotClockMs()){tb.clockMs=tbShotClockMs();lastEvent=`${Math.round(tbShotClockMs()/1000)}s expired — your current orders were submitted.`;tbSimReady();}return;}   // guest submits locally; the host owns the shared resolve deadline
-  tb.clockMs=(tb.clockMs||0)+dt;   // one round-wide clock on the host/solo board, including while a local hotseat changes hands
-  const sec=Math.ceil((tbShotClockMs()-tb.clockMs)/1000);if(sec!==tb._clockSec){tb._clockSec=sec;updatePhaseUI();}
-  if(tb.clockMs>=tbShotClockMs()){tb.clockMs=tbShotClockMs();tbExpireSimRound();}}
+function tickShotClock(dt){}   /* Retired WEGO expiry hook. Kept as a no-op so old callers cannot revive timed planning; sequential turns advance only after a validated action or explicit PASS. */
 let _lastDrawT=0,_forceDraw=false,_inSim=false,_camEasing=false,_perfSim=0,_perfDraw=0,_perfFps=0,_perfFrames=0,_perfT0=0;const FRAME_MS=1000/40;   /* THERMAL (Ian: "phone is hot after a while"): the old loop ran a full updateSim + draw EVERY frame (60/120fps) even on the home screen and while paused/idle. Now: cap active play at ~40fps (imperceptible for a slow tactical game, ~1/3 less GPU/CPU + fewer costly re-composites of the blurred overlays), skip everything on the home screen (the battle canvas is hidden), and drop to ~10fps when nothing is actually animating. */
 /* ===================== HOME-SCREEN TROOPER EXHIBITION =====================
    Ambient auto-rotating showcase behind the PLAY hex: each of the 5 playable
@@ -6202,6 +6199,8 @@ function loop(ts=0){requestAnimationFrame(loop);if(ts-(rt._frameT||0)<FRAME_MS-1
 function renderGameToText(){if(!S)return JSON.stringify({mode:'loading'});const vis=visibleHexSet(),camera=viewCamera(),now=gnow(),activeShots=shotFx.filter(s=>now-s.t<(s.life||SHOT_TRACE_MS)),activeWarps=warpFx.filter(w=>now-w.t<(w.life||160)),weaponProfiles=Object.fromEntries(Object.entries(WEAP).map(([k,w])=>[k,{label:w.label,range:w.range,coneDegrees:w.cone,reloadMs:w.reload||FIRE_MS,mark:{sniper:'SN',rifle:'RF',shotgun:'MG',shield:'SH',burst:'BR'}[k]}])),overlapHexes=viewerOverlapHexes(vis),guide=currentGuide();return JSON.stringify({coordinateSystem:'hex indices; canvas origin top-left, x right, y down',legend:{red:'enemy fire coverage or dangerous move destination',green:'safe reachable move destination (pulsing)',killZone:'shared allied crossfire from 2+ troopers, tinted the contributing team’s color',hardCover:'black/white anchored wall: unbreakable and immovable',white:'move order path (arrowed line) or the actively-dragged path',magenta:'warp tunnel and teleport recharge',dark:'fog of war / unseen hex',tracer:'moving laser segment from shooter to target',trooperMarks:'SN sniper, RF rifle, MG shotgun, SH shield, BR burst'},mode:S.over?'game-over':(rt.running?'running':'paused'),tutorial:tutorialStateText(),simulation:{running:rt.running,phase:rt.phase,wave:rt.wave,wreckRound:rt.wreckRound||1,wreckTarget:wreckTarget(),waveMs:waveMs(),regroupMs:REGROUP_MS,phaseRemainingMs:Math.max(0,(rt.phase==='regroup'?regroupDur():waveMs())-rt.phaseMs),readyTeams:[...rt.ready],humanTeamsAlive:humanTeamsAlive(),movingConeMul:MOVING_CONE_MUL,moveCooldownMs:tempoMs(),fireCooldownMs:FIRE_MS,visibleHexes:vis.size,teamVisibleHexes:vis.team?vis.team.size:vis.size,selectedVisibleHexes:vis.selected?vis.selected.size:0,totalHexes:cells.length,activeTracers:activeShots.length,activeWarps:activeWarps.map(w=>({from:w.from,to:w.to,distance:(w.path?.length||2)-1})),fullscreen:document.fullscreenElement===document.getElementById('stage'),camera:{mode:camera.mode,zoom:Number(camera.z.toFixed(2)),center:{x:Math.round(camera.x),y:Math.round(camera.y)}}},setup:rt.phase==='setup'?{currentTeam:setupCurrentTeam(),readyTeams:[...rt.ready],validTeams:deploymentZones.filter(z=>setupTeamValid(z.team)).map(z=>z.team),guidance:guide?guide.key:null,zones:deploymentZones.map(z=>({team:z.team,corner:z.corner,center:z.center,radius:z.radius,cells:z.cells.slice(),placed:setupPlacementCount(z.team)}))}:null,turn:{player:S.current,color:COLORS[S.current].n,selected:S.sel},settings:{branch:settings.branch,gameMode:settings.mode,format:settings.format,squad:settings.squad,objective:settings.objective,board:settings.board,tempo:tempoMs(),tempoLabel:tempoMeta().name,walls:settings.walls,hardWalls:hardWallCount(),wallHp:WALL_HP,explosions:settings.explosions,aimDirections:AIM_STEPS,weaponProfiles,hitTables:AIM_PRECISION,partialSightTiming:'1 + (1 - litFraction)',overlapDamageMul:{perExtraCoverer:.5,max:2}},tb:(rt.phase==='turns'&&tb)?{seat:tb.seat,seatColor:COLORS[tb.seat].n,round:tb.round,actionPool:tbBudget()===Infinity?'all':tbBudget(),actionsLeft:tbBudgetLeft(),phase:tb.phase,seatCanAct:tbSeatCanAct(tb.seat),viewerGroup:tbViewerGroup(),threatHexes:[...tbThreatSet()],units:units.map((u,i)=>{const vg=tbViewerGroup();return{i,team:u.team,alive:u.alive,ap:u.tbAp||0,activated:!!u.tbActivated,canAct:tbUnitCanAct(u),moveRange:tbMoveRange(u),carrying:isFlagCarrier(u),ow:u.ow?u.ow.slice():null,visibleToViewer:vg==null||allyOf(u.team)===vg||(_lastVis?_lastVis.has(u.hex):true),ghostAt:(vg!=null&&u.tbSeen)?(u.tbSeen[vg]??null):null};})}:null,flag:flag?{hex:flag.hex,carrier:flag.carrier,captured:flag.captured}:null,scoreboard:Array.from({length:S.players},(_,p)=>({team:p,color:COLORS[p].n,alive:aliveUnits(p).length,total:units.filter(u=>u.team===p).length,kills:(S.kills&&S.kills[p])||0,points:(S.score&&S.score[p])||0,ai:S.ai[p],setupState:rt.phase==='setup'?(S.ai[p]?'auto':(rt.ready.has(p)?'ready':'setting-up')):null})),shots:activeShots.map(s=>({from:s.from,to:s.to,hit:s.hit,shooter:s.shooter,target:s.target,weapon:s.weapon,chance:Math.round((s.chance||0)*100),dmg:s.dmg,overlap:s.overlap||1})),overlapHexes,units:units.map((u,i)=>{const coverage=u.alive?coverageHexes(u):[];return{index:i,team:u.team,type:u.type,horde:!!u.horde,hordeVariant:u.horde?(u.zKind||'shambler'):null,hordeStepMs:u.horde?Math.round(u.zStep||0):null,mark:weaponProfiles[u.type]?.mark,range:WEAP[u.type]?.range,coneDegrees:coneDeg(u.type),hex:u.hex,focus:u.focus,focusSource:u.focusSource||'auto',facing:u.facing,faceAngleDeg:u.faceAngle!=null?Math.round(u.faceAngle*180/Math.PI):null,turning:u.faceAngle!=null&&angleDelta(u.faceAngle,aimAngle(u.facing))>.02,hp:u.hp??0,maxHp:u.maxHp||UNIT_HP[u.type]||4,alive:u.alive,visible:isHumanTeam(u.team)||vis.has(u.hex),state:u.state,movementType:u.moveType||(teleportOn()?'warp':'march'),warpDistance:u.warpDistance||0,warpCooldownTotal:Math.round(u.warpCooldownTotal||0),moving:isMoving(u),sprinting:!!u.sprinting,fireCooldown:Math.round(u.cooldown||0),moveCooldown:Math.round(u.moveCooldown||0),reactCooldown:Math.round(u.reactCd||0),tactical:u.alive?tacticalDefense(u.team,u.hex,i):null,order:u.order?u.order.slice():[],coverage:coverage.map(c=>({hex:c.hex,chance:Math.round(c.chance*100),litTris:c.litTris,targetFraction:c.targetFraction,partialMul:c.partialMul})),lane:coverage.map(c=>c.hex)};}),reachable:[...reachMap.keys()],lastEvent});}
 const renderGameToTextCore=renderGameToText;
 renderGameToText=function(){const state=JSON.parse(renderGameToTextCore());state.simulation.countdownMs=Math.round(rt.countdownMs||0);state.simulation.countdownCue=(rt.countdownMs||0)>0?String(Math.ceil(rt.countdownMs/1000)):(rt.phase==='combat'&&rt.running?'FIGHT':null);if(state.tb)Object.assign(state.tb,{turnSystem:'simultaneous',phasePresentation:tb.phase==='resolve'?'SIMULATING':'PLANNING',shotResolution:'deterministic physical ray; first body or wall on trajectory',actionPool:TB_ACTIONS,timerTotalMs:tbShotClockMs(),timerRemainingMs:Math.max(0,tbShotClockMs()-(tb.clockMs||0)),endCondition:`${Math.round(tbShotClockMs()/1000)}s or every participating player out of actions`,actionTeaching:{spendsOne:`shoot, wall push, move ${Math.max(0,Math.round(TUNE.tbWarpFree??2))+1}+ hexes`,freeToTeam:`tap to aim or flip shoulder, move 1-${Math.max(0,Math.round(TUNE.tbWarpFree??2))} hexes (still uses personal AP)`},plannedGhosts:units.map((u,i)=>u.tbGhost?{unit:i,hex:u.tbGhost.hex,path:(u.tbGhost.path||[]).slice(),face:u.tbGhost.face}:null).filter(Boolean),plannedWalls:(tb.wallGhosts||[]).map(w=>({...w})),participatingPlayers:tbSimParticipants(),playersCommitted:[...(tb.ready||new Set())]});if(zomboidsOn()){const variants={};for(const u of units)if(u.horde&&u.alive)variants[u.zKind||'shambler']=(variants[u.zKind||'shambler']||0)+1;state.zomboids={wave:rt.wave||1,remainingToSpawn:rt.zBudget||0,live:zLive(),variants,navigation:'least-resistance hunter field; open floor preferred, damaged barricades attacked only when cheaper than detouring',splitterDeath:'up to 3 fast swarm shards'};}if(rr&&redroverOn())state.redRover={round:rr.round,target:RR_TARGET,roundRemainingMs:rr.roundMs,offenseTeams:[...Array(S.players).keys()].filter(rrIsOffense),cornerEndZones:deploymentZones.map(z=>({team:z.team,corner:z.corner,center:z.center,radius:z.radius,cells:z.cells.slice()})),movementRule:'every board hex is traversable; routes may cross any end zone; a team cannot finish in or fire from its own end zone'};if(S.over)state.results={winner:S.winner,mode:objectiveLabel(),matchTime:matchTimeText(),teams:resultBreakdownData(S.winner).map(r=>({name:r.name,winner:r.winner,stats:Object.fromEntries(r.stats)}))};return JSON.stringify(state);};   // expose phase identity, Zomboid hunting/variants, playbook ghosts, permanent turn rules, countdown cue, Rover geometry, and the detailed victory sheet to browser tests/accessibility clients
+const renderGameToTextLegacyDetail=renderGameToText;
+renderGameToText=function(){const state=JSON.parse(renderGameToTextLegacyDetail());if(state.tb){for(const key of['actionPool','actionsLeft','timerTotalMs','timerRemainingMs','endCondition','actionTeaching','plannedGhosts','plannedWalls','participatingPlayers','playersCommitted'])delete state.tb[key];Object.assign(state.tb,{turnSystem:'sequential',phasePresentation:'ACTIVE TURN',shotResolution:'deterministic physical ray; first body or wall on trajectory',actionRule:'active seat takes one move, shot, wall push, spin, or suppress action; aim and shoulder flips are free',passAvailable:tbCanPass(tb.seat)});}return JSON.stringify(state);};   /* Public text API describes the shipped sequential rules only. The legacy detail wrapper stays internal for old save/snapshot reconstruction but its retired planning fields never escape this boundary. */
 window.render_game_to_text=renderGameToText;
 /* ===================== BALANCE HARNESS — headless class-vs-class duels for draft balance. Console: runBalance() or runBalance([['sniper','rifle']],20). Drives updateSim directly (rAF-free), judges at 55s sim by wipe or remaining HP. ===================== */
 function zBalanceDuel(typeA,typeB,ticks=1100,solo=false){if(mp.active)return null;   /* 110s: past the first ring cascade -- the wall-hug meta stalemates the opening 60s wave, so 550-tick duels measured nothing but max-HP tiebreaks */   // never run inside a live room
@@ -6250,7 +6249,7 @@ function mpSnap(){return{now:gnow(),stage:mp.stage||'live',
   units:units.map(u=>({team:u.team,type:u.type,hex:u.hex,alive:u.alive?1:0,ss:u.spawnSafe?1:0,/* spawn invincibility must ride the snap or guests never see the dashed ring (host-only state rule) */ft:u.flinchT||0,fd:u.flinchDir||1,cj:u.coreJoltT||0,/* flinch + core-jolt timestamps ride too -- damageUnit is host-only and guests render both */hp:u.hp,maxHp:u.maxHp,facing:u.facing,faceAngle:u.faceAngle,focus:u.focus??-1,focusSource:u.focusSource,order:u.order?u.order.slice():[],userOrder:u.userOrder?1:0,sprinting:u.sprinting?1:0,state:u.state,moveType:u.moveType||'',warpDistance:u.warpDistance||0,warpCooldownTotal:u.warpCooldownTotal||0,moveCooldown:u.moveCooldown,cooldown:u.cooldown,reactCd:u.reactCd,reacted:u.reacted?1:0,animFrom:u.animFrom??-1,animTo:u.animTo??-1,animT0:u.animT0??null,animDur:u.animDur||0,eyeFrom:u.eyeFrom||null,eyeT0:u.eyeT0??null,tbAp:u.tbAp||0,tbAc:u.tbActivated?1:0,st:u.stunMs||0,pt:u.spawnProtTurns|0,pm:Math.round(u.spawnProtMs||0),ts:u.tbStunTurns||0,tc:u.tbStunnedThisTurn?1:0,ow:(u.ow&&u.ow.length)?u.ow.slice():0,zs:u.zSize||0,hd:u.horde?1:0,zk:u.horde?(u.zKind||'shambler'):'',zsp:u.horde?Math.round(u.zStep||0):0,zb:u.horde?(u.zBite||1):0,gp:(u.glidePath&&u.glidePath.length>1)?u.glidePath.slice():0,gt0:u.glideT0??null,gd:u.glideDur||0,   /* THE DASH BODY (guest lag, Ian 2026-08-06: "the guest experience is much laggier and choppier"). warpFx (the streak) was broadcast but the unit's own glidePath was NOT -- so on a guest the effect played while the trooper BODY popped straight to its destination. Teleport is the shipped move, so nearly every move on a guest's screen was a pop. Only non-zero for the ~300ms a dash is actually in flight, so the snapshot stays small. */al:u.al||0,rg:u.ring?[u.ring.a,(u.ring.hp||[]).slice(),Math.round(u.ring.stall||0),Math.round(u.ring.snap||0),u.ring.th??-1,u.ring.va??0,u.ring.rest??0,(u.ring.pa||[]).map(x=>Math.round(x*100)/100)]:0,hn:u.hand==='L'?1:(u.hand==='R'?2:0),sup:u.suppressing?1:0,rh:u.rgHold?1:0,sp2:Math.round(u.spinMs||0),sp3:u.spinTotal||0,sp4:u.spinDir||1,sn:(u.horde||!u.seen||!u.seen.size)?0:[...u.seen]})),   /* SPOTTING HAS TO CROSS THE WIRE (Ian 2026-08-08, two devices: "on my iPad I can see that my trooper is unaware, but on my iPhone the same trooper looks at my guy and sees he is unaware ... how can that be if both are aware of each other"). tryNotice only ever runs inside updateSim, which is host-only, and u.seen was in no snapshot field -- so on a GUEST every enemy's seen set was undefined and coverInfo's `ambush` came back true unconditionally. Every enemy wore the unaware ring forever, and the guest's hit-chance readout was inflated with it. Sent as an INDEX ARRAY, not a bitmask: a zomboids horde grows past 32 units and a mask would silently drop the high bits. Hordes are skipped because tryNotice never touches them (they smell you, see hordeTick), which is what keeps this small in a big wave. */   /* zk/zsp/zb keep visible specialist identity and timing host-authoritative; rg does the same for the live armor bearing. */
   shotFx:shotFx.map(s=>({from:s.from,to:s.to,hit:s.hit?1:0,flanked:s.flanked?1:0,sit:s.sit||null,col:s.col,targetCol:s.targetCol,t:s.t,chance:s.chance,shooter:s.shooter,target:s.target,weapon:s.weapon,travelMs:s.travelMs,life:s.life,delay:s.delay||0,mz:s.mz||0,sp:s.sp||0,pr:s.pr||0,lf:s.lf||0,fa:s.freeAngle==null?null:Number(s.freeAngle.toFixed(4)),fox:Number(((((s.freeOx||0)-((centers[s.from]||{x:0}).x))/(HEXR||1))).toFixed(3)),foy:Number(((((s.freeOy||0)-((centers[s.from]||{y:0}).y))/(HEXR||1))).toFixed(3)),fd:Number((((s.freeDist||0)/(HEXR||1))).toFixed(3)),wc:s.wc==null?null:Number(s.wc.toFixed(3)),wcH:s.wcH==null?-1:s.wcH})),   /* THE RAY'S ACTUAL GEOMETRY (added 2026-07-30 with aim spread). Guests never ran updateSim, so they only ever got from/to and drew every bolt as a clean hex-centre-to-hex-centre line. That was already a small lie under line fire; once aimJitter puts a real bell-curve spread on the launch angle it becomes a visible desync -- the host resolves a round sailing wide while the joiner watches it strike dead-on. Short names and rounded floats keep the per-shot payload down; shots are few and live under two seconds. */
   fx:fx.map(f=>({hex:f.hex,t:f.t,col:f.col,big:f.big?1:0})),warpFx:warpFx.map(w=>({...w,path:w.path.slice()})),
-  tb:(rt.phase==='turns'&&tb)?{seat:tb.seat,round:tb.round,turn:tb.turn||1,phase:tb.phase,busy:tb.busy?1:0,clockMs:Math.round(tb.clockMs||0),clkTot:tbShotClockMs(),actsLeft:Number.isFinite(tb.actsLeft)?tb.actsLeft:null   /* NEVER PUT Infinity ON THE WIRE. tbBudget() returns Infinity by design since b222 (the action pool was removed; the brake is one move per trooper), and the new tbStart never sets tb.actsLeft at all -- so this fallback produced Infinity on EVERY snapshot. BinaryPack routes it to pack_integer (Math.floor(Infinity)===Infinity) which throws Error("Invalid integer"), so no host snapshot ever serialised and the guest sat in a dead room blaming the host. null round-trips correctly -- the guest's tbBudgetLeft() maps null back to unlimited. Note JSON.stringify renders Infinity as null, which is why this was invisible to every log. Local use of Infinity is fine and deliberate; only the wire cannot carry it. */,log:(tb.log||[]).map(e=>({...e}))}:null,   /* clkTot rides additively (old guests ignore it): the HOST's orders-timer setting is the room's real deadline, so guests count down against it, not their own preference */
+  tb:(rt.phase==='turns'&&tb)?{seat:tb.seat,round:tb.round,turn:tb.turn||1,phase:tb.phase,busy:tb.busy?1:0,log:(tb.log||[]).map(e=>({...e}))}:null,   /* Sequential wire state: active seat, turn identity, busy gate, and action log. Retired planning clocks and action-pool counters are deliberately absent. */
   pal:_pal.slice(),
   S:{current:S.current,players:S.players,ai:S.ai.slice(),over:S.over?1:0,winner:S.winner,kills:(S.kills||[]).slice(),score:(S.score||[]).slice(),surv:(S.surv||[]).slice()},
   pres:mpSeatStatus(),names:{...mp.names},hostTeam:mp.myTeam||0,hv:document.hidden?'away':(document.body.classList.contains('sheet-open')?'config':document.body.dataset.screen),lrdy:{...(mp.lobbyReady||{})},tn:[Math.max(0,TUNE.joltHexes|0),+TUNE.joltMs||0,+TUNE.floatMs||0],rph:_ringPhase,lastEvent};}   /* tn = the host's live bullet-flight dials: guests must render the host's feel (travelMs already comes from the host per shot; tn makes the jolt/float CURVE match too, instead of each device's own saved tune) */
@@ -6309,7 +6308,7 @@ function mpSendInput(msg){const c=mp.conns[0];if(c&&c.open){try{c.send({t:'input
   /* THE LINK IS DOWN, NOT THE BUTTON (guest report 2026-08-18: every button "takes 4-5 presses", map orders included -- observed live: a READY press flipped the local UI to "READY ✓ · WAITING" while the host heard nothing). This was `if(c&&c.open) send` -- a closed pipe silently ATE the order while the battle UI stayed fully interactive, so during every reconnect wobble (host switched apps, cellular blip, epoch rotation, the pre-assign window of a join) each press did nothing and told nobody; only the press that happened to land after the heal "worked". Hold the order instead -- last press per action+unit wins -- and say so on screen; the assign handler flushes the queue the moment the seat comes back. */
   const k=(msg.action||'')+':'+(msg.unit!=null?msg.unit:'');const qi=_mpInputQ.findIndex(q=>q.k===k);if(qi>=0)_mpInputQ.splice(qi,1);_mpInputQ.push({k,t:performance.now(),msg});if(_mpInputQ.length>24)_mpInputQ.shift();
   const nowF=performance.now();if(nowF-_mpQFlashT>2500){_mpQFlashT=nowF;mpFlashOk('⚠ Reconnecting — order held');}}
-function mpFlushInputQ(){const c=mp.conns[0];if(!c||!c.open||!_mpInputQ.length)return;const nowF=performance.now(),KEEP=new Set(['setupready','ready','tbready']);const q=_mpInputQ;_mpInputQ=[];for(const e of q){if(!KEEP.has(e.msg.action)&&nowF-e.t>30000)continue;try{c.send({t:'input',team:mp.myTeam,...e.msg});}catch(err){mpNoteSendFault(err);}}}
+function mpFlushInputQ(){const c=mp.conns[0];if(!c||!c.open||!_mpInputQ.length)return;const nowF=performance.now(),KEEP=new Set(['setupready','ready']);const q=_mpInputQ;_mpInputQ=[];for(const e of q){if(!KEEP.has(e.msg.action)&&nowF-e.t>30000)continue;try{c.send({t:'input',team:mp.myTeam,...e.msg});}catch(err){mpNoteSendFault(err);}}}
 function mpDeadPressNote(){if(!mp.active||mp.isHost)return;if(mp.myTeam!=null&&mpHostLink().st!=='recon')return;const nowN=performance.now();if(nowN-_mpQFlashT>2500){_mpQFlashT=nowN;mpFlashOk('⚠ Reconnecting to the host…');}}   /* SEATLESS PRESSES MUST SAY WHY THEY DID NOTHING. During a rejoin the guest has no seat (myTeam null, by design since b192), so every order function refuses BEFORE mpSendInput's queue can hold anything, and the only "reconnecting" text lives on the lobby screen -- invisible mid-battle. Any press during that window now names the real problem on the battle banner instead of reading as a broken button. Wired to the document pointerdown in LAYER 3. */   /* readiness presses never age out -- setup/regroup WAIT on this guest, so a held READY is exactly what everyone is waiting for. Movement/aim older than 30s is stale intent: by then the fight moved on, and a trooper lurching toward a half-minute-old destination reads worse than the tap having missed. Team is stamped at FLUSH time, not press time: a press from the pre-assign window would otherwise carry team:null forever. */
 function mpSync(){if(!mp.active||!mp.isHost)return;mpSendAll({t:'state',snap:mpSnap()});}
 const MP_TICK_MS=90;
@@ -6338,12 +6337,12 @@ function mpHostReceive(conn,msg){
     else if(action==='setupready'&&rt.phase==='setup')markSetupReady(msg.team);
     else if(action==='sel'&&Array.isArray(msg.sel)){(mp.selBy||(mp.selBy={}))[msg.team]=msg.sel.filter(i=>Number.isInteger(i)&&units[i]&&units[i].team===msg.team).slice(0,12);}   /* re-validated against the SENDER'S OWN TEAM, like every other input here: a tampered client can only ever claim the men it already commands, and the list is capped so it cannot be used to grow unbounded host state */
     else if(action==='nzkick'&&units[unit]&&units[unit].team===msg.team&&units[msg.target]){if(nzKick(unit,msg.target)){refreshReach();renderStatus();draw();if(mp.active&&mp.isHost)mpSync();}}   /* the host is the only writer: a joiner's kick arrives as a request and is re-validated here against the host's own board, so a tampered client cannot kick someone it never actually crowded */
-    else if(action==='tbmove'&&tbOn()&&tb&&tb.seat===msg.team&&units[unit]&&units[unit].team===msg.team&&tbValidNetworkMovePath(unit,path)){tbExecuteMove(unit,path);}
-    else if(action==='tbshoot'&&tbOn()&&tb&&tb.seat===msg.team&&units[msg.shooter]&&units[msg.shooter].team===msg.team&&units[msg.target]){tbExecuteShoot(msg.shooter,msg.target);}
-    else if(action==='tbpush'&&tbOn()&&tb&&tb.seat===msg.team&&units[unit]&&units[unit].team===msg.team&&Number.isInteger(hex)&&hex>=0){tbExecutePush(unit,hex);}
-    else if(action==='tbspin'&&tbOn()&&tb&&tb.seat===msg.team&&units[unit]&&units[unit].team===msg.team){tbExecuteSpin(unit);}
-    else if(action==='tbsuppress'&&tbOn()&&tb&&tb.seat===msg.team&&units[unit]&&units[unit].team===msg.team){tbExecuteSuppress(unit);}
-    else if(action==='tbpass'&&tbOn()&&tb&&tb.seat===msg.team){tbEndTurn();}   /* EVERY tb action above is a REQUEST, never an application: the guest branches in the tbExecute functions and tbEndTurn send instead of mutating, and each arm here re-checks tb.seat===msg.team plus unit ownership against the host's own live board. One writer of shared state, same rule as the realtime orders. */
+    else if(action==='tbmove'&&msg.team===tb?.seat&&units[unit]?.team===msg.team){tbExecuteMove(unit,path);}
+    else if(action==='tbshoot'&&msg.team===tb?.seat&&units[msg.shooter]?.team===msg.team){tbExecuteShoot(msg.shooter,msg.target);}
+    else if(action==='tbpush'&&msg.team===tb?.seat&&units[unit]?.team===msg.team){tbExecutePush(unit,hex);}
+    else if(action==='tbspin'&&msg.team===tb?.seat&&units[unit]?.team===msg.team){tbExecuteSpin(unit);}
+    else if(action==='tbsuppress'&&msg.team===tb?.seat&&units[unit]?.team===msg.team){tbExecuteSuppress(unit);}
+    else if(action==='tbpass'&&msg.team===tb?.seat){tbEndTurn();}   /* EVERY turn action above is a REQUEST, never an application. The transport checks only the claimed seat/unit relationship; the same controller-independent executor predicates used by local play re-check active seat, busy/AP/stun state, targets, paths, wall geometry, and command cooldowns against the host's live board before any mutation. */
     else if(action==='move'&&units[unit]&&units[unit].team===msg.team&&Array.isArray(path))setMoveOrder(unit,path,true);
     else if(action==='focus'&&units[unit]&&units[unit].team===msg.team&&hex>=0)setFocusHex(unit,hex,'user',(typeof msg.dir==='number'?msg.dir:null));   /* joiners send their tapped 12-step dir too, so their aim doesn't re-quantize host-side */
     else if(action==='push'&&units[unit]&&units[unit].team===msg.team&&hex>=0)tryPushWall(unit,hex);
@@ -6357,8 +6356,7 @@ function mpHostReceive(conn,msg){
     else if(action==='color'){if(setSeatColor(msg.team,msg.col|0)){renderLobby();if(S)renderScore();draw();chatSys(`${(mp.names&&mp.names[msg.team])||COLORS[msg.team].n} takes ${PALETTE[msg.col|0].n}.`);}mpSync();}   /* host revalidates: setSeatColor refuses an out-of-range index and refuses to strip a color off a live seat, so a tampered client can neither corrupt the permutation nor repaint an opponent */
     else if(action==='lobbyready'){(mp.lobbyReady||(mp.lobbyReady={}))[msg.team]=msg.on?1:0;renderLobby();mpSync();chatSys(`${(mp.names&&mp.names[msg.team])||COLORS[msg.team].n} is ${msg.on?'ready':'not ready'}.`);}
     else if(action==='callsign'&&typeof msg.cs==='string'&&CALLSIGNS.includes(msg.cs)){mp.names[msg.team]=msg.cs;renderScore();
-      if(msg.bid&&msg.bid!==BUILD_ID){(mp._verWarned||(mp._verWarned=new Set()));if(!mp._verWarned.has(msg.team)){mp._verWarned.add(msg.team);mpVersionWarn(msg.bid,BUILD_ID,false);}}}   /* the GUEST is the one who sees a broken board, but only the HOST can tell them to update -- so surface it here too, once per seat so a reconnect loop cannot spam the log */   /* host-side whitelist check, chatReceive pattern -- an off-list string is dropped, never stored, never rebroadcast */
-    else if(action==='tbready'&&tb&&tb.phase==='plan'&&isHumanTeam(msg.team)&&!tb.ready.has(msg.team)){if(Array.isArray(msg.plan))tb.plans[msg.team]=tbSanitizePlan(msg.plan,msg.team);tbSimReady(msg.team);}}   // the only turn command on the wire is a complete simultaneous plan, validated by the host
+      if(msg.bid&&msg.bid!==BUILD_ID){(mp._verWarned||(mp._verWarned=new Set()));if(!mp._verWarned.has(msg.team)){mp._verWarned.add(msg.team);mpVersionWarn(msg.bid,BUILD_ID,false);}}}}   /* the GUEST is the one who sees a broken board, but only the HOST can tell them to update -- so surface it here too, once per seat so a reconnect loop cannot spam the log */   /* host-side whitelist check, chatReceive pattern -- an off-list string is dropped, never stored, never rebroadcast. Retired tbready messages fall through without mutation. */
   else if(msg.t==='chat'){chatReceive(msg.team,msg.text);mpSendAll(msg,conn);}
   else if(msg.t==='ping'){}}   // ping = pure liveness; the receive time was already noted
 function mpHost(){const lk=mpContentLocked(settings);if(lk){openPaywall(lk.key);return;}if(!RTC_OK){openLobby();return;}if(typeof Peer==='undefined'){mpSetStatus('▲ network library failed to load (need internet).');return;}

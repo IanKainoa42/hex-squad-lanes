@@ -114,6 +114,137 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbmove', unit: protocolFixture.team1, path: legalProtocolPath });
       out.protocolValidation = { before: protocolBefore, after: afterLegacy, malformed: { before: malformedBefore, after: malformedAfter, steps: malformedPath.length - 1, maxSteps: tbMoveRange(protocolUnit) }, legal: { destination: legalProtocolPath[1], at: protocolUnit.hex, busy: tb.busy } };
 
+      // category: remote-command-legality — every sequential command is a request.
+      // A rejected request must leave the host board, action state, FX, and busy latch byte-for-byte unchanged.
+      const hostActionFixture = () => {
+        const fixture = boot({ mpMode: 'host' });
+        const actor = units.findIndex(unit => unit.alive && unit.team === 1);
+        const mate = units.findIndex((unit, index) => index !== actor && unit.alive && unit.team === 1);
+        const foe = units.findIndex(unit => unit.alive && unit.team === 0);
+        units.forEach((unit, index) => { unit.alive = index === actor || index === mate || index === foe; });
+        for (const cell of cells) { cell.wall = false; cell.hard = false; cell.wtype = 0; cell.dmg = 0; }
+        const center = hexAt(0, 0);
+        units[actor].hex = center;
+        units[foe].hex = hexShift(center, 0, 2);
+        units[mate].hex = hexShift(center, 3, 2);
+        for (const unit of [units[actor], units[mate], units[foe]]) {
+          unit.tbAp = 1; unit.tbStunnedThisTurn = false; unit.tbStunTurns = 0;
+          unit.suppressing = false; unit.supCoolMs = 0; unit.spinMs = 0; unit.spinCoolMs = 0;
+          unit.sprinting = false; unit.horde = false; unit.alive = true;
+        }
+        flag = null; shotFx = []; fx = []; warpFx = []; lastEvent = '';
+        occTouch(); tbBeginTurn(1);
+        tbIntel = { vis: new Map([[allyOf(1), new Set([units[actor].hex, units[mate].hex, units[foe].hex])]]) };
+        return { ...fixture, actor, mate, foe };
+      };
+      const actionState = () => JSON.stringify({
+        seat: tb.seat, round: tb.round, busy: !!tb.busy, lastEvent,
+        units: units.map(unit => ({
+          team: unit.team, hex: unit.hex, alive: unit.alive, tbAp: unit.tbAp,
+          stunned: unit.tbStunnedThisTurn, spinMs: unit.spinMs || 0,
+          spinCoolMs: unit.spinCoolMs || 0, suppressing: !!unit.suppressing,
+          supCoolMs: unit.supCoolMs || 0, facing: unit.facing, focus: unit.focus
+        })),
+        walls: cells.map(cell => cell.wall ? [1, cell.hard ? 1 : 0, cell.wtype || 0] : 0),
+        shotFx: shotFx.length, fx: fx.length, warpFx: warpFx.length
+      });
+      const request = (fixture, message) => {
+        const before = actionState();
+        mpHostReceive({ _team: 1 }, { t: 'input', team: 1, ...message });
+        return { unchanged: actionState() === before, busy: !!tb.busy, seat: tb.seat, round: tb.round };
+      };
+      const shootCase = configure => {
+        const fixture = hostActionFixture();
+        if (configure) configure(fixture);
+        return { fixture, result: request(fixture, { action: 'tbshoot', shooter: fixture.actor, target: fixture.foe }) };
+      };
+
+      const rejected = {};
+      rejected.friendlyFire = (() => { const f = hostActionFixture(); return request(f, { action: 'tbshoot', shooter: f.actor, target: f.mate }); })();
+      rejected.beyondRange = shootCase(f => {
+        units[f.actor].type = 'shield'; units[f.actor].hex = hexAt(-N, 0); units[f.foe].hex = hexAt(N, 0); occTouch();
+        tbIntel.vis.set(allyOf(1), new Set([units[f.actor].hex, units[f.foe].hex]));
+      }).result;
+      rejected.invisible = shootCase(f => { tbIntel.vis.set(allyOf(1), new Set([units[f.actor].hex])); }).result;
+      rejected.blockedTarget = shootCase(f => {
+        const wallHex = hexShift(units[f.actor].hex, 0, 1); cells[wallHex].wall = true; cells[wallHex].hard = false;
+      }).result;
+      rejected.stunned = shootCase(f => { units[f.actor].tbStunnedThisTurn = true; }).result;
+      rejected.carrier = shootCase(f => { flag = { hex: units[f.actor].hex, carrier: f.actor, captured: false }; }).result;
+      rejected.noAp = shootCase(f => { units[f.actor].tbAp = 0; }).result;
+      rejected.noTurn = shootCase(() => { tb.seat = 0; }).result;
+
+      rejected.invalidPush = (() => { const f = hostActionFixture(); const empty = hexShift(units[f.actor].hex, 0, 1); return request(f, { action: 'tbpush', unit: f.actor, hex: empty }); })();
+      rejected.nonAdjacentPush = (() => { const f = hostActionFixture(); const wall = hexShift(units[f.actor].hex, 0, 2); cells[wall].wall = true; return request(f, { action: 'tbpush', unit: f.actor, hex: wall }); })();
+      rejected.unavailableSpin = (() => { const f = hostActionFixture(); units[f.actor].spinCoolMs = 5000; return request(f, { action: 'tbspin', unit: f.actor }); })();
+      rejected.unavailableSuppress = (() => { const f = hostActionFixture(); units[f.actor].supCoolMs = 5000; return request(f, { action: 'tbsuppress', unit: f.actor }); })();
+
+      const wrongUnit = {};
+      for (const action of ['tbmove', 'tbshoot', 'tbpush', 'tbspin', 'tbsuppress']) {
+        const f = hostActionFixture();
+        const wall = hexShift(units[f.foe].hex, 0, 1); cells[wall].wall = true;
+        const message = action === 'tbmove' ? { action, unit: f.foe, path: oneStep(f.foe) }
+          : action === 'tbshoot' ? { action, shooter: f.foe, target: f.actor }
+            : action === 'tbpush' ? { action, unit: f.foe, hex: wall }
+              : { action, unit: f.foe };
+        wrongUnit[action] = request(f, message);
+      }
+
+      const whileBusy = {};
+      for (const action of ['tbmove', 'tbshoot', 'tbpush', 'tbspin', 'tbsuppress']) {
+        const f = hostActionFixture();
+        const wall = hexShift(units[f.actor].hex, 1, 1); cells[wall].wall = true;
+        tb.busy = true;
+        const message = action === 'tbmove' ? { action, unit: f.actor, path: oneStep(f.actor) }
+          : action === 'tbshoot' ? { action, shooter: f.actor, target: f.foe }
+            : action === 'tbpush' ? { action, unit: f.actor, hex: wall }
+              : { action, unit: f.actor };
+        whileBusy[action] = request(f, message);
+      }
+
+      const legal = {};
+      {
+        const f = hostActionFixture(); const destination = oneStep(f.actor)[1];
+        request(f, { action: 'tbmove', unit: f.actor, path: [units[f.actor].hex, destination] });
+        legal.tbmove = { moved: units[f.actor].hex === destination, busy: tb.busy };
+      }
+      {
+        const f = hostActionFixture(); const beforeShots = shotFx.length;
+        request(f, { action: 'tbshoot', shooter: f.actor, target: f.foe });
+        legal.tbshoot = { fired: shotFx.length > beforeShots, busy: tb.busy };
+      }
+      {
+        const f = hostActionFixture(); const wall = hexShift(units[f.actor].hex, 1, 1), beyond = hexShift(wall, 1, 1);
+        cells[wall].wall = true; cells[wall].hard = false;
+        request(f, { action: 'tbpush', unit: f.actor, hex: wall });
+        legal.tbpush = { occupiedWallHex: units[f.actor].hex === wall, wallAdvanced: !!cells[beyond].wall, busy: tb.busy };
+      }
+      {
+        const f = hostActionFixture(); request(f, { action: 'tbspin', unit: f.actor });
+        legal.tbspin = { spinning: (units[f.actor].spinMs || 0) > 0, busy: tb.busy };
+      }
+      {
+        const f = hostActionFixture(); request(f, { action: 'tbsuppress', unit: f.actor });
+        legal.tbsuppress = { suppressing: units[f.actor].suppressing, busy: tb.busy };
+      }
+      {
+        hostActionFixture(); const before = { seat: tb.seat, round: tb.round };
+        mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbpass' });
+        legal.tbpass = { before, after: { seat: tb.seat, round: tb.round } };
+      }
+      const passRejected = {};
+      {
+        hostActionFixture(); const before = { seat: tb.seat, round: tb.round, busy: tb.busy };
+        mpHostReceive({ _team: 0 }, { t: 'input', team: 0, action: 'tbpass' });
+        passRejected.wrongSeat = { unchanged: JSON.stringify(before) === JSON.stringify({ seat: tb.seat, round: tb.round, busy: tb.busy }) };
+      }
+      {
+        hostActionFixture(); tb.busy = true; const before = { seat: tb.seat, round: tb.round, busy: tb.busy };
+        mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbpass' });
+        passRejected.busy = { unchanged: JSON.stringify(before) === JSON.stringify({ seat: tb.seat, round: tb.round, busy: tb.busy }) };
+      }
+      out.remoteLegality = { rejected, wrongUnit, whileBusy, legal, passRejected };
+
       // category: retired-surface — former plan/aim controls must not leak into the rendered API or UI.
       const surfaceFixture = boot();
       const state = JSON.parse(render_game_to_text());
@@ -123,7 +254,11 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
         hasAutoaim: Object.hasOwn(state.settings || {}, 'autoaim'),
         hasPlans: Object.hasOwn(tb, 'plans'),
         activeSeat: tb.seat,
-        fixture: surfaceFixture
+        fixture: surfaceFixture,
+        helpText: document.getElementById('helpList').textContent,
+        settingsText: (() => { renderSetPanel(); return document.getElementById('setBody').textContent; })(),
+        protocolTbKeys: Object.keys(mpSnap().tb || {}).sort(),
+        textApiTb: state.tb
       };
       return out;
     } finally {
@@ -165,12 +300,33 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.deepEqual(results.protocolValidation.malformed.after, results.protocolValidation.malformed.before);
   assert.equal(results.protocolValidation.legal.at, results.protocolValidation.legal.destination);
   assert.equal(results.protocolValidation.legal.busy, true);
+  for (const [name, result] of Object.entries(results.remoteLegality.rejected)) assert.equal(result.unchanged, true, `forged ${name} request mutated host state`);
+  for (const [action, result] of Object.entries(results.remoteLegality.wrongUnit)) assert.equal(result.unchanged, true, `${action} accepted another seat's unit`);
+  for (const [action, result] of Object.entries(results.remoteLegality.whileBusy)) assert.equal(result.unchanged, true, `${action} mutated state while a turn action was busy`);
+  for (const [action, result] of Object.entries(results.remoteLegality.legal)) {
+    if (action === 'tbpass') continue;
+    assert.equal(result.busy, true, `${action} positive control did not arm the handoff`);
+    assert.ok(Object.values(result).some(value => value === true), `${action} positive control did not execute`);
+  }
+  assert.deepEqual(results.remoteLegality.legal.tbpass, { before: { seat: 1, round: 1 }, after: { seat: 0, round: 2 } });
+  assert.equal(results.remoteLegality.passRejected.wrongSeat.unchanged, true);
+  assert.equal(results.remoteLegality.passRejected.busy.unchanged, true);
   assert.equal(results.retiredSurface.setSightButtons, 0);
   assert.equal(results.retiredSurface.hasPicking, false);
   assert.equal(results.retiredSurface.hasAutoaim, false);
   assert.equal(results.retiredSurface.hasPlans, false);
   assert.equal(results.retiredSurface.activeSeat, 0);
   assert.ok(results.retiredSurface.fixture.team0 >= 0 && results.retiredSurface.fixture.team1 >= 0);
+  assert.match(results.retiredSurface.helpText, /one active (?:seat|commander)/i);
+  assert.match(results.retiredSurface.helpText, /pass/i);
+  assert.doesNotMatch(results.retiredSurface.helpText, /simultaneous|20-second|shared round|ready locks/i);
+  assert.doesNotMatch(results.retiredSurface.settingsText, /orders timer|auto-ready|round automatically/i);
+  assert.equal(results.retiredSurface.textApiTb.turnSystem, 'sequential');
+  assert.equal(results.retiredSurface.textApiTb.phasePresentation, 'ACTIVE TURN');
+  for (const field of ['actionPool', 'actionsLeft', 'timerTotalMs', 'timerRemainingMs', 'endCondition', 'plannedGhosts', 'plannedWalls', 'participatingPlayers', 'playersCommitted']) {
+    assert.equal(Object.hasOwn(results.retiredSurface.textApiTb, field), false, `retired text API field ${field} is still public`);
+  }
+  for (const field of ['clockMs', 'clkTot', 'actsLeft']) assert.equal(results.retiredSurface.protocolTbKeys.includes(field), false, `retired turn wire field ${field} is still public`);
 
   const artifactDir = path.join(__dirname, '..', 'artifacts', 'tests', 'test-turn-simultaneous');
   fs.mkdirSync(artifactDir, { recursive: true });
