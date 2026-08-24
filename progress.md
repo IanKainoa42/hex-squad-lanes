@@ -4645,3 +4645,30 @@ same way it did for the lens.
 The static-VBO redesign is dead: its target was tessellation plus the re-upload of it, and GL
 is already ~10x under budget. The edge lens is now essentially free, which was the thing
 actually wanted five builds ago.
+
+### Shipped: build 306 (2026-08-24)
+
+TestFlight 306 VALID, uploaded 16:25:31. Archive verified byte-identical to HEAD for both
+`index.html` and `js/gl-renderer.js`; shipped values confirmed in the archive payload —
+`glRender:true`, `DEV_IAP_STUB=false`, `DEV_TOOLS=false`, `bench:false`, build 306. Web build
+published to `cascadeian` and all 78 files verified live with `curl | cmp`. NOT submitted for
+App Store review.
+
+**305 was already spent.** The concurrent session had uploaded it at 15:33, not merely set the
+number, so this work was never in it — checked via `fastlane ios asc_build_status` rather than
+trusting the repo's `build-info.js`.
+
+**`release:set` could not reach a new build number at all** while the generated iOS project
+existed. It validates `app/ios/App/App/public/` against canonical `app/www`, but nothing in it
+refreshes that copy — `cap sync` makes it and `configure-ios-project` only rewrites native
+version fields. So the copy kept the old number, `assertRelease` failed on "Generated public
+payload differs for build-info.js", and the rollback undid the bump. Fixed: the setter now
+refreshes `public/build-info.js` before asserting, snapshotting it so rollback still works.
+`ship_upload` also requires `SHIP_APP_VERSION=1.0`.
+
+**The web build was missing files it now requires.** The live `lanes/` served only `index.html`,
+`peerjs.min.js`, `img/` and `sfx/`. `BUILD_ID` now reads `globalThis.HSL_BUILD_NUMBER` from
+`build-info.js`, so publishing the HTML alone would have left `BUILD_ID` undefined and silently
+disarmed the multiplayer build-mismatch warning — which matters most on Mac Catalyst, where no
+WebRTC means MULTIPLAYER hands the player to this exact build. `build-info.js` and the whole
+`js/` tree are now published.
