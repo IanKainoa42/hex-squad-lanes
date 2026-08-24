@@ -52,6 +52,9 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
   assert.ok(Math.abs((geometry.frame.y + geometry.frame.h / 2) - geometry.ch / 2) <= 1, `${label}: panel must be vertically centered`);
 
   const beforeDimmer = await page.evaluate(() => {
+    /* The shape sheet blocks player input, not the live simulation. Freeze the
+       sim so autonomous facing/focus updates cannot masquerade as a click. */
+    rt.running = false;
     const unit = units[S.sel];
     unit.facing = 0; unit.faceAngle = aimAngle(0); unit.aimA = aimAngle(0); setUnitFocus(unit, rangeHex(unit.hex, 0, WEAP[unit.type].range)); unit.focusSource = 'user';
     return { selected: S.sel, hex: unit.hex, facing: unit.facing, faceAngle: unit.faceAngle, aimA: unit.aimA, focus: unit.focus, focusSource: unit.focusSource, shapeSheet: EXP.shapeSheet };
