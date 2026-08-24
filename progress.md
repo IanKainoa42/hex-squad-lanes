@@ -4293,3 +4293,28 @@ Ian asked for it explicitly, which is what the retired auto-ship policy requires
 Ship flags at upload: `DEV_IAP_STUB=false`, `RELEASE_HIDE_MP=false` (multiplayer ships), PRO gating live in the trio and force-`true` only in `lanes.html`. **`DEV_TOOLS` is still `true`** — pre-existing, fine for TestFlight, and it must go `false` before any App Store submission.
 
 What is in 296, all of it verified locally today: return fire for a hand-aimed trooper; the fog-set memo and the no-draw-inside-the-sim fix (draw 2.5→0.9ms, sim 4.6→3.0ms); walls no longer drifting off the grid on resize; GUARD merged into HOLD; the core light carrying trooper state; a selected trooper being the player's, in aim and in movement; contact memory; ON ME as a follow; PERIMETER; a wall stop no longer reported as a MISS; and the damage numbers gone.
+
+## Rover: the match now ends when the SIDE reaches six
+
+Ian, mid-match: *"we have scored six and the game's still not over."* In ROVER.
+
+The scoreboard he was reading is right; the win check was wrong. `renderEspn` sums every teammate's `rr.score[]` into one number per **alliance** and prints it next to a "to 6" taken from the same `RR_TARGET` — but `rrTick`'s win check compared that target against a **single team's** score. A side whose points were split across its two squads (3+3, 4+2) watched the shared number hit 6 while the match ran on, because no one team ever got there.
+
+**This is the third instance of one bug class, and the first two are documented in this same file.** `ctfAllyScore`'s comment describes Ian filing the identical report ("reaching 6 on the shared scoreboard but the match kept running to 10"); `raidAllyBanked` is the second; Wreck already routes through `wreckScoreOfAlly`. Rover is the one objective that never got the treatment — and it is the one where it should have been most obvious, since Rover deals offense/defense **per alliance** (`rr.offAlliances`), so the side was already the unit of play everywhere except the single line that ends the match.
+
+Fixed by mirroring the CTF shape exactly rather than inventing a new one. New `rrAllyScore(team)` sums the side; the win check, the score toast and the phase label go through it. **Storage stays per-team** — `mpSnap`, `espnTeamScore` and the results breakdown all still read `rr.score[t]` directly — which keeps the wire shape and the end-screen breakdown untouched.
+
+The phase label was the same lie in miniature (`▶C3 V3 /6` beside an ESPN bar reading 6) and now groups by side too: one letter for a lone team, `T1:`/`T2:`/`T3:` for an allied pair. FFA output is byte-identical to before.
+
+Verified by forcing the state rather than playing a match — `newGame()` rerolls the map every trial, so an A/B of live matches would have drowned in noise:
+
+- **6-2v2v2, side at 2+3, one crossing → 6.** Match ends. `S.winner=0`, "Cyan + Violet takes the match 6/6!" — and the scoring team's own score was **3**. That is exactly the state that used to hang.
+- **6-2v2v2, side at 2+2, one crossing → 5.** Match does **not** end. One more crossing → 6, ends, with the scoring squad on **4** and its ally on 2.
+- **6-FFA no-op proof.** `rrAllyScore(t) === rr.score[t]` for all six teams before and after; the win still fires at 6 exactly as before. In every FFA/1v1 format `allyOf(t)===t`, so this fix cannot touch them.
+- Rendering the labels never ends a match (`S.over` stays false through `updatePhaseUI`/`renderEspn`).
+
+Ruled out as an alternate cause: `S.over`/`S.winner` **do** ride `mpSnap` (packed at the `S:{…}` block, unpacked in the guest rebuild), so this was never a guest-only "the host ended but I didn't" desync.
+
+Noted, not fixed, because it is a separate bug: the ESPN bar's narrow-width short label is `allyName(a).slice(0,2)`, and every allied side is named "Team N" — so in any 2v2v2 match all three sides read **"TE"** in the compact strip. Same family as the Cyan/Coral one-letter collision that comment already warns about.
+
+Local only — **no build bump, no ship.** The live web build still carries the bug until the next TestFlight ship takes `lanes.html` with it. Trio + `lanes.html` synced.
