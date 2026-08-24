@@ -5,7 +5,6 @@ module ReleaseSupport
   class Error < StandardError; end
 
   DEFAULT_XCODE = "/Applications/Xcode-26.6.0.app/Contents/Developer"
-  FALLBACK_CANONICAL_BUILD = "304"
   REQUIRED_CREDENTIAL_KEYS = %w[ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH].freeze
 
   module_function
@@ -22,7 +21,7 @@ module ReleaseSupport
 
   def canonical_build(repo_root)
     path = File.join(repo_root, "app", "www", "build-info.js")
-    return FALLBACK_CANONICAL_BUILD unless File.file?(path)
+    raise Error, "canonical build-info.js is missing: #{path}" unless File.file?(path)
 
     matches = File.read(path, encoding: "UTF-8").scan(/globalThis\.HSL_BUILD_NUMBER\s*=\s*([1-9]\d*)\s*;/)
     unless matches.length == 1

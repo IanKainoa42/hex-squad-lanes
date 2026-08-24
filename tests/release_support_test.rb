@@ -35,7 +35,7 @@ class ReleaseSupportTest < Minitest::Test
     assert_match(/exact numeric/, error.message)
   end
 
-  def test_reads_canonical_numeric_build_info_or_uses_branch_fixture
+  def test_reads_canonical_numeric_build_info_and_rejects_a_missing_source
     Dir.mktmpdir do |repo|
       build_info = File.join(repo, "app", "www", "build-info.js")
       FileUtils.mkdir_p(File.dirname(build_info))
@@ -43,7 +43,10 @@ class ReleaseSupportTest < Minitest::Test
 
       assert_equal "417", ReleaseSupport.canonical_build(repo)
       FileUtils.rm_f(build_info)
-      assert_equal "304", ReleaseSupport.canonical_build(repo)
+      error = assert_raises(ReleaseSupport::Error) do
+        ReleaseSupport.canonical_build(repo)
+      end
+      assert_match(/build-info\.js.*missing/, error.message)
     end
   end
 
