@@ -190,46 +190,82 @@ function compile(gl, type, src){
    decides. `aa` is read at context-creation time and so needs a reload to
    change; the rest are live. Seeded from localStorage so a device run can be
    configured without a console. */
-const _glTune = { aa:true, sub:false, scale:1, noUpload:false, frozen:false, bench:false };
+const _glTune = { aa:true, sub:false, scale:1, noUpload:false, frozen:false, noTess:false, bench:true };   /* bench:true is the MEASUREMENT BUILD default and goes back to false with the rest of this block */
 try{
   const s = localStorage.getItem('hsl_gltune');
   if(s) Object.assign(_glTune, JSON.parse(s));
 }catch(e){}
 
+/* MEASUREMENT BUILD ONLY -- remove with the bench.
+   This file's <script> runs BEFORE the inline game script reads hsl_exp, so
+   seeding the flag here saves hunting through the Experiments sheet on a phone
+   with no console. The bench writes it back to false when it finishes, so a
+   build left on the device does not quietly keep rendering through the slow
+   path -- an experiment that turns itself on and never off is a worse bug than
+   the one being measured. */
+function _seedGlOn(){
+  try{
+    const e = JSON.parse(localStorage.getItem('hsl_exp') || '{}');
+    if(e.glRender === true) return;
+    e.glRender = true;
+    localStorage.setItem('hsl_exp', JSON.stringify(e));
+  }catch(err){}
+}
+function _seedGlOff(){
+  try{
+    const e = JSON.parse(localStorage.getItem('hsl_exp') || '{}');
+    e.glRender = false;
+    localStorage.setItem('hsl_exp', JSON.stringify(e));
+  }catch(err){}
+}
+/* NOT in phase 2 -- that phase exists to measure Canvas2D, and seeding the flag
+   back on would quietly hand it the GL path and call the result a baseline. */
+try{ if(!JSON.parse(localStorage.getItem('hsl_gltune')||'{}').phase2) _seedGlOn(); }catch(e){ _seedGlOn(); }
+
 /* ---------- the context-alike ---------- */
 function create(canvas){
-  const _attr = {alpha:true, antialias:!!_glTune.aa, depth:false, stencil:false, premultipliedAlpha:true};
-  const gl = canvas.getContext('webgl2', _attr) || canvas.getContext('webgl', _attr);
-  if(!gl) return null;
-
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
-  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
-  gl.bindAttribLocation(prog, 0, 'aPos');
-  gl.bindAttribLocation(prog, 1, 'aCol');
-  gl.linkProgram(prog);
-  if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(prog));
-  gl.useProgram(prog);
-
-  const U = { res:  gl.getUniformLocation(prog,'uRes'), k: gl.getUniformLocation(prog,'uK'),
-              flat: gl.getUniformLocation(prog,'uFlat'), dr: gl.getUniformLocation(prog,'uDR'),
-              clipN: gl.getUniformLocation(prog,'uClipN'), clip: gl.getUniformLocation(prog,'uClip') };
   const CLIP_MAX = 8;
   const _clipBuf = new Float32Array(CLIP_MAX*3);
-  const u32 = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)
-              || !!gl.getExtension('OES_element_index_uint');
-  const IDXTYPE = u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+  let gl, prog, U, u32, IDXTYPE, vbo, ebo;
 
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.disable(gl.DEPTH_TEST);
-
-  const vbo = gl.createBuffer(), ebo = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-  gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
-  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+  /* CONTEXT SETUP IS A FUNCTION, NOT STRAIGHT-LINE CODE, for exactly one
+     reason: `antialias` is fixed when a context is created and getContext on a
+     canvas that already has one returns the ORIGINAL attributes, ignoring the
+     ones you pass. Measuring MSAA therefore needs a brand new canvas element.
+     Doing that here -- rather than by reloading the page -- keeps the whole
+     comparison inside a single match on a device whose UI cannot be scripted,
+     and a match restart per variant is the expensive part of this loop. */
+  function buildContext(cv, aa){
+    const attr = {alpha:true, antialias:!!aa, depth:false, stencil:false, premultipliedAlpha:true};
+    const g = cv.getContext('webgl2', attr) || cv.getContext('webgl', attr);
+    if(!g) return false;
+    gl = g;
+    prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
+    gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
+    gl.bindAttribLocation(prog, 0, 'aPos');
+    gl.bindAttribLocation(prog, 1, 'aCol');
+    gl.linkProgram(prog);
+    if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(prog));
+    gl.useProgram(prog);
+    U = { res:  gl.getUniformLocation(prog,'uRes'), k: gl.getUniformLocation(prog,'uK'),
+          flat: gl.getUniformLocation(prog,'uFlat'), dr: gl.getUniformLocation(prog,'uDR'),
+          clipN: gl.getUniformLocation(prog,'uClipN'), clip: gl.getUniformLocation(prog,'uClip') };
+    u32 = (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)
+          || !!gl.getExtension('OES_element_index_uint');
+    IDXTYPE = u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.DEPTH_TEST);
+    vbo = gl.createBuffer(); ebo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+    return true;
+  }
+  if(!buildContext(canvas, _glTune.aa)) return null;
 
   let V = new Float32Array(1 << 18);          /* interleaved x,y,r,g,b,a */
   let I = u32 ? new Uint32Array(1 << 18) : new Uint16Array(1 << 16);
@@ -779,8 +815,27 @@ function create(canvas){
     },
     textQueue(){ return textQ; },
     stats(){ return {verts: vn, tris: inn/3, bufKB: ((V.length*4 + I.length*(u32?4:2))/1024)|0}; },
-    lost(){ return gl.isContextLost(); },
-    gl: gl
+
+    /* forceLost IS THE CANVAS2D SWITCH. glGfx() re-checks lost() on every call
+       and falls back to the 2D canvas when it is true, so this flips the whole
+       world layer between renderers LIVE -- no reload, no relaunch, and most
+       importantly no restarting the match. On a physical device whose UI cannot
+       be scripted, restarting the match is the only step that needs a human,
+       so removing it is what makes a same-scene A/B possible at all. */
+    lost(){ return !!_glTune.forceLost || gl.isContextLost(); },
+
+    /* Swap MSAA by rebuilding on a fresh canvas element (see buildContext). The
+       clone keeps the id, so adaptCanvasResolution still finds it by id. */
+    setAA(aa){
+      if(!canvas || !canvas.parentNode) return false;
+      const n = canvas.cloneNode(false);
+      canvas.parentNode.replaceChild(n, canvas);
+      canvas = n;
+      _vboBytes = 0; _eboBytes = 0; _frozen = null;
+      CW = canvas.width; CH = canvas.height;
+      try{ return buildContext(canvas, aa); }catch(e){ return false; }
+    },
+    get gl(){ return gl; }
   };
 
   /* plain-property state: mirrored onto st so save/restore captures them */
@@ -794,33 +849,57 @@ function create(canvas){
      the moment the GPU board experiment is switched on, because a physical
      device has no console to type into and Web Inspector is not part of the
      devicectl loop. */
-  if(_glTune.bench !== false) setTimeout(()=>{ try{ bench(); }catch(e){ try{ console.log('[GLBENCH] failed: '+e); }catch(_){} } }, 1200);
+  _lastApi = api;   /* the bench needs the gl handle to force a readback */
+  if(_glTune.bench) setTimeout(()=>{ try{ bench(); }catch(e){ try{ console.log('[GLBENCH] failed: '+e); }catch(_){} } }, 1200);
+  else try{ console.log('[GLBENCH] armed=false (set hsl_gltune.bench)'); }catch(e){}   /* say so out loud: a silent no-start cost one device cycle */
 
   return api;
 }
 
 /* ---------- device bench --------------------------------------------------
-   Cycles the knobs above against a LIVE match and reports median frame
-   interval per variant. Frame interval, not an internal timer: gl.finish()
-   does not synchronise on iOS WebKit and performance.now() is clamped to 1ms
-   there, so any timer wrapped around GL calls measures command submission and
-   reports a cached path as slower than the uncached one it contains. Real rAF
-   frames include the compositor and cannot lie about it. Costs five rounds of
-   measurement to learn once. */
+   HOW THIS MEASURES, AND WHY NOT THE TWO OBVIOUS WAYS.
+
+   Not an internal timer around draw(). performance.now() is clamped to 1ms on
+   iOS WebKit and gl.finish() does not synchronise there, so a timer wrapped
+   around GL calls measures COMMAND SUBMISSION and will happily report a cached
+   path as slower than the uncached one it contains. That is exactly what the
+   perf HUD's _perfDraw does, and it is where the "GL costs 39.66ms" figure
+   this whole investigation started from came from.
+
+   Not rAF frame interval either -- that was the first attempt and it produced
+   seven identical rows of 17.00ms. Two reasons it cannot work here: the frame
+   loop is deliberately throttled to FRAME_MS = 1000/40 for thermal reasons, so
+   it never tries to saturate the display; and rAF ticks at the refresh rate
+   regardless of how little work a frame does. Frame interval can only see cost
+   that EXCEEDS the refresh interval. Everything cheaper is invisible, and
+   every row pins to the cap -- the same "hitting the cap proves sufficiency,
+   not margin" trap a synthetic benchmark set earlier in this same work.
+
+   What works: drive draw() directly through window.advanceTime(0) in a timed
+   burst, and force real rasterisation with a readback (gl.readPixels on the GL
+   canvas, getImageData on the 2D one -- both block until the pixels exist,
+   which is the flush gl.finish() refuses to be). advanceTime also serialises
+   the game state on the way out, so that cost is measured SEPARATELY through
+   the same render_game_to_text() and subtracted. The result is absolute ms per
+   draw, independent of the refresh rate, the thermal throttle, and the 1ms
+   clock clamp -- and it works identically for both renderers, which is the
+   only way to compare them honestly. */
 const BENCH_MODES = [
-  {n:'gl baseline',       t:{sub:false, scale:1,   noUpload:false, frozen:false, noTess:false}},
-  {n:'gl +bufferSubData', t:{sub:true }},
-  {n:'gl scale 0.70',     t:{scale:0.70}},
-  {n:'gl scale 0.50',     t:{scale:0.50}},
-  {n:'gl noUpload (JS only)',   t:{noUpload:true}},
-  {n:'gl frozen (no re-upload)',t:{frozen:true}},
-  {n:'gl frozen+noTess (GPU only)', t:{frozen:true, noTess:true}},
+  {n:'gl baseline',        t:{}},
+  {n:'gl +sub',            t:{sub:true}},
+  {n:'gl scale0.70',       t:{scale:0.70}},
+  {n:'gl sub+scale0.70',   t:{sub:true, scale:0.70}},   /* the actual shipping candidate: both cheap knobs together */
+  {n:'gl JS-only(noUpload)',t:{noUpload:true}},
+  {n:'gl frozen(no reup)', t:{frozen:true}},
+  {n:'CANVAS2D',           t:{forceLost:true}},         /* live renderer swap -- see api.lost() */
 ];
-function _median(a){ const s=a.slice().sort((x,y)=>x-y); return s[s.length>>1]; }
+/* frozen+noTess is deliberately NOT a row. With noTess nothing tessellates, so
+   inn stays 0, end() returns before it can capture, and the "GPU only" number
+   it printed last run was really "nothing drawn at all". GPU draw is derived
+   instead as frozen - noUpload, which needs no stub and cannot lie that way. */
 function bench(opts){
-  const HOLD = (opts&&opts.holdMs) || 2600, SETTLE = (opts&&opts.settleMs) || 700;
-  const base = {sub:false, scale:1, noUpload:false, frozen:false, noTess:false};
-  const out = [];
+  const SETTLE = (opts&&opts.settleMs) || 260;
+  const base = {sub:false, scale:1, noUpload:false, frozen:false, noTess:false, forceLost:false};
   function say(s){ try{ console.log('[GLBENCH] '+s); }catch(e){} }
 
   function waitForMatch(cb, tries){
@@ -831,44 +910,145 @@ function bench(opts){
       live = !!(g && g.units && g.units.filter(u=>u.alive).length >= 4);
     }catch(e){}
     if(live) return cb();
-    if(tries > 240) return say('gave up waiting for a live match');
+    if(tries > 360) return say('gave up waiting for a live match');
     if(!(tries%20)) say('waiting for a live match...');
     setTimeout(()=>waitForMatch(cb, tries+1), 500);
   }
 
-  function measure(ms, cb){
-    const s = []; let last = 0, t0 = 0;
-    requestAnimationFrame(function first(n){ last = n; t0 = n; requestAnimationFrame(step); });
-    function step(now){
-      s.push(now-last); last = now;
-      if(now-t0 < ms) requestAnimationFrame(step); else cb(s);
-    }
+  const _px = new Uint8Array(4);
+  function flush(){
+    const g = _lastApi && _lastApi.gl;
+    if(g){ try{ g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,_px); }catch(e){} }
+    try{ const cv = document.getElementById('cv'); if(cv) cv.getContext('2d').getImageData(0,0,1,1); }catch(e){}
   }
 
-  function run(i){
-    if(i >= BENCH_MODES.length){
-      say('================ RESULTS ================');
-      const b = out[0] ? out[0].ms : 0;
-      for(const r of out) say(r.n.padEnd(30) + r.ms.toFixed(2).padStart(7) + ' ms  ' + (1000/r.ms).toFixed(1).padStart(5) + ' fps  ' + (b?((r.ms-b)>=0?'+':'')+(r.ms-b).toFixed(1)+'ms':''));
-      say('=========================================');
-      Object.assign(_glTune, base); _frozenReset();
-      return;
+  function burst(){
+    for(let i=0;i<10;i++) window.advanceTime(0);   /* warm: shaders, wallArt, visibleHexSet, buffer growth, and the camera ease converges so repeats are identical */
+    flush();
+    let K = 8;
+    for(let pass=0; pass<7; pass++){
+      const t0 = performance.now();
+      for(let i=0;i<K;i++) window.advanceTime(0);
+      flush();
+      const tFull = performance.now() - t0;
+      if(tFull >= 160 || K >= 512){
+        const t1 = performance.now();
+        for(let i=0;i<K;i++) window.render_game_to_text();
+        const tSer = performance.now() - t1;
+        return { per: Math.max(0,(tFull - tSer))/K, draw: tFull/K, ser: tSer/K, K };
+      }
+      K *= 2;   /* too fast to resolve against a 1ms clock -- widen the window rather than trust it */
     }
-    const m = BENCH_MODES[i];
-    Object.assign(_glTune, base, m.t);
-    _frozenReset();
-    say('mode '+(i+1)+'/'+BENCH_MODES.length+': '+m.n);
-    setTimeout(()=>measure(HOLD, s=>{
-      const md = _median(s);
-      out.push({n:m.n, ms:md});
-      say('  -> '+md.toFixed(2)+' ms  ('+(1000/md).toFixed(1)+' fps, '+s.length+' frames)');
-      run(i+1);
-    }), SETTLE);
+    return { per:0, draw:0, ser:0, K:0 };
   }
-  waitForMatch(()=>{ say('starting; '+BENCH_MODES.length+' modes x '+((HOLD+SETTLE)/1000).toFixed(1)+'s'); run(0); });
+
+  let sceneNote = '?';
+  function snapScene(){
+    const g = _lastApi && _lastApi.stats ? _lastApi.stats() : null;
+    const cv = document.getElementById('cv');
+    let alive = 0;
+    try{ alive = JSON.parse(window.render_game_to_text()).units.filter(u=>u.alive).length; }catch(e){}
+    /* SNAPSHOT DURING THE BASELINE MODE. Read at the end of the sweep instead
+       and a stub mode has already zeroed vn/inn, which is how the last run
+       reported a scene of "0 tris". */
+    sceneNote = (g? (g.tris|0)+' tris / '+(g.verts|0)+' verts   ' : '') + (cv? cv.width+'x'+cv.height+'   ':'') + alive+' alive';
+  }
+
+  const passes = [];   /* [{label, rows:[{n,per,ser}]}] */
+
+  /* A DISCARDED WARM PASS RUNS FIRST. Verified necessary, not defensive: the
+     first recorded pass came in at 18.15ms baseline and 34.69ms for +sub
+     against a ~2.2ms steady state -- shader compile, the V/I arrays doubling
+     up to ~82k verts, and first-touch of a fresh GPU store, none of which a
+     per-mode warm-up absorbs because each mode pays its own first time. */
+  function runPass(label, done, discard, aaOn){
+    const rows = [];
+    (function step(i){
+      if(i >= BENCH_MODES.length){ if(!discard) passes.push({label, rows, aaOn}); return done(); }
+      const m = BENCH_MODES[i];
+      Object.assign(_glTune, base, m.t);
+      _frozenReset();
+      setTimeout(()=>{
+        const r = burst();
+        if(i === 0) snapScene();
+        rows.push({n:m.n, per:r.per, ser:r.ser});
+        if(!discard) say('  '+label+'  '+m.n.padEnd(22)+r.per.toFixed(2).padStart(6)+' ms/draw   (raw '+r.draw.toFixed(2)+', ser '+r.ser.toFixed(2)+', K='+r.K+')');
+        setTimeout(()=>step(i+1), 90);
+      }, SETTLE);
+    })(0);
+  }
+
+  function report(){
+    Object.assign(_glTune, base); _frozenReset();
+    say('================= RESULTS: ms per draw =================');
+    say('scene: ' + sceneNote);
+    const names = BENCH_MODES.map(m=>m.n);
+    say('mode'.padEnd(24) + passes.map(p=>p.label.padStart(9)).join('') + '   verdict');
+    for(let i=0;i<names.length;i++){
+      const vals = passes.map(p=>p.rows[i] ? p.rows[i].per : NaN);
+      const c2 = passes[0].rows[names.indexOf('CANVAS2D')];
+      const ratio = (c2 && c2.per) ? (vals[0]/c2.per) : 0;
+      say(names[i].padEnd(24) + vals.map(v=>v.toFixed(2).padStart(9)).join('') + '   ' + (ratio?(ratio.toFixed(2)+'x canvas2d'):''));
+    }
+    /* REPRODUCIBILITY GATE. The window subtracts two separately timed runs and
+       serialisation is most of both, so a few percent of drift is the same
+       size as the effects being claimed. Two passes must agree before any of
+       this is worth writing down -- especially when it overturns an earlier
+       conclusion. */
+    if(passes.length >= 2){
+      let worst = 0, worstN = '';
+      for(let i=0;i<names.length;i++){
+        const a = passes[0].rows[i].per, b = passes[1].rows[i].per;
+        const d = Math.abs(a-b) / Math.max(0.01, (a+b)/2);
+        if(d > worst){ worst = d; worstN = names[i]; }
+      }
+      say('reproducibility: worst pass1-vs-pass2 drift ' + (worst*100).toFixed(1) + '% on "' + worstN + '"'
+          + (worst > 0.20 ? '   <-- TOO NOISY TO TRUST' : '   (acceptable)'));
+    }
+    /* Derive from the MINIMUM across recorded passes, not pass 0. These are
+       cost floors being separated by subtraction, so an upward spike in one
+       pass propagates into a nonsense component -- a contaminated first pass
+       once produced "upload 16.24ms" against a 2ms frame. The minimum is the
+       cleanest sample of a floor; the drift line above is what says whether to
+       trust any of it. */
+    const g = n=>{
+      const i = names.indexOf(n); if(i < 0) return 0;
+      let v = Infinity;
+      for(const p of passes) if(p.aaOn && p.rows[i]) v = Math.min(v, p.rows[i].per);
+      return v === Infinity ? 0 : v;
+    };
+    say('derived: callerJS+tess ' + g('gl JS-only(noUpload)').toFixed(2)
+        + '   gpuDraw ' + (g('gl frozen(no reup)') - g('gl JS-only(noUpload)')).toFixed(2)
+        + '   upload ' + (g('gl baseline') - g('gl frozen(no reup)')).toFixed(2));
+    say('=======================================================');
+    _seedGlOff();
+    try{ localStorage.setItem('hsl_gltune', JSON.stringify({bench:true})); }catch(e){}   /* leave NO phase key behind: a stuck one silently suppresses the seed on every future launch */
+    say('done. glRender reset to false for the next launch.');
+  }
+
+  waitForMatch(()=>{
+    say('one launch: warm(discarded), AAon x2 (reproducibility), warm2(discarded), AAoff.');
+    runPass('warm', ()=>runPass('AAon#1', ()=>runPass('AAon#2', ()=>{
+      const ok = _lastApi && _lastApi.setAA && _lastApi.setAA(false);
+      say('MSAA off: ' + (ok ? 'context rebuilt' : 'REBUILD FAILED - last pass still has AA on'));
+      setTimeout(()=>runPass('warm2', ()=>runPass('AAoff', report, false, false), true, false), 400);
+    }, false, true), false, true), true, true);
+  });
 }
+
+let _lastApi = null;   /* rebound by create(); the bench needs the gl handle to force a readback */
 let _frozenReset = ()=>{};   /* rebound by create() so a mode switch never replays a buffer captured under different knobs */
 
 window.HSLGfx = { create, parseColor, Gradient, tune:_glTune, bench,
   setTune(o){ Object.assign(_glTune, o); try{ localStorage.setItem('hsl_gltune', JSON.stringify(_glTune)); }catch(e){} } };
+
+/* PHASE 2 SELF-START. create() is what arms the bench in phase 1, but phase 2
+   measures Canvas2D -- glRender is off by then, so create() is never called and
+   nothing would ever start. Arm it from the module instead. */
+try{
+  if(JSON.parse(localStorage.getItem('hsl_gltune')||'{}').phase2){
+    const go = ()=>setTimeout(()=>{ try{ bench(); }catch(e){ try{ console.log('[GLBENCH] phase2 failed: '+e); }catch(_){} } }, 1200);
+    if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+  }
+}catch(e){}
 })();
