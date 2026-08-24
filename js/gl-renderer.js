@@ -190,37 +190,17 @@ function compile(gl, type, src){
    decides. `aa` is read at context-creation time and so needs a reload to
    change; the rest are live. Seeded from localStorage so a device run can be
    configured without a console. */
-const _glTune = { aa:true, sub:false, scale:1, noUpload:false, frozen:false, noTess:false, bench:true };   /* bench:true is the MEASUREMENT BUILD default and goes back to false with the rest of this block */
+/* Perf knobs, all defaulting to the plain path. MEASURED ON DEVICE 2026-08-24
+   and left off deliberately: at 43k tris the GL layer costs ~2.3ms a draw
+   against Canvas2D's ~22ms, so every one of these lands inside measurement
+   noise (sub 2.88/2.25/1.75 vs baseline 2.56/2.31/1.78 across three passes).
+   Nothing here is worth turning on -- the renderer is already ~10x under
+   budget. They stay as instrumentation for the next time something IS slow. */
+const _glTune = { aa:true, sub:false, scale:1, noUpload:false, frozen:false, noTess:false, forceLost:false, bench:false };
 try{
   const s = localStorage.getItem('hsl_gltune');
   if(s) Object.assign(_glTune, JSON.parse(s));
 }catch(e){}
-
-/* MEASUREMENT BUILD ONLY -- remove with the bench.
-   This file's <script> runs BEFORE the inline game script reads hsl_exp, so
-   seeding the flag here saves hunting through the Experiments sheet on a phone
-   with no console. The bench writes it back to false when it finishes, so a
-   build left on the device does not quietly keep rendering through the slow
-   path -- an experiment that turns itself on and never off is a worse bug than
-   the one being measured. */
-function _seedGlOn(){
-  try{
-    const e = JSON.parse(localStorage.getItem('hsl_exp') || '{}');
-    if(e.glRender === true) return;
-    e.glRender = true;
-    localStorage.setItem('hsl_exp', JSON.stringify(e));
-  }catch(err){}
-}
-function _seedGlOff(){
-  try{
-    const e = JSON.parse(localStorage.getItem('hsl_exp') || '{}');
-    e.glRender = false;
-    localStorage.setItem('hsl_exp', JSON.stringify(e));
-  }catch(err){}
-}
-/* NOT in phase 2 -- that phase exists to measure Canvas2D, and seeding the flag
-   back on would quietly hand it the GL path and call the result a baseline. */
-try{ if(!JSON.parse(localStorage.getItem('hsl_gltune')||'{}').phase2) _seedGlOn(); }catch(e){ _seedGlOn(); }
 
 /* ---------- the context-alike ---------- */
 function create(canvas){
@@ -845,13 +825,11 @@ function create(canvas){
     Object.defineProperty(api, k, { get(){ return st[k]; }, set(v){ st[k] = v; }, enumerable:true });
   });
 
-  /* MEASUREMENT BUILD ONLY -- strip before shipping. Auto-runs the knob sweep
-     the moment the GPU board experiment is switched on, because a physical
-     device has no console to type into and Web Inspector is not part of the
-     devicectl loop. */
+  /* OFF unless hsl_gltune.bench is set by hand. A physical device has no console
+     to type into, so this is how the sweep gets driven there -- but it must
+     never arm itself in a shipped build. */
   _lastApi = api;   /* the bench needs the gl handle to force a readback */
   if(_glTune.bench) setTimeout(()=>{ try{ bench(); }catch(e){ try{ console.log('[GLBENCH] failed: '+e); }catch(_){} } }, 1200);
-  else try{ console.log('[GLBENCH] armed=false (set hsl_gltune.bench)'); }catch(e){}   /* say so out loud: a silent no-start cost one device cycle */
 
   return api;
 }
@@ -1021,9 +999,7 @@ function bench(opts){
         + '   gpuDraw ' + (g('gl frozen(no reup)') - g('gl JS-only(noUpload)')).toFixed(2)
         + '   upload ' + (g('gl baseline') - g('gl frozen(no reup)')).toFixed(2));
     say('=======================================================');
-    _seedGlOff();
-    try{ localStorage.setItem('hsl_gltune', JSON.stringify({bench:true})); }catch(e){}   /* leave NO phase key behind: a stuck one silently suppresses the seed on every future launch */
-    say('done. glRender reset to false for the next launch.');
+    say('done.');   /* deliberately writes NO persistent state: a bench that leaves a flag set on a device is a bug that outlives the measurement */
   }
 
   waitForMatch(()=>{
@@ -1042,13 +1018,4 @@ let _frozenReset = ()=>{};   /* rebound by create() so a mode switch never repla
 window.HSLGfx = { create, parseColor, Gradient, tune:_glTune, bench,
   setTune(o){ Object.assign(_glTune, o); try{ localStorage.setItem('hsl_gltune', JSON.stringify(_glTune)); }catch(e){} } };
 
-/* PHASE 2 SELF-START. create() is what arms the bench in phase 1, but phase 2
-   measures Canvas2D -- glRender is off by then, so create() is never called and
-   nothing would ever start. Arm it from the module instead. */
-try{
-  if(JSON.parse(localStorage.getItem('hsl_gltune')||'{}').phase2){
-    const go = ()=>setTimeout(()=>{ try{ bench(); }catch(e){ try{ console.log('[GLBENCH] phase2 failed: '+e); }catch(_){} } }, 1200);
-    if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
-  }
-}catch(e){}
 })();
