@@ -4211,3 +4211,17 @@ Verified with the camera converged first (`stepCamera` runs *inside* `draw()`, s
 4000-frame soak after: combat healthy, no exceptions, draw 0.7ms, sim 0.8ms.
 
 Local only, build 295. Trio + `lanes.html` synced.
+
+## An enemy near your finger was cancelling the aim sweep
+
+Ian: *"whenever i grab for an aim sweep and an enemy is near the grab point, it blocks my aim sweep from happening."*
+
+The pointerdown handler ran `findEnemyAtPoint` on every press with a **1.65 hex-radius** grab, stashed the result in `_downEnemyIdx`, and gated the aim drag on `enemyTouch<0`. **Nothing anywhere ever read `_downEnemyIdx`** — it was written on every press and consumed by no code path in the file. Its only live effect was the gate: put your finger down anywhere near an enemy and the sweep silently refused to start, in exchange for nothing at all.
+
+Real-time enemy taps never used it; turn-based does its own `findEnemyAtPoint` inside `tbPointerUp`, which is untouched. So the probe, the gate and the dead variable are all gone. The only thing that still outranks the aim drag on the same finger-down is a **wall you could shove** — a genuine competing gesture, and adjacency-checked rather than a fat radius.
+
+Verified with synthesised pointer events on the live board: with an enemy provably under the finger (`findEnemyAtPoint` >= 0) and no friendly within 4.5 hex radii, a press now arms the drag, a move sweeps, and the aim swung **90°**. Pressing on an adjacent pushable wall still refuses the aim drag, so the shove keeps its gesture. 4000-frame soak after, no exceptions, draw 0.8ms, sim 0.6ms.
+
+Worth keeping: **a write-only variable made a live gate look intentional.** The gate read as "an enemy tap is a different gesture, don't start aiming" and had a plausible-looking consumer sitting right next to it — which had been dead the whole time.
+
+Local only, build 295. Trio + `lanes.html` synced.
