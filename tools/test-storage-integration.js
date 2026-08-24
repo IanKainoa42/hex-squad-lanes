@@ -495,6 +495,55 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   assert(unavailable.exp._lar1 === 1 && unavailable.exp.liveArmor === true, 'unavailable storage did not recover EXP migrations in memory');
   for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(unavailable.tune[key] === 1, `unavailable storage did not recover ${key} in memory`);
 
+  await page.addInitScript(() => {
+    if (!location.search.includes('throwStorageGetter=1')) return;
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('storage capability denied', 'SecurityError'); }
+    });
+  });
+  await page.goto(`${url}?throwStorageGetter=1`, { waitUntil: 'load' });
+  const getterUnavailable = await page.evaluate(() => {
+    const writes = [
+      store.writeString('hsl_probe', 'x'),
+      store.writeNumber('hsl_probe_number', 3),
+      store.writeJSON('hsl_probe_json', { ok: true }),
+      store.remove('hsl_probe')
+    ];
+    let shareThrew = false;
+    try { shareShapes(); } catch (_) { shareThrew = true; }
+    return {
+      uset: USET,
+      dockSide: settings.dockSide,
+      muted: AUDIO_MUTED,
+      pro: PRO,
+      bodypat: BODYPAT,
+      guideState,
+      tutorialSeen: tutorialSeen(),
+      onboardingSeen: onboardingSeen(),
+      record,
+      clientId: myClientId(),
+      savedRoom: mpSavedRoom(),
+      callsign: myCallsign,
+      exp: EXP,
+      tune: TUNE,
+      writes,
+      shareThrew
+    };
+  });
+  same(getterUnavailable.uset, { autoReady: false, ordersSec: 20 }, 'throwing localStorage getter must clone USET defaults');
+  assert(getterUnavailable.dockSide === 'right' && getterUnavailable.muted === false && getterUnavailable.pro === false, 'throwing localStorage getter did not use preference defaults');
+  same(getterUnavailable.bodypat, {}, 'throwing localStorage getter must use empty body patterns');
+  same(getterUnavailable.guideState, { dismissed: false, moved: false, aimed: false }, 'throwing localStorage getter did not use guidance defaults');
+  assert(getterUnavailable.tutorialSeen === false && getterUnavailable.onboardingSeen === false, 'throwing localStorage getter marked onboarding complete');
+  same(getterUnavailable.record, { games: 0, w: 0, l: 0, kills: 0, lost: 0, bestWave: 0, streak: 0, bestStreak: 0 }, 'throwing localStorage getter did not use record defaults');
+  assert(typeof getterUnavailable.clientId === 'string' && getterUnavailable.clientId.length > 0, 'throwing localStorage getter did not return an in-memory client id');
+  assert(getterUnavailable.savedRoom === null && getterUnavailable.callsign === '', 'throwing localStorage getter leaked multiplayer identity');
+  assert(getterUnavailable.exp._lar1 === 1 && getterUnavailable.exp.liveArmor === true, 'throwing localStorage getter did not recover EXP in memory');
+  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(getterUnavailable.tune[key] === 1, `throwing localStorage getter did not recover ${key} in memory`);
+  assert(getterUnavailable.writes.every(value => value === false), 'throwing localStorage getter writes/removes must return false');
+  assert(getterUnavailable.shareThrew === false, 'shareShapes raw storage access escaped its own try/catch');
+
   assertNoPageErrors(errors);
   console.log('PASS storage adapter persistence integration');
 }))().catch(error => {
