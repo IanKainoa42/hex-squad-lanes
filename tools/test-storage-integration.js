@@ -12,6 +12,33 @@ function same(actual, expected, message) {
 }
 
 (async () => withGamePage({ viewport: { width: 1280, height: 800 } }, async ({ page, errors, url }) => {
+  await page.addInitScript(() => {
+    let assigned;
+    Object.defineProperty(globalThis, 'HSLStorage', {
+      configurable: true,
+      get() { return assigned; },
+      set(api) {
+        assigned = {
+          ...api,
+          create(storage) {
+            const adapter = api.create(storage);
+            globalThis.__hslStoreCalls = [];
+            return new Proxy(adapter, {
+              get(target, property) {
+                const value = target[property];
+                if (typeof value !== 'function') return value;
+                return (...args) => {
+                  globalThis.__hslStoreCalls.push([String(property), args[0]]);
+                  return value(...args);
+                };
+              }
+            });
+          }
+        };
+      }
+    });
+  });
+
   const seeded = {
     hsl_statpat: JSON.stringify({ rifle: { hp: 9 } }),
     hsl_devsquads: JSON.stringify({ 0: ['rifle'] }),
@@ -26,6 +53,13 @@ function same(actual, expected, message) {
     hsl_keys: JSON.stringify({ fire: 'KeyF', futureBinding: 'KeyQ' }),
     hsl_lastsong: 'march-family',
     hsl_tip: '7',
+    hsl_guidance_v1: JSON.stringify({ dismissed: true, moved: true, aimed: false }),
+    hsl_zomboids_tutorial_v1: '1',
+    hsl_record_v1: JSON.stringify({ games: 8, w: 3, l: 'bad', kills: 21, bestWave: 5, future: 99 }),
+    hsl_onboarding_v1: '1',
+    hsl_cid: 'stable-client-id',
+    hsl_room_v1: JSON.stringify({ code: 'ABCD', host: true, t: Date.now() }),
+    hsl_callsign: 'HAWK',
     hsl_shardpat: 'retired-a',
     hsl_shardpat_v: 'retired-b',
     unrelated_key: 'leave-me-alone'
@@ -56,6 +90,14 @@ function same(actual, expected, message) {
     retiredShard: localStorage.getItem('hsl_shardpat'),
     retiredShardVersion: localStorage.getItem('hsl_shardpat_v'),
     unrelated: localStorage.getItem('unrelated_key')
+    ,guideState: guideState,
+    tutorialSeen: tutorialSeen(),
+    record: record,
+    onboardingSeen: onboardingSeen(),
+    clientId: myClientId(),
+    room: mpSavedRoom(),
+    callsign: myCallsign,
+    storeCalls: globalThis.__hslStoreCalls.slice()
   }));
 
   assertNoPageErrors(errors);
@@ -75,6 +117,56 @@ function same(actual, expected, message) {
   assert(loaded.tip === 8, 'tip cursor did not retain decimal-number semantics through the initial home-tip advance');
   assert(loaded.retiredShard === null && loaded.retiredShardVersion === null, 'retired shard keys were not evicted');
   assert(loaded.unrelated === 'leave-me-alone', 'migration clobbered an unrelated key');
+  same(loaded.guideState, { dismissed: false, moved: true, aimed: false }, 'persisted guide dismissal was not neutralized');
+  assert(loaded.tutorialSeen === true && loaded.onboardingSeen === true, 'tutorial/onboarding sentinels changed');
+  same(loaded.record, { games: 8, w: 3, l: 0, kills: 21, lost: 0, bestWave: 5, streak: 0, bestStreak: 0 }, 'record finite-field filtering changed');
+  assert(loaded.clientId === 'stable-client-id', 'stable client id did not survive reload');
+  assert(loaded.room && loaded.room.code === 'ABCD' && loaded.room.host === true, 'valid saved room did not survive reload');
+  assert(loaded.callsign === 'HAWK', 'allowed callsign did not survive reload');
+  for (const key of ['hsl_guidance_v1', 'hsl_zomboids_tutorial_v1', 'hsl_record_v1', 'hsl_onboarding_v1', 'hsl_cid', 'hsl_room_v1', 'hsl_callsign']) {
+    assert(loaded.storeCalls.some(call => call[1] === key), `${key} initialization bypassed the bound storage adapter`);
+  }
+
+  const group2Saved = await page.evaluate(() => {
+    guideState = { dismissed: false, moved: true, aimed: true }; saveGuide();
+    saveTutorialSeen();
+    record = { games: 9, w: 4, l: 5, kills: 31, lost: 14, bestWave: 7, streak: 2, bestStreak: 4 }; saveRecord();
+    saveOnboardingSeen();
+    store.remove('hsl_cid');
+    const generatedClientId = myClientId();
+    const stableClientId = myClientId();
+    mp.active = true; mp.isHost = true; mp.hostOpen = true; mp.roomCode = 'efgh';
+    mpSaveRoom();
+    const roomBeforeInternalLeave = localStorage.getItem(MP_ROOM_KEY);
+    mpLeave(true);
+    const roomAfterInternalLeave = localStorage.getItem(MP_ROOM_KEY);
+    myCallsign = 'HAWK'; cycleCallsign();
+    return {
+      guidance: localStorage.getItem('hsl_guidance_v1'),
+      tutorial: localStorage.getItem(TUTORIAL_KEY),
+      record: localStorage.getItem(REC_KEY),
+      onboarding: localStorage.getItem(ONBOARDING_KEY),
+      generatedClientId,
+      stableClientId,
+      storedClientId: localStorage.getItem('hsl_cid'),
+      roomBeforeInternalLeave,
+      roomAfterInternalLeave,
+      callsign: localStorage.getItem('hsl_callsign'),
+      unrelated: localStorage.getItem('unrelated_key')
+    };
+  });
+  assert(group2Saved.guidance === '{"dismissed":false,"moved":true,"aimed":true}', 'guide-state write bytes changed');
+  assert(group2Saved.tutorial === '1' && group2Saved.onboarding === '1', 'tutorial/onboarding write sentinels changed');
+  assert(group2Saved.record === '{"games":9,"w":4,"l":5,"kills":31,"lost":14,"bestWave":7,"streak":2,"bestStreak":4}', 'record write bytes changed');
+  assert(group2Saved.generatedClientId && group2Saved.generatedClientId === group2Saved.stableClientId && group2Saved.storedClientId === group2Saved.generatedClientId, 'generated client id was not stable and persisted');
+  const savedRoom = JSON.parse(group2Saved.roomBeforeInternalLeave);
+  assert(savedRoom.code === 'EFGH' && savedRoom.host === true && Number.isFinite(savedRoom.t), 'room write shape changed');
+  assert(group2Saved.roomAfterInternalLeave === group2Saved.roomBeforeInternalLeave, 'internal multiplayer leave erased the sticky room');
+  assert(group2Saved.callsign === 'GHOST', 'callsign cycle did not persist the exact allowed value');
+  assert(group2Saved.unrelated === 'leave-me-alone', 'group 2 writes clobbered an unrelated key');
+
+  const explicitForget = await page.evaluate(() => { mpForgetRoom(); return localStorage.getItem(MP_ROOM_KEY); });
+  assert(explicitForget === null, 'explicit room forget did not remove the sticky room');
 
   const saved = await page.evaluate(() => {
     STATPAT = { rifle: { hp: 12 } }; saveStatPat();
@@ -115,6 +207,13 @@ function same(actual, expected, message) {
     localStorage.setItem('hsl_mycolor', '2.5');
     localStorage.setItem('hsl_custom', '["zomboid","rifle","rifle","shield","burst","shotgun"]');
     localStorage.setItem('hsl_tip', 'broken');
+    localStorage.setItem('hsl_guidance_v1', '{bad');
+    localStorage.setItem('hsl_zomboids_tutorial_v1', 'not-one');
+    localStorage.setItem('hsl_record_v1', '{"games":"bad","w":2,"future":44}');
+    localStorage.setItem('hsl_onboarding_v1', 'not-one');
+    localStorage.removeItem('hsl_cid');
+    localStorage.setItem('hsl_room_v1', JSON.stringify({ code: 'OLD1', host: false, t: Date.now() - MP_ROOM_TTL - 1 }));
+    localStorage.setItem('hsl_callsign', 'FREE TEXT');
   });
   await page.reload({ waitUntil: 'load' });
   const rejected = await page.evaluate(() => ({
@@ -124,7 +223,14 @@ function same(actual, expected, message) {
     myColor: settings.myColor,
     customSquad: settings.customSquad,
     tip: _tipN,
-    unrelated: localStorage.getItem('unrelated_key')
+    unrelated: localStorage.getItem('unrelated_key'),
+    guideState,
+    tutorialSeen: tutorialSeen(),
+    record,
+    onboardingSeen: onboardingSeen(),
+    generatedClientId: myClientId(),
+    savedRoom: mpSavedRoom(),
+    callsign: myCallsign
   }));
   same(rejected.devSquads, {}, 'array payload must not replace DEV_SQUADS');
   assert(rejected.dockSide === 'right', 'invalid dock side must use shipped default');
@@ -133,6 +239,12 @@ function same(actual, expected, message) {
   same(rejected.customSquad, ['sniper', 'rifle', 'rifle', 'shield', 'burst', 'shotgun'], 'invalid custom squad must use shipped default');
   assert(rejected.tip === 1, 'malformed tip cursor must fall back to zero before the initial home-tip advance');
   assert(rejected.unrelated === 'leave-me-alone', 'invalid values caused unrelated clobbering');
+  same(rejected.guideState, { dismissed: false, moved: false, aimed: false }, 'malformed guidance did not use cloned defaults');
+  assert(rejected.tutorialSeen === false && rejected.onboardingSeen === false, 'malformed tutorial/onboarding sentinels were accepted');
+  same(rejected.record, { games: 0, w: 2, l: 0, kills: 0, lost: 0, bestWave: 0, streak: 0, bestStreak: 0 }, 'record filtering did not retain only valid known finite fields');
+  assert(typeof rejected.generatedClientId === 'string' && rejected.generatedClientId.length > 0, 'missing client id did not get a best-effort replacement');
+  assert(rejected.savedRoom === null, 'expired room survived its TTL');
+  assert(rejected.callsign === '', 'off-list callsign was accepted');
 
   await page.addInitScript(() => {
     if (!location.search.includes('throwStorage=1')) return;
@@ -150,12 +262,24 @@ function same(actual, expected, message) {
     muted: AUDIO_MUTED,
     pro: PRO,
     bodypat: BODYPAT,
-    tip: _tipN
+    tip: _tipN,
+    guideState,
+    tutorialSeen: tutorialSeen(),
+    record,
+    onboardingSeen: onboardingSeen(),
+    clientId: myClientId(),
+    savedRoom: mpSavedRoom(),
+    callsign: myCallsign
   }));
   same(unavailable.uset, { autoReady: false, ordersSec: 20 }, 'unavailable storage must clone USET defaults');
   assert(unavailable.dockSide === 'right' && unavailable.muted === false && unavailable.pro === false, 'unavailable storage did not fall back safely');
   same(unavailable.bodypat, {}, 'unavailable storage must fall back to empty body patterns');
   assert(unavailable.tip === 1, 'unavailable storage must fall back to the first tip and advance it in memory');
+  same(unavailable.guideState, { dismissed: false, moved: false, aimed: false }, 'unavailable storage must fall back to guidance defaults');
+  assert(unavailable.tutorialSeen === false && unavailable.onboardingSeen === false, 'unavailable storage must not mark onboarding complete');
+  same(unavailable.record, { games: 0, w: 0, l: 0, kills: 0, lost: 0, bestWave: 0, streak: 0, bestStreak: 0 }, 'unavailable storage must fall back to record defaults');
+  assert(typeof unavailable.clientId === 'string' && unavailable.clientId.length > 0, 'unavailable storage must still return a best-effort session client id');
+  assert(unavailable.savedRoom === null && unavailable.callsign === '', 'unavailable storage did not safely drop saved multiplayer identity');
 
   assertNoPageErrors(errors);
   console.log('PASS storage adapter simple-preference integration');
