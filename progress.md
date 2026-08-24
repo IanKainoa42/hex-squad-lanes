@@ -4482,3 +4482,27 @@ And a one-shot `console.log('[LENS] …')` on the first present, because Capacit
 Verified locally: path reports `bmp`, buffer 1761×3815 (6.7 Mpx) against an 800×1734 canvas. Note that buffer size — portrait canvas height grew from 1604 to 1734 when the dock's reservation went, and the lens multiplies it.
 
 Local only, no ship. Trio + `lanes.html` synced.
+
+## Build 304 — the lens ships off, because on iOS it cannot be cheap at any setting
+
+Ian, after three diagnostic builds: *"So what the fuck do we do?"* Fair. Here is the answer with the numbers behind it.
+
+**What the device actually said.** 302 split the present stage on his phone: `upload=35-47ms, shader=0-1ms, composite=4-9ms` against `draw=65-70ms` at 13fps. The upload is 85% of the frame — not the composite I suspected, not the shader, not the bigger board from the dock removal. 303 then raced the three ways of getting Canvas2D pixels into a GL texture, cycling them on sampled frames:
+
+| strategy | upload on device |
+|---|---|
+| `texImage2D` + `transferToImageBitmap` — **the "fix" shipped in 299** | ~41ms |
+| `texSubImage2D` into pre-allocated storage | ~40ms |
+| `texImage2D` straight from the OffscreenCanvas | **~31ms** |
+
+So the bitmap handoff that measured **142× faster** in Chrome on an M2 Ultra is **~10ms slower** on WebKit. My 299 fix was a pessimisation on the only hardware that matters, and I reported it as solved off a desktop number.
+
+**The verdict is architectural.** Cost is ~7ms per megapixel of buffer and linear in buffer area. Buffer = canvas × (1+k)², canvas alone ≈ 1.4 Mpx — so k=0.1 already costs ~12ms and the old "gentle" 0.35 default costs ~24ms. **No value of the dial is both visible and affordable on device, and none ever was:** the lens has been ~20ms/frame on iOS since build 293, invisible because every measurement until today came from a machine where that upload is 0.07ms.
+
+**So: `lensK` defaults to 0.** `lensFlat` (0.7) and `lensRings` (72) keep Ian's harvested values — they cost nothing at k=0 and are right the instant he raises it — as do the zoom and noise dials from the same harvest. `_lens2` forces `lensK` once through every saved store, because `_lens1` had pushed 1.2 onto those same devices a day earlier and without it his phone would sit at 13fps forever: the stale-tune trap pointed at its own predecessor.
+
+**Also in: the upload path is calibrated per device instead of assumed.** The two strategies disagree by orders of magnitude between engines *in opposite directions*, so neither is a safe default and UA-sniffing is a guess. `lensBlitGL` times both once on the first present and keeps the winner, logging which. Chrome picks `cv` here at 1.95ms with the lens maxed; the phone picked `cv` too, at 31ms. Worth noting what that implies: **the real win in 299 was `OffscreenCanvas`, not `transferToImageBitmap`** — uploading an OffscreenCanvas directly avoids the element-canvas readback stall on its own.
+
+Draw with the lens off: **1.67ms**. Regression: 850 frames across 6-FFA TDM, 6-FFA Rover, turn-based and CTF — zero exceptions.
+
+The honest way to have this effect for real is the world rendering in WebGL natively, so the pixels never make the trip. That is a renderer rewrite, not a tuning pass, and it is a decision rather than a task.
