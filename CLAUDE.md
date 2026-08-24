@@ -8,14 +8,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Files and which one is source
 
-- **`app/www/index.html` is THE source of truth.** It is the single, self-contained ~2900-line game (all HTML, CSS, and JS inline) shipped by Capacitor. Nearly all active development happens here — commits prefixed `App:`.
-- `app/www/peerjs.min.js` — vendored multiplayer dependency.
-- **Two deploy snapshots exist and diverge on purpose — don't cross-sync them blindly:**
-  - Root `index.html` and `cascade-lanes.html` are kept byte-identical to each other and track `app/www/index.html`'s App Store build, including the PRO paywall gating. `App:` commits generally touch these too. Treat these three as "the trio" — a change to `app/www/index.html` is not done until all three match.
-  - Root `lanes.html` is the **web/browser build** — it does NOT carry the PRO/paywall gating (all features stay open on the web; `isPro()` is force-`return true`d, the one intentional diff from the trio). It gets its own `Lanes:`-prefixed commits in THIS repo, but **this repo has no push access to what's actually served** — publishing means copying `lanes.html` into a completely separate repo, `IanKainoa42/cascadeian`, as `lanes/index.html`, then committing+pushing there. GitHub Pages serves it from that repo (confirmed via `gh api repos/IanKainoa42/cascadeian` → `has_pages:true`) at `iankainoa42.github.io/cascadeian/lanes/`, which is also where `WEB_PLAY_URL` in `app/www/index.html` points. The `cascadelanes` remote some sessions have pushed to (`git remote -v`) is a DIFFERENT, unrelated repo (`has_pages:false` — confirmed 2026-07-31) that does not serve anything; pushing there silently does nothing for the live site. `netlify.toml`'s `/lanes` redirect is a second, independent path to the same `lanes.html` content but has been Netlify-credit-blocked (all deploys 403) — GitHub Pages via `cascadeian` is the one that's actually live. **After any `lanes.html` change, clone `cascadeian` fresh (or verify your existing clone's remote), copy `lanes.html` → `lanes/index.html`, commit, push to `cascadeian` main, and `curl`+md5 the live URL to confirm** — do not consider the web build shipped just because `origin`/`cascadelanes` accepted a push.
-  - **`lanes.html` is a deliberately STALE snapshot far behind the trio** (~2100 lines vs ~2900) — it is missing whole gameplay batches. Do not port trio changes into it line-by-line; catching it up is its own deliberate task. Most `App:` work should leave it untouched, and recent sessions do exactly that.
-  - When changing a feature flag or gameplay constant, decide deliberately whether it belongs in the App Store build only, the web build only, or both — check `progress.md` for the most recent precedent.
-- `app/ios/` and `app/node_modules/` are generated/ignored — regenerate, never edit as source. Exception: the fastlane config that ships builds lives at `app/ios/App/fastlane/Fastfile` inside that ignored tree.
+The current authority for repository topology, mirrors, asset/module copying,
+deployment, generated iOS reconstruction, test entry points, and shipping
+boundaries is [`docs/architecture.md`](docs/architecture.md). In brief:
+`app/www/index.html` is the canonical Capacitor source; `index.html` and
+`cascade-lanes.html` form its byte-identical App Store trio; and current
+`lanes.html` differs only by its open-web `isPro()` gate. Keep the documented
+mirror and live-`cascadeian` publication workflow intact. `cascadelanes` is a
+non-serving legacy remote.
 - **Weapon/trooper balance tuning lives in-app, not in `tools/`.** The old standalone `tools/balance-editor.html` and `tools/stat-editor.html` (copy-generated-code-and-paste-back) were retired — both were redundant with each other and drifted stale (still referencing `HIT_TABLE`, renamed to `AIM_PRECISION`). In their place: `renderStatSheet()` in `app/www/index.html`, a panel appended to the Experiments sheet, gated behind `DEV_TOOLS` (same ship-safety pattern as the Pro dev toggle — must stay `false` for App Store review). It edits `WEAP`/`UNIT_HP`/`AIM_PRECISION` live, writing to `STATPAT`/`localStorage` (`hsl_statpat`) exactly like the shape sheet's `BODYPAT` — edits apply to the whole running game immediately, no rebuild or paste-back. Harvest + bake `STATPAT` into the `*_DEFAULTS` tables before shipping, same standing rule as `TUNE`.
 - `.learnings/LEARNINGS.md` and `.learnings/ERRORS.md` — hard-won corrections and gotchas (AI stalls, canvas perf sins, build/deploy traps). Read before a perf, objective-mode, or deploy task; append when something new bites.
 - `store/` — App Store Connect listing materials: `listing.md` (copy/keywords/review notes), `privacy.html`, `support.html`, `screenshots/{iphone-6.9,ipad-13}/`.
@@ -24,7 +24,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-Run from repo root unless noted. There is **no build, lint, or automated test** — verification is manual browser + simulator smoke testing.
+Run from repo root unless noted. There is no package-managed build, lint, or
+test command. Focused Playwright browser regressions do exist in
+`tools/test-*.js`; use the commands and verification tiers in
+[`docs/architecture.md`](docs/architecture.md) alongside manual browser and
+simulator smoke testing.
 
 ```
 python3 -m http.server 8080          # then open http://localhost:8080/app/www/index.html
@@ -42,7 +46,7 @@ TestFlight ships run through fastlane in `app/ios/App` (`ship_upload`). Because 
 
 **Standing policy (SUPERSEDED 2026-08-22): do NOT auto-ship to TestFlight. Build locally and accumulate.** Ian, after build 292: *"I think we should chill on the TestFlight and start doing local builds first, so we can kind of accumulate."* The old auto-ship rule (2026-07-26 through 2026-08-22, builds ~102–292) is retired. Now: verify locally (browser at `python3 -m http.server`, simulator, or headless test), commit, push — and **stop there**. `ship_upload` is an explicit per-instance ask; several changes ride one build instead of one build per change. Still **never auto-submit for App Store review** — that was always a separate ask and still is. When you do ship, state the build number plainly and keep bumping all three sites (`BUILD_ID`, `CURRENT_PROJECT_VERSION`, `CFBundleVersion`) in the same edit.
 
-**Standing policy (confirmed 2026-07-31): the WEB BUILD ships with every TestFlight build.** Ian: "always update the web build with it." Still true, and note it is now *chained to an actual TestFlight ship* — with auto-ship retired (see above), the web deploy happens when you ship, not on every commit. Keep `lanes.html` in the trio-sync so it is always ready to publish. The old "lanes.html is a deliberately stale snapshot, catch it up as its own task" policy is retired — every ship updates both. Sequence: sync the trio, then `cp app/www/index.html lanes.html` and flip the single line `function isPro(){return PRO;}` → `function isPro(){return true;}` (grep `^function isPro`, never hardcode the line number — that one line is the ONLY intended divergence), commit, push `origin`, then publish to the real deploy repo `IanKainoa42/cascadeian` (copy `lanes.html` → `lanes/index.html`, commit, push there), and finally verify live with `curl -s https://iankainoa42.github.io/cascadeian/lanes/ | md5 -q` matching `md5 -q lanes.html`. This is load-bearing beyond parity: **Mac Catalyst has no WebRTC in its WKWebView, so pressing MULTIPLAYER there hands the player to this web build** — a stale `lanes.html` means stale multiplayer for every Catalyst user.
+**Standing policy (confirmed 2026-07-31): the WEB BUILD ships with every TestFlight build.** Ian: "always update the web build with it." With auto-ship retired (see above), publish the matching current `lanes.html` only when an explicit TestFlight upload occurs, using the authoritative [`docs/architecture.md`](docs/architecture.md) mirror and `cascadeian` workflow. This is load-bearing beyond parity: **Mac Catalyst has no WebRTC in its WKWebView, so pressing MULTIPLAYER there hands the player to this web build** — a stale `lanes.html` means stale multiplayer for every Catalyst user.
 
 Smoke test after any change: load the local URL, start a match, move units, fire, enter regroup. If networking changed, test host + a second joiner tab. For Capacitor-facing changes, `ios:sync` then launch in Xcode. Simulator installs verify *your* work only — Ian tests on TestFlight on real devices, so every "done" summary must state plainly what is on TestFlight vs. what is local-only.
 

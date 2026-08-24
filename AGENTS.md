@@ -4,13 +4,7 @@
 
 This repository is a static web game packaged for iOS with Capacitor. There is no framework, bundler, or build step.
 
-- `app/www/index.html` is the primary app source shipped by Capacitor — a single self-contained ~2900-line file with all HTML, CSS, and JS inline. Nearly all active development happens here.
-- `app/www/peerjs.min.js` is the bundled multiplayer dependency.
-- `app/assets/` contains app icons and visual assets.
-- `app/package.json` and `app/capacitor.config.json` define Capacitor tooling and iOS app metadata.
-- `app/ios/` and `app/node_modules/` are generated locally and ignored by git; regenerate them instead of editing as source. One exception: the fastlane config used to ship builds lives at `app/ios/App/fastlane/Fastfile` inside that ignored tree.
-- Root `index.html` and `cascade-lanes.html` are kept byte-identical to each other and track `app/www/index.html`'s App Store build, including the PRO paywall gating. Treat these three as "the trio" — a change to `app/www/index.html` is not done until all three match.
-- Root `lanes.html` is the web/browser build, served via `netlify.toml`'s `/lanes` redirect and via GitHub Pages on the separate `cascadelanes` remote. It does not carry the PRO/paywall gating. **It is a deliberately stale snapshot far behind the trio** (~2100 lines vs ~2900) and is missing whole gameplay batches — do not port trio changes into it line-by-line; catching it up is its own deliberate task.
+- Current repository topology, mirrors, generated iOS reconstruction, test entry points, deployment, and shipping boundaries are authoritative in [`docs/architecture.md`](docs/architecture.md). `app/www/index.html` remains the canonical Capacitor source; preserve the documented mirror and web-deployment workflow.
 - Weapon/trooper balance tuning lives in-app: `renderStatSheet()` in `app/www/index.html`, appended to the Experiments panel, gated behind `DEV_TOOLS` (must stay `false` to ship). It edits `WEAP`/`UNIT_HP`/`AIM_PRECISION` live via `STATPAT`/`localStorage` (`hsl_statpat`), the same device-override pattern as the shape sheet's `BODYPAT`. The old standalone `tools/balance-editor.html` / `tools/stat-editor.html` (redundant with each other, both stale) were retired in favor of this.
 - `progress.md` tracks development notes and should stay concise and factual. Its tail is the most current record of product and flag decisions — check it before changing one.
 - `.learnings/LEARNINGS.md` and `.learnings/ERRORS.md` hold hard-won corrections and gotchas. Read before a perf, objective-mode, or deploy task; append when something new bites.
@@ -25,7 +19,7 @@ Run commands from the repository root unless noted.
 - `cd app && npm run ios:open` opens the generated iOS project in Xcode.
 - `cd app && npm run ios:assets` regenerates iOS icon and splash assets from `app/assets`.
 
-There is no automated build, lint, or test script configured. Verification is manual browser and simulator smoke testing.
+There is no package-managed build, lint, or test command. Focused Playwright browser regressions exist in `tools/test-*.js`; use the current commands and verification tiers in [`docs/architecture.md`](docs/architecture.md), plus the manual browser and simulator smoke testing required below.
 
 The generated iOS project is **SPM, not CocoaPods** — there is no `.xcworkspace`. Build from `app/ios/App` with `xcodebuild -project App.xcodeproj -scheme 'Hex Squad Tactics' ...`. The tracked post-sync configurator keeps the generated target, scheme, and `.app` product on that name while preserving the installed display name `Hex Squad`. Piping through `tail` masks the exit code; check `PIPESTATUS[0]`.
 
