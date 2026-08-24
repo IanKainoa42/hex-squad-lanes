@@ -4279,3 +4279,17 @@ Gone. Taking a round is already the loudest thing that happens to a body on this
 5000-frame soak with a perimeter standing: no exceptions, draw 0.7ms, sim 1.1ms. Turn-based unaffected — every new reflex gates on `tbOn()`.
 
 Local only, build 295. Trio + `lanes.html` synced.
+
+## Build 296 — shipped to TestFlight
+
+Ian asked for it explicitly, which is what the retired auto-ship policy requires.
+
+`fastlane ios asc_build_status` first, before touching a number: **ASC max was 295**, uploaded 2026-08-22 18:10 — so everything from today sat on top of it and 296 was the right next build. All three sites bumped in the same edit: `BUILD_ID`, `CURRENT_PROJECT_VERSION` (×2 in the pbxproj) and `CFBundleVersion`.
+
+**Verified what SHIPPED, not what was committed.** The archive's `public/index.html` is `ef87d912…` — byte-identical to `git show HEAD:app/www/index.html` and to the working tree, with `BUILD_ID='296'` inside the archived payload and `CFBundleVersion 296` in the archived Info.plist. Upload confirmed by fastlane, and ASC now reports **296 VALID, uploaded 2026-08-23 17:40**. (It listed only 295 for the first ~8 minutes — Apple's processing lag, not a failed upload; the fastlane log's "Successfully uploaded the new binary" was the thing to trust in the meantime.)
+
+**Web build published with it**, per the standing rule that the two ship together. `lanes.html` → `IanKainoa42/cascadeian` as `lanes/index.html`, pushed, and the live URL md5 now matches the local file (`976a7182…`) after ~60s of Pages propagation. The pre-push live md5 matched the repo's committed copy first, which is what confirms `cascadeian` is genuinely the thing being served. This one is load-bearing beyond parity — Mac Catalyst has no WebRTC, so MULTIPLAYER there hands the player to this web build.
+
+Ship flags at upload: `DEV_IAP_STUB=false`, `RELEASE_HIDE_MP=false` (multiplayer ships), PRO gating live in the trio and force-`true` only in `lanes.html`. **`DEV_TOOLS` is still `true`** — pre-existing, fine for TestFlight, and it must go `false` before any App Store submission.
+
+What is in 296, all of it verified locally today: return fire for a hand-aimed trooper; the fog-set memo and the no-draw-inside-the-sim fix (draw 2.5→0.9ms, sim 4.6→3.0ms); walls no longer drifting off the grid on resize; GUARD merged into HOLD; the core light carrying trooper state; a selected trooper being the player's, in aim and in movement; contact memory; ON ME as a follow; PERIMETER; a wall stop no longer reported as a MISS; and the damage numbers gone.
