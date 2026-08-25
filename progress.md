@@ -4922,3 +4922,49 @@ otherwise-identical tree:
    the shrink timer ever reaches a collapse. The collapse code is untouched and still works when it
    runs; what changed is that a standard TDM now resolves first. Flagged, deliberately NOT retuned —
    this is a balance consequence of Ian's own art and his dials to move.
+
+## 2026-08-25 — suppression is a posture, a warp re-aims, and long lines bend with the lens
+
+Three of Ian's reports, one pass.
+
+**SUPPRESS is anchored to the hex you set it on.** `supHex` had been written by the
+turn-based path and read by nothing, so a suppressing trooper could march, warp or get
+shoved across the board still laying down fire from a lane he had left. Now: `startSuppress`
+records the anchor (all three arm sites route through it — ring, turn-based, breacher);
+one hex comparison per tick cancels it on ANY relocation and burns the 10s recharge; a
+player's own move ends it up front and proceeds (that is the cost); auto movement — AI,
+regroup crawl, rally — is refused outright while it runs, so the command cannot cancel
+itself. Turn-based overwatch intercept now burns the recharge too instead of clearing the
+flag by hand and re-arming free. The ring's SUPPRESS also gained the send-vs-apply split
+every other order has: it wrote `u.suppressing` straight onto the unit with no host branch,
+and `sup` rides mpSnap, so on a guest the button lit for one frame and the next snapshot
+switched it off while the host never learned a suppress had been asked for.
+
+**A warp re-aims down the lane you travelled.** The old rule only fixed a landing whose
+carried facing was broken (nose in a wall, off the board), which left the common case
+exactly as Ian described — blink through a gap and arrive still staring back down the
+corridor you came from. `warpReaim` picks the deepest open lane biased toward the direction
+of travel, and a player warp releases the sticky hand aim (focusSource 'user' never expires
+on its own, so without that the stale lock won forever). No enemy bias: autoTrack already
+snaps onto anything actually visible a tick later, so this only decides where he looks while
+the lane is empty. Measured over 12 warps: hand aim released 12/12, aim moved off the stale
+target 12/12, every one ending on a full-depth open lane. Retired `facingOffOrWalled`, now
+unreachable.
+
+**The lasers were never on different layers.** Everything goes through the one vertex
+shader — but a shader can only move the vertices it is given. The weapon cone is hundreds of
+per-hex vertices so it follows the curve exactly; the sight laser is two points, so the warp
+slides the ends and leaves a ruler-straight span between them. Same artifact on the board
+rim, the order path and cohesion links. Fixed geometrically in the GL shim: long strokes get
+vertices inserted so the shader has a curve to bend. The field itself (lensRectField /
+lensSquash / glWarpPt) is untouched — hit-testing reads it and editing it costs taps.
+The step is measured, not guessed: at 22px a board frame went 51.4k -> 75.8k triangles
+(+48%), because every hex edge is long enough to get cut and each inserted vertex also mints
+a round joint; at 64px the same frame goes 51.1k -> 52.9k (+3.6%) and a full-width line still
+tracks the true field to 0.75px at the shipped dial against 18px of real curvature. Cost is
+in the count of cut strokes, not the cuts.
+
+Verified in the browser: 52/52 unit, smoke green, 160 rendered frames with no errors,
+trio byte-identical, `release:check` clean. Local only — nothing shipped.
+`test:full`'s objective-ledger case ("partner-banked flag base still pulsed as outstanding")
+fails identically on clean main at ef4c5d9 — pre-existing, untouched by this pass.
