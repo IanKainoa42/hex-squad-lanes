@@ -4672,3 +4672,59 @@ refreshes `public/build-info.js` before asserting, snapshotting it so rollback s
 disarmed the multiplayer build-mismatch warning — which matters most on Mac Catalyst, where no
 WebRTC means MULTIPLAYER hands the player to this exact build. `build-info.js` and the whole
 `js/` tree are now published.
+
+## 2026-08-24 — The long-press ring is the board's own honeycomb now
+
+Reported as "blank buttons, no words" on the long-press menu. It was not a text-rendering bug:
+`drawGlText` and the GPU board's text queue are fine — verified on real WebKit (iOS simulator,
+same-origin iframe probe) across lensK 0/0.6/1.2 and all three camera modes, every label painting
+pixels. What was actually happening is that the buttons had **left the screen**.
+
+`ringOpen` derived the arc radius from the summed label widths — `R = max(HEXR*2.05, need/span)`.
+That was survivable at 4 actions. The same day's dock removal moved ON ME, ALL SQUAD, REGROUP and
+PERIMETER into this ring, taking it to 7, and the radius went with them: **106 world px in
+landscape, 136 in portrait, against a designed ~40/52.** Measured in portrait on an 800x1726
+board, SUPPRESS and HOLD sat at y=1718 of 1726 and PERIMETER at x=854 of 800 — at or past the
+canvas edge. What was left around the trooper was the bare board lattice: blank hexagons with no
+words in them. Exactly the report.
+
+Second defect in the same function: buttons were fanned **by index**, so BREACH appearing, or a
+lone survivor losing the four squad-wide entries, moved every remaining button to a new bearing.
+No command ever had a spot you could learn.
+
+Both are gone. Each command now owns a **fixed hex cell** measured out from the trooper's own hex
+(`RING_SLOTS`, keyed by command identity — never by list position), and the button *is* a board
+hex drawn with the same `HEX_COS`/`HEX_SIN` vertices as every cell on the map. Ring 1 is this
+trooper's own orders (HOLD up, SUPPRESS upper-right, SPIN lower-right, ON ME upper-left, BREACH
+lower-left); ring 2 is the squad-wide set that came in from the dock (PERIMETER up 2, REGROUP
+upper-right 2, ALL SQUAD upper-left 2). The cell straight below stays empty on both shells — that
+is where the finger still holding the trooper down is, the same gap the old open arc kept.
+
+Cells tile, so buttons cannot overlap however many are showing; an unavailable command leaves its
+cell empty instead of re-packing its neighbours; nothing travels further than two hex steps, which
+is inside every camera framing there is. Turn-based gets it free — its SUPPRESS and SPIN key into
+the same two cells as their real-time twins.
+
+Labels are fitted to the hex (`ringFit`): largest font that stays inside, two lines only at a real
+space. **Measured on a dedicated 2D context, never the global `ctx`** — under the GPU board `ctx`
+is the WebGL shim and its `measureText` is a stub returning `label.length*6`, which ignores font
+size entirely. `ringOpen` no longer measures anything at all, which also closes a live hazard: it
+runs off a `setTimeout`, so if a world stage had thrown on the previous frame it was talking to
+that shim. Splitting a long single word mid-syllable was tried and reverted — "PERIM-/ETER" bought
+5.0 -> 6.9px and read worse than the smaller whole word.
+
+`ringAim` (drag) and `ringHitAt` (tap) were an angular-wedge test and a rect test that agreed only
+because the old arc gave every button its own bearing at one radius. Fixed cells put SUPPRESS and
+REGROUP on the same bearing two steps apart, so both now share one nearest-centre predicate
+(`ringSlotAt`) — what lights up under the finger is always what a release commits. The deadzone
+over the trooper is structural now: its own cell carries no command.
+
+Verified in both orientations (HEXR 19.5 vs 25.4), lens on and off, and at 1:1 device pixels on
+the simulator — worst-case PERIMETER is legible in its cell. `test:unit` 52/52, `test:smoke` 6/6,
+`test-ring-collapse` pass, `release:check` clean.
+
+**Pre-existing, not from this work:** `test-objective-ledger-integration.js` fails on clean HEAD
+("partner-banked flag base still pulsed as outstanding") — confirmed in a detached worktree at
+HEAD with none of these changes. It runs first in `test:full`, so it aborts the run before the
+other seven tests. And `DEV_TOOLS=true` is on HEAD and shipped in build 306; per CLAUDE.md it must
+be `false` for App Store review.
