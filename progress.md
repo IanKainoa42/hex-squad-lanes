@@ -4807,3 +4807,118 @@ deliberately quieter), SPREAD spring green (the move-range green — it is a mov
 `RING_COOL` stays slate: an absence of command, not one. Fills are a top-lit vertical gradient
 falling into the board's dark rather than a flat wash, so a hex reads as an object catching light.
 `RING_BODY` is kept as an alias of the cyan so any untouched caller still resolves.
+
+## 2026-08-25 — Second shape harvest: Ian redrew all five troopers (device build 308)
+
+His SHARE export from the phone, taken at 15:45Z on build 308. **Every one of the five shipped
+silhouettes changed** — sniper 12 fields, rifle 9, burst 14, shotgun 9, shield 9 — so `BODY_ART` is
+replaced wholesale for the second time (the first was the b234 iPad harvest on 2026-08-13). Baked
+verbatim, round-trip asserted against the raw store: 5/5 exact.
+
+**The mask gaps moved, and that is the part to not "fix" later.** Missing keys are deliberate art
+under the transcribe-don't-normalize rule, and this pass they are in different places: sniper gave
+up rel 5 and 6 and took 4 and 7, rifle gave up 7 and took 6, shotgun now carries neither 3 nor 8,
+shield neither 4 nor 7. Ports moved too — four of five classes now sit `f2:0`, and every gray port
+that was on `alternate` went to `together` except shotgun, which went the other way.
+
+His two unshipped drawings — `rifle|c` (a crouch variant) and `sling|s` — stayed on the device by
+his call: five only.
+
+**19 feel dials baked alongside**, chosen as the ones where the shipped default has not moved since
+the b236 `_ian1` bake, so a device/default difference can only be Ian's own slider: `boundRange` 5,
+`zPacks` 3, `zStraggler` .15, `zRateMin` .9, `zRateMax` 1.25, `spinMs` 900, `spinBite`/`spinAllyBite`
+4, `targetDelayMul` .35, `aimTightMul` .6, `aimLooseMul` 2.2, `steadyS` 2.5, `coverMs` 3000,
+`coverHoldS` 10, `flockSpace` 6, `aiIdleMaxTurns` 1, `spawnPushS` 2.5, `spawnHideS` 1,
+`spawnSafeHexes` 2. `steadyS` keeps its `*PACE` form as `1.875*PACE`, which is exactly 2.5 — the
+dial was authored to scale with the tempo baseline and there was no reason to flatten it.
+
+**Three things deliberately NOT baked.**
+- **The lens trio** (`lensK` .4, `lensFlat` .35, `lensRings` 56). `lensFlat` is changing units in the
+  rounded-rect rewrite landing in the same working tree — it was a fraction of the half-diagonal and
+  becomes a fraction of each half-axis — so 0.35 is a number in units that are being deleted. A dial
+  changing meaning has always been handled with a one-time sentinel here (`_cm2`, `_bf3`), never a
+  bake. That rewrite is bringing its own `_lens3` at `lensK` 0.35.
+- **`trackRampMul`** — the device holds 0.95, which is the *b236* value; the repo deliberately moved
+  it to 0.9 afterwards. Baking it would have reverted that decision. This was the only genuinely
+  stale dial in the whole export.
+- **27 dials added after b236** where a device/default difference could equally be his slider or
+  later drift in the shipped default — `neglectS` 4 vs 14, `ringWarnS`/`ringCollapseS` 5 vs 15,
+  `aiSearchHoldS` 4 vs 10 and friends. Needs his read, not a guess.
+
+**Still owed: the bake does not reach existing players yet.** Every device already carries a stored
+`hsl_tune` (the migration lines write one on first load), and a stored value beats a new default —
+the same trap the `_gl1` comment documents. Making these 19 land on a phone that already has the app
+needs a new one-time sentinel, which must be sequenced after `_lens3` because the storage test
+asserts `_lens3` is last. Left for whoever finishes the lens pass.
+
+**Mirrors deliberately left unsynced.** `npm run release:check` reports artifact drift on
+`index.html`, `cascade-lanes.html`, `lanes.html` and `js/gl-renderer.js`, plus generated-payload
+drift — expected, not a fault in the bake. Syncing the trio would copy the half-finished lens
+rewrite sitting in the same working tree out to the web snapshot. Sync (and commit) once that pass
+lands and `test:smoke` is green again.
+
+**`hsl_custom` not baked.** His export carries a triple-shotgun/triple-burst custom six; the shipped
+default is the balanced `sniper, rifle, rifle, shield, burst, shotgun` sampler a new player meets on
+the Custom slot. That is a taste call for him, not a harvest.
+
+**Note for whoever is in this file next: the shape bake was clobbered once and re-applied.** Between
+09:07 and 09:10 a concurrent session wrote `app/www/index.html` from a buffer it had read before the
+harvest landed, and all five silhouettes reverted to the b234 values (the 19 dials, edited in place
+on the packed `TUNE_DEFAULTS` line, survived). Caught only because the post-edit assertion was re-run
+at the end rather than trusted from the first pass. If the sniper line reads `f2:7,...,gapMs:100`
+again, that is the b234 set and the harvest has been lost a second time.
+
+## 2026-08-25 — The edge lens is a rounded rectangle now, not a circle
+
+Ian: *"im not digging how the map rolls up into a weird wave. in my head i was seeing like the edges
+were in a device specific rectangle with smooth internal corners that bent the map into the
+horizon."* Confirmed first that the lens was OFF in the frame he sent (`L:gl`, no `+lens`) — he was
+describing the old shape from when he had the dial up, not a live artifact.
+
+The old field was **radial**: distance from centre over the half-diagonal. Its flat pane was a disc,
+so inside a 2.4:1 landscape frame it reached the left and right edges long before the top and
+bottom — the compression arrived at wildly different times around the frame, which is the wave. No
+value of k or flat could fix that; only the metric could.
+
+Now the flat pane is a **rounded rectangle with the screen's own proportions** (`lensRectField`),
+and the bend is distance *outside* that shape, so it starts at the same moment all the way round
+and runs along the shape's outward normal — straight sideways at the sides, straight down at the
+bottom, swung through the corner arc. `lensFlat` is re-read as the inset of each half-axis rather
+than a radius; new `lensCorner` dial owns the corner rounding ("smooth internal corners").
+
+**The first curve folded and had to be thrown away.** Shifting a point in by `k·u²·dMax` is the
+obvious reading of "quadratic past the flat pane" and its derivative is `1−2k·u`, so above k=0.5 the
+outer band turns over and maps back through itself: no inverse exists. Measured before catching it —
+**197px of tap error at k=0.7, 410px at k=1.2**, eight and sixteen hexes, every one of them at the
+screen edge the feature exists to expose. Replaced with `d/(1+k·d/dMax)`, whose derivative is
+`1/(1+k·u)²` — positive for every k and u, so it can never fold, opens quadratically at the seam
+just the same, and inverts in exact closed form (`lensStretch`). Verified: **0.00px** round-trip
+error across a 21×21 grid at k=0.35/0.5/0.7/1.2 and at corner 0/0.55/1, and zero fold events
+sweeping outward past the frame.
+
+Three consumers share the one metric, as before: the vertex shader, `glWarpPt` (text) and `xy()`
+(taps). The lens is now **GL-only** — `lensK()` returns 0 unless the GPU board is live, because the
+old pixel path blits concentric annuli and a rectangle has none; rather than keep a radial blit next
+to a rect shader, that whole path is unreachable instead of wrong. `_lens3` turns it on once at 0.35
+as a starting point, for the same stale-tune reason `_lens1` and `_lens2` exist — a saved tune beats
+a new default, and `_lens2` had already written `lensK:0` onto every device.
+
+Also: the perf HUD said `(submit!)`, which was a note-to-self, not a readout (Ian: *"i didnt know
+what it meant"*). It now reads `DRAW 4.2ms cpu`, shows fps against the 40 cap it is judged against,
+and says `rest is GPU` in words when the frame is slow while SIM and DRAW are nowhere near budget.
+
+**Carrying a concurrent session's work:** this commit also contains the 2026-08-25 phone harvest of
+Ian's five redrawn trooper silhouettes (`BODY_ART`), which another session baked into the shared
+file while this was in flight. Two things it caused, both verified by A/B against an
+otherwise-identical tree:
+
+1. `test-shape-sheet-ports.js` was hardcoded to the OLD rifle art (`release:'alternate'`,
+   `gapMs:350`) and reported a shape-sheet defect that does not exist. Its expectations now derive
+   from `BODY_ART`, so it asserts the behaviour — a release click flips the mode, a black-shot click
+   leaves its gray counterpart alone — instead of one frozen drawing. Passes.
+2. **`test-ring-collapse.js` now fails 3/3: "the ring never started collapsing in a full TDM
+   match."** It passed on the identical tree with the old art. The redraw moved two more classes onto
+   `release:'together'` (2 of 5 → 4 of 5), so both ports fire in the same beat and fights end before
+   the shrink timer ever reaches a collapse. The collapse code is untouched and still works when it
+   runs; what changed is that a standard TDM now resolves first. Flagged, deliberately NOT retuned —
+   this is a balance consequence of Ian's own art and his dials to move.

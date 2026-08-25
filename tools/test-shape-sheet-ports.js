@@ -93,20 +93,34 @@ async function runShapeSheetUi(page, viewport, label, artifactDir) {
       hasPt: Object.prototype.hasOwnProperty.call(stored, 'pt')
     };
   });
+  /* EXPECTATIONS DERIVE FROM THE SHIPPED ART, NEVER FROM LITERALS. setLegacyBoth() spreads
+     BODY_ART['rifle|s'], so every port field below is whatever Ian last drew -- and he redraws
+     them: this block was hardcoded to release:'alternate'/gapMs:350 and broke the moment the
+     2026-08-25 phone harvest replaced all five silhouettes, reporting a shape-sheet defect that
+     did not exist. Reading the art makes the test assert the BEHAVIOUR (a release click flips the
+     mode, a black-shot click leaves its gray counterpart alone) instead of one frozen drawing. */
+  const rifleArt = await page.evaluate(() => {
+    const a = BODY_ART['rifle|s'];
+    return { blackShots: a.blackShots, grayShots: a.grayShots, release: a.release, gapMs: a.gapMs, blackEye: a.blackEye, grayEye: a.grayEye };
+  });
+  const flipRelease = mode => (mode === 'together' ? 'alternate' : 'together');
+
   await setLegacyBoth();
   await clickCanvasHit(page, 'release');
   assert.deepEqual(await readPersistedRiflePorts(), {
     piece0: 3, f: 1, f2: 7, b: 1,
-    blackShots: 1, grayShots: 1, release: 'together', gapMs: 350,
-    blackEye: true, grayEye: true, hasPt: false
+    blackShots: rifleArt.blackShots, grayShots: rifleArt.grayShots,
+    release: flipRelease(rifleArt.release), gapMs: rifleArt.gapMs,
+    blackEye: rifleArt.blackEye, grayEye: rifleArt.grayEye, hasPt: false
   }, `${label}: release edit must materialize the complete legacy both-port config and remove pt`);
 
   await setLegacyBoth();
   await clickCanvasHit(page, 'blackShots', 'rifle', { delta: 1 });
   assert.deepEqual(await readPersistedRiflePorts(), {
     piece0: 3, f: 1, f2: 7, b: 1,
-    blackShots: 2, grayShots: 1, release: 'alternate', gapMs: 350,
-    blackEye: true, grayEye: true, hasPt: false
+    blackShots: rifleArt.blackShots + 1, grayShots: rifleArt.grayShots,
+    release: rifleArt.release, gapMs: rifleArt.gapMs,
+    blackEye: rifleArt.blackEye, grayEye: rifleArt.grayEye, hasPt: false
   }, `${label}: black-shot edit must retain the legacy gray-shot counterpart`);
 
   await page.evaluate(() => {

@@ -234,7 +234,7 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   for (const key of RETIRED_TUNE_KEYS) assert(!(key in loaded.tune), `retired TUNE key ${key} survived bootstrap`);
   assert(loaded.tune.futureTune === 42, 'unknown TUNE value was clobbered');
   const tuneWrites = loaded.storeCalls.filter(call => call[0] === 'writeJSON' && call[1] === 'hsl_tune').map(call => call[2]);
-  assert(tuneWrites.length === 7, `TUNE bootstrap must preserve seven distinct migration writes, wrote ${tuneWrites.length}`);
+  assert(tuneWrites.length === 8, `TUNE bootstrap must preserve eight distinct migration writes, wrote ${tuneWrites.length}`);
   const expectedTune = { ...loaded.tuneDefaults, ...seededTune };
   for (const key of RETIRED_TUNE_KEYS) delete expectedTune[key];
   same(tuneWrites[0], expectedTune, 'retired-key stage changed an unintended key or missed a retired key');
@@ -255,7 +255,11 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   same(tuneWrites[5], expectedTune, '_lens1 stage did not reset its complete exact key set');
   for (const key of LENS2_TUNE_KEYS) expectedTune[key] = loaded.tuneDefaults[key];
   expectedTune._lens2 = 1;
-  same(tuneWrites[6], expectedTune, '_lens2 must be last and touch only lensK plus its sentinel');
+  same(tuneWrites[6], expectedTune, '_lens2 must touch only lensK plus its sentinel');
+  expectedTune.lensK = 0.35;
+  expectedTune.lensCorner = loaded.tuneDefaults.lensCorner;
+  expectedTune._lens3 = 1;
+  same(tuneWrites[7], expectedTune, '_lens3 must be last and turn the rebuilt rounded-rect lens on at 0.35 plus reset lensCorner');
   same(loaded.tune, expectedTune, 'runtime TUNE does not equal the final persisted migration snapshot');
 
   await page.reload({ waitUntil: 'load' });
@@ -291,9 +295,9 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
     assert(recovered.guide && typeof recovered.guide === 'object' && !Array.isArray(recovered.guide), `${raw} guidance did not recover to a plain defaults object`);
     same(recovered.guide, { dismissed: false, moved: false, aimed: false }, `${raw} guidance defaults changed`);
     assert(recovered.exp.shapeSheet === false && recovered.exp.liveArmor === true && recovered.exp._lar1 === 1, `${raw} EXP defaults/migrations did not complete`);
-    for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(recovered.tune[key] === 1, `${raw} TUNE did not persist ${key}`);
+    for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2', '_lens3']) assert(recovered.tune[key] === 1, `${raw} TUNE did not persist ${key}`);
     assert(recovered.writes.filter(call => call[1] === 'hsl_exp').length === 1, `${raw} EXP must persist its migration exactly once`);
-    assert(recovered.writes.filter(call => call[1] === 'hsl_tune').length === 6, `${raw} TUNE must persist its six sentinel migrations exactly once`);
+    assert(recovered.writes.filter(call => call[1] === 'hsl_tune').length === 7, `${raw} TUNE must persist its seven sentinel migrations exactly once`);
     assert(recovered.unrelated === 'leave-me-alone', `${raw} recovery clobbered an unrelated key`);
     assertNoPageErrors(errors);
 
@@ -437,7 +441,7 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   assert(rejected.savedRoom === null, 'expired room survived its TTL');
   assert(rejected.callsign === '', 'off-list callsign was accepted');
   assert(rejected.exp._lar1 === 1 && rejected.exp.liveArmor === true && rejected.exp.triShapes === true, 'malformed EXP did not recover through defaults, baked flags, and _lar1');
-  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(rejected.tune[key] === 1, `malformed TUNE did not recover through ${key}`);
+  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2', '_lens3']) assert(rejected.tune[key] === 1, `malformed TUNE did not recover through ${key}`);
 
   const rawShare = await page.evaluate(() => {
     const NativeDate = Date;
@@ -495,7 +499,7 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   assert(typeof unavailable.clientId === 'string' && unavailable.clientId.length > 0, 'unavailable storage must still return a best-effort session client id');
   assert(unavailable.savedRoom === null && unavailable.callsign === '', 'unavailable storage did not safely drop saved multiplayer identity');
   assert(unavailable.exp._lar1 === 1 && unavailable.exp.liveArmor === true, 'unavailable storage did not recover EXP migrations in memory');
-  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(unavailable.tune[key] === 1, `unavailable storage did not recover ${key} in memory`);
+  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2', '_lens3']) assert(unavailable.tune[key] === 1, `unavailable storage did not recover ${key} in memory`);
 
   await page.addInitScript(() => {
     if (!location.search.includes('throwStorageGetter=1')) return;
@@ -542,7 +546,7 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   assert(typeof getterUnavailable.clientId === 'string' && getterUnavailable.clientId.length > 0, 'throwing localStorage getter did not return an in-memory client id');
   assert(getterUnavailable.savedRoom === null && getterUnavailable.callsign === '', 'throwing localStorage getter leaked multiplayer identity');
   assert(getterUnavailable.exp._lar1 === 1 && getterUnavailable.exp.liveArmor === true, 'throwing localStorage getter did not recover EXP in memory');
-  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2']) assert(getterUnavailable.tune[key] === 1, `throwing localStorage getter did not recover ${key} in memory`);
+  for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2', '_lens3']) assert(getterUnavailable.tune[key] === 1, `throwing localStorage getter did not recover ${key} in memory`);
   assert(getterUnavailable.writes.every(value => value === false), 'throwing localStorage getter writes/removes must return false');
   assert(getterUnavailable.shareThrew === false, 'shareShapes raw storage access escaped its own try/catch');
 
