@@ -4964,6 +4964,17 @@ a round joint; at 64px the same frame goes 51.1k -> 52.9k (+3.6%) and a full-wid
 tracks the true field to 0.75px at the shipped dial against 18px of real curvature. Cost is
 in the count of cut strokes, not the cuts.
 
+Two follow-ups after review. The **spawn push-off** in raid/Rover writes `u.order`
+directly instead of going through `setMoveOrder`, so it walked past the auto-move refusal
+and cancelled suppression at exactly `spawnPushS` — measured, 1200ms after arming, silently.
+It now defers while a lane is held and resumes 1.2s after the lane expires (verified both
+halves). And the multiplayer `suppress` receive predicate gained `alive`, so a request in
+flight when the body dropped can't run `lockCurrentAim` over a corpse.
+
+Checked and found already correct: `flattenArc` scales its segment count with device radius,
+so rings from 20px to 300px land on the warped field at every bearing at max lens strength —
+the two-vertex problem was strokes only, and arcs never had it.
+
 Verified in the browser: 52/52 unit, smoke green, 160 rendered frames with no errors,
 trio byte-identical, `release:check` clean. Local only — nothing shipped.
 `test:full`'s objective-ledger case ("partner-banked flag base still pulsed as outstanding")
