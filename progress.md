@@ -4719,8 +4719,17 @@ REGROUP on the same bearing two steps apart, so both now share one nearest-centr
 (`ringSlotAt`) — what lights up under the finger is always what a release commits. The deadzone
 over the trooper is structural now: its own cell carries no command.
 
+Cell pixels are resolved once in `ringOpen` and never re-derived — re-deriving live would slide a
+button out from under a finger already on it. So the two things that invalidate them CLOSE the
+menu instead (`drawRing` bails): the trooper leaving the hex it was dealt around (march step, warp
+landing, Rover/raid push-off), and `layout()` rebuilding the lattice (`_geoGen` — a rotate or
+resize moves every centre *and* changes `HEXR`, so buttons would be both offset from their cells
+and the wrong size for them). An arc drifting a few pixels was invisible; a honeycomb that no
+longer lines up with the hexes underneath it is the whole idea failing.
+
 Verified in both orientations (HEXR 19.5 vs 25.4), lens on and off, and at 1:1 device pixels on
-the simulator — worst-case PERIMETER is legible in its cell. `test:unit` 52/52, `test:smoke` 6/6,
+the simulator — worst-case PERIMETER is legible in its cell, and with `lensK=0.6` in portrait every
+label still lands inside its own bent hex. `test:unit` 52/52, `test:smoke` 6/6,
 `test-ring-collapse` pass, `release:check` clean.
 
 **Pre-existing, not from this work:** `test-objective-ledger-integration.js` fails on clean HEAD
