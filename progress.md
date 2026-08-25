@@ -4737,3 +4737,36 @@ label still lands inside its own bent hex. `test:unit` 52/52, `test:smoke` 6/6,
 HEAD with none of these changes. It runs first in `test:full`, so it aborts the run before the
 other seven tests. And `DEV_TOOLS=true` is on HEAD and shipped in build 306; per CLAUDE.md it must
 be `false` for App Store review.
+
+### Same day — cut to six, one per surrounding hexagon
+
+Ian, on the first cut: *"it should only be six, on me should take the place of regroup. It pretty
+much does the same thing"* and *"all should fit in the hexagons surrounding the selected trooper."*
+
+Eight commands over two shells became **six on the six hexes that touch the trooper** — nothing
+reaches past one hex step now.
+
+- **REGROUP deleted, absorbed by ON ME.** The distinction only ever existed in the code:
+  `orderRally(null)` pulled the squad onto its own computed centre, `orderRally(ui)` pulls it onto
+  the trooper you are holding. The gesture that opens this menu has *always* just named a trooper,
+  so the null form was answering a question the long-press had already answered.
+- **BREACH shares the SPIN cell**, and is the only cell that can change identity. They are the same
+  kind of order — commit this body to violence, now, cyan — and they are situationally exclusive:
+  SPIN is a melee whirl in the open, BREACH is what that impulse becomes when you are stacked on a
+  wall with a team-mate. `ringActionsFor` emits one or the other, never both.
+- **ALL SQUAD → ALL, PERIMETER → SPREAD, SUPPRESS → PIN, HOLDING → HELD, SPINNING → SPIN.** PIN is
+  not an invented abbreviation: PINNED is what this game already paints over a trooper held down by
+  suppressive fire, so the button and its own visible result finally say the same word. SPREAD is
+  the pair to ON ME — one pulls the squad in, the other pushes it out. The engaged labels were
+  shortened too, because a button that shrinks its own type the moment you press it reads as the
+  press having broken something.
+
+Layout: HOLD up · PIN upper-right · SPIN/BREACH lower-right · ON ME upper-left · ALL lower-left ·
+SPREAD below.
+
+**Fit is measured, not asserted.** Every one of the 13 labels that can appear was checked against
+the hex's true edge (`x = R - 0.577·|y|`, evaluated at the text block's extreme y) at every HEXR
+the game can produce — 19.5 (phone landscape) through the 42 cap. All inside, worst-case slack 4.3
+world px, no vertical overflow. Nine of thirteen now sit at the size cap where the longest used to
+solve to ~5 px. A lone survivor keeps PIN, SPIN and HOLD on their same three cells — losing the
+squad-wide three moves nothing.
