@@ -8,7 +8,9 @@ const tests = [
   'test-turn-simultaneous.js',
   'test-zomboids-free.js',
   'test-storage-integration.js',
-  'test-shape-sheet-ports.js'
+  'test-shape-sheet-ports.js',
+  'test-tb-stun-turnlock.js',
+  'test-muzzle-port-wall.js'
 ];
 
 if (mode === 'full') tests.unshift('test-objective-ledger-integration.js', 'test-ring-collapse.js');

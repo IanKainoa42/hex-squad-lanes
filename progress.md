@@ -4979,3 +4979,52 @@ Verified in the browser: 52/52 unit, smoke green, 160 rendered frames with no er
 trio byte-identical, `release:check` clean. Local only — nothing shipped.
 `test:full`'s objective-ledger case ("partner-banked flag base still pulsed as outstanding")
 fails identically on clean main at ef4c5d9 — pre-existing, untouched by this pass.
+
+## 2026-08-25 — a stunned trooper froze the whole match; the gray muzzle never left the wall
+
+Ian, mid-match: "if Cyan is stunned, even if they have another person, it looks like they
+can't get out. It says 'waiting on Cyan' ... when they can't move, they'll never be able to
+move again," then confirmed in CTF: "whenever a person gets stunned and their turn is lost,
+they never end."
+
+The freeze was `tbRunAITurn` returning without either arming `tb.busy` or ending the turn.
+Three steps did it — melee spin, tactical move, suppress — each calling its executor and
+returning unconditionally. Stun is what made it fire *every* time rather than rarely: a stun
+comes from a spin, so the stunned trooper is by construction standing next to the enemy that
+stunned it, which is exactly what step 2 selects. The executor refuses (`tbActionActorLegal`),
+the step returns anyway, and the seat sits there forever. The AI now chooses only from
+troopers that can actually act, every executor call is `if(exec(...))return;`, and a seat with
+nothing legal left passes. A human seat whose whole squad is stunned passes itself after a
+beat (async, or a board where every seat is stunned recurses into a stack overflow).
+`tbMoveRange` returns 0 for a stunned trooper so the green map stops promising a move that
+would be refused in silence. `tbStallTick` is the backstop: 8s on a seat that is busy or
+non-human forces the advance. A human thinking is never watched.
+
+Reproduced first, in a real browser on real timers — `tools/test-tb-stun-turnlock.js` fails on
+ef4c5d9 with "TB froze: a stunned AI seat never handed the turn back" and passes here. A
+gTimeout-stubbing harness cannot see this bug at all; it reports the same "seat didn't advance"
+on both builds.
+
+Muzzles: `portSlideWant` was gated on `d!==0`, so a port with no facet offset never entered
+the slide loop — and four of the five baked drawings put the gray port at `f2:0`, dead ahead.
+The black port rode Ian's bearing curve off a wall while the gray one stayed nailed to the
+nose and had its round eaten. A centred port now walks out from the nose to the first facet no
+wall touches (shoulder side first, bounded at two facets — "until you reach a certain point").
+Measured on a wall-hugging shotgun: black slides 1, gray now slides 2.
+
+And the ray lost its veto on firing: `tbCanExecuteShoot` demanded `tbOutcome().kill`, so
+tapping an enemy the geometry couldn't reach did nothing and said nothing (the tap path's own
+`coverageInfo` check had already passed, so its message never printed). Candidacy still gates —
+seen, in range, enemy, alive — but the trigger is the player's call, and a round into a
+barricade chips it. `tbNoShotWhy`, written for exactly this refusal and never once called,
+is now wired to both tap paths.
+
+Raid dead time 2 → 5 turns. `tbRaidRespawn` shipped at 2 even though the note on
+`raidRespawnTick` quotes Ian's own 2026-07-31 ruling as "four or five turns" — the comment
+described an intent the table never played. Needs the `_raid5` sentinel to reach a device that
+already has 2 saved in `hsl_tune`.
+
+Verified: 52/52 unit, smoke green (both new regressions included in the suite), a 116-turn /
+58-round AI raid soak on a dense board with no stall and no page errors, trio byte-identical.
+Local only — nothing shipped. `test:full`'s objective-ledger case still fails identically on
+clean main, pre-existing and untouched.

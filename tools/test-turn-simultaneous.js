@@ -196,9 +196,6 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
         tbIntel.vis.set(allyOf(1), new Set([units[f.actor].hex, units[f.foe].hex]));
       }).result;
       rejected.invisible = shootCase(f => { tbIntel.vis.set(allyOf(1), new Set([units[f.actor].hex])); }).result;
-      rejected.blockedTarget = shootCase(f => {
-        const wallHex = hexShift(units[f.actor].hex, 0, 1); cells[wallHex].wall = true; cells[wallHex].hard = false;
-      }).result;
       rejected.stunned = shootCase(f => { units[f.actor].tbStunnedThisTurn = true; }).result;
       rejected.carrier = shootCase(f => { flag = { hex: units[f.actor].hex, carrier: f.actor, captured: false }; }).result;
       rejected.noAp = shootCase(f => { units[f.actor].tbAp = 0; }).result;
@@ -273,7 +270,20 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
         mpHostReceive({ _team: 1 }, { t: 'input', team: 1, action: 'tbpass' });
         passRejected.busy = { unchanged: JSON.stringify(before) === JSON.stringify({ seat: tb.seat, round: tb.round, busy: tb.busy }) };
       }
-      out.remoteLegality = { rejected, wrongUnit, whileBusy, legal, passRejected };
+      /* A BLOCKED RAY IS NO LONGER A FORGERY (Ian 2026-08-25: "if you fire, no matter what, it
+         should fire wherever the laser is pointing, even if it's going to hit a wall"). This case
+         used to live in `rejected`, back when tbCanExecuteShoot demanded tbOutcome().kill. Pulling
+         the trigger into cover is a legal turn now -- the round chips the barricade -- so the host
+         must APPLY a peer's request for it, exactly as it applies the local player's tap. What the
+         transport still refuses is unchanged and asserted above: wrong seat, wrong unit, a friendly,
+         an unseen or out-of-range target, a stunned or spent trooper. Candidacy gates; geometry
+         advises. */
+      const allowed = {};
+      allowed.blockedTarget = shootCase(f => {
+        const wallHex = hexShift(units[f.actor].hex, 0, 1); cells[wallHex].wall = true; cells[wallHex].hard = false;
+      }).result;
+
+      out.remoteLegality = { rejected, allowed, wrongUnit, whileBusy, legal, passRejected };
 
       // category: legacy-remote-gate — real-time commands stay inert in sequential mode;
       // focus and flip remain free only for the live active seat while the turn is not busy.
@@ -431,6 +441,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(results.protocolValidation.legal.at, results.protocolValidation.legal.destination);
   assert.equal(results.protocolValidation.legal.busy, true);
   for (const [name, result] of Object.entries(results.remoteLegality.rejected)) assert.equal(result.unchanged, true, `forged ${name} request mutated host state`);
+  for (const [name, result] of Object.entries(results.remoteLegality.allowed)) assert.equal(result.unchanged, false, `host refused ${name}, which is a legal request now`);
   for (const [action, result] of Object.entries(results.remoteLegality.wrongUnit)) assert.equal(result.unchanged, true, `${action} accepted another seat's unit`);
   for (const [action, result] of Object.entries(results.remoteLegality.whileBusy)) assert.equal(result.unchanged, true, `${action} mutated state while a turn action was busy`);
   for (const [action, result] of Object.entries(results.remoteLegality.legal)) {
