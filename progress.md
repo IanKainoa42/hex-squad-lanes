@@ -4770,3 +4770,40 @@ the game can produce — 19.5 (phone landscape) through the 42 cap. All inside, 
 world px, no vertical overflow. Nine of thirteen now sit at the size cap where the longest used to
 solve to ~5 px. A lone survivor keeps PIN, SPIN and HOLD on their same three cells — losing the
 squad-wide three moves nothing.
+
+## 2026-08-25 — Every word on the board was invisible on real hardware (b306–307)
+
+Ian on build 307: *"There is no text in the hexagons."* Asked whether the RF/MG/SN class letters on
+his own troopers were showing: **"No — those are gone too."** That answer is the whole diagnosis —
+this was never a ring bug. Since the GPU board shipped in b306, **every label the game draws in
+board space has been invisible on device**: trooper class tags, PINNED, CYAN · DEPLOY, FLAG, END
+ZONE, TAP TO CONFIRM, the turn-based overwatch marks, the last-contact `?`.
+
+Under `EXP.glRender`, `#glcv` is the world layer and `#cv` is a transparent overlay carrying all of
+that text. Both were grid items in the same cell with **no `position` and no `z-index`**, so their
+order was plain document order, which puts `#cv` on top. That is what desktop Chrome and the iOS
+Simulator do — which is exactly why four separate reproduction attempts across both came back
+clean. On real hardware WebKit promotes a WebGL canvas to its own composited layer, and a promoted
+layer composites **above** an unpromoted sibling regardless of document order. The board painted
+over the entire text layer.
+
+Fixed by making the order explicit and giving `#cv` a layer of its own so the compositor has to
+honour it: `isolation:isolate` on `.stage`, `position:relative` on both canvases, `z-index` 0/1,
+and `transform:translateZ(0)` on `#cv`. Identity transform, so layout, `getBoundingClientRect` and
+`xy()` tap mapping are untouched. This cannot regress the reported state — the text is currently
+100% invisible there — but note it is **diagnosed, not reproduced**: neither surface available here
+exhibits the bug, and installing a dev build to his own phone to confirm was rejected because a
+differently-signed install over the TestFlight app can wipe the data container, and that is where
+his saved dials live.
+
+**Also this pass — six commands, six hues.** Ian: *"there are still four that have the same color.
+That's stupid. Use different colors, and use colors that fit the tone of the app. Don't just use
+bland, flat colors."* `RING_BODY` was carrying SPIN, ON ME, ALL and SPREAD at once — four of six
+buttons identical, i.e. most of the menu unreadable the moment the words fail. Each command now
+owns a hue this board already uses for that meaning: HOLD gold (the watching golds), PIN ember (the
+firing orange), SPIN/BREACH magenta (the warp/commit magenta — a body thrown at something), ON ME
+cyan (your own team colour), ALL ice (the one entry that is a selection rather than an order, so
+deliberately quieter), SPREAD spring green (the move-range green — it is a movement order).
+`RING_COOL` stays slate: an absence of command, not one. Fills are a top-lit vertical gradient
+falling into the board's dark rather than a flat wash, so a hex reads as an object catching light.
+`RING_BODY` is kept as an alias of the cyan so any untouched caller still resolves.
