@@ -157,28 +157,45 @@ function assert(value, message) {
       mp.active = true; mp.isHost = false; mp.myTeam = team;
       const guide = currentGuide();
       const targetCenter = centers[homes[duplicateHome]], ownCenter = centers[homes[team]];
-      const originalHexPath = hexPath, originalStroke = ctx.stroke, originalFillText = ctx.fillText;
+      /* THE WORLD LAYER IS NOT ALWAYS THE 2D CONTEXT. EXP.glRender graduated to default-ON
+         (b306) and glBegin() reassigns the global `ctx` to the WebGL shim for the entire
+         board, so a spy installed on the 2D context here fired for NOTHING -- this probe
+         collected an empty array and `!targetWidths.includes(3.5)` passed vacuously on it,
+         which is the "empty output is not proof of absence" trap in our own house rules.
+         hexPath is global and runs immediately before every stroke and label this probe
+         cares about, so the spy is installed from inside it onto whichever context is live.
+         The probe now follows the SHIPPED renderer instead of a path no player runs. */
+      const originalHexPath = hexPath;
       const paint = { targetWidths: [], targetTexts: [], ownTexts: [] };
+      const spied = [];
       let targetOutline = false;
+      const spyOn = surface => {
+        if (!surface || spied.some(entry => entry.surface === surface)) return;
+        const stroke = surface.stroke, fillText = surface.fillText;
+        spied.push({ surface, stroke, fillText });
+        surface.stroke = function (...args) {
+          if (targetOutline) paint.targetWidths.push(this.lineWidth);
+          targetOutline = false;
+          return stroke.apply(this, args);
+        };
+        surface.fillText = function (text, x, y, ...args) {
+          if (targetCenter && Math.hypot(x - (targetCenter.x + HEXR * .55), y - (targetCenter.y - HEXR * .75)) < .1) paint.targetTexts.push(String(text));
+          if (ownCenter && Math.hypot(x - ownCenter.x, y - (ownCenter.y + HEXR * 1.3)) < .1) paint.ownTexts.push(String(text));
+          return fillText.call(this, text, x, y, ...args);
+        };
+      };
       hexPath = function (x, y, radius) {
+        spyOn(ctx);
         targetOutline = !!(targetCenter && Math.abs(x - targetCenter.x) < .01 && Math.abs(y - targetCenter.y) < .01 && Math.abs(radius - (HEXR - 4)) < .01);
         return originalHexPath(x, y, radius);
       };
-      ctx.stroke = function (...args) {
-        if (targetOutline) paint.targetWidths.push(this.lineWidth);
-        targetOutline = false;
-        return originalStroke.apply(this, args);
-      };
-      ctx.fillText = function (text, x, y, ...args) {
-        if (targetCenter && Math.hypot(x - (targetCenter.x + HEXR * .55), y - (targetCenter.y - HEXR * .75)) < .1) paint.targetTexts.push(String(text));
-        if (ownCenter && Math.hypot(x - ownCenter.x, y - (ownCenter.y + HEXR * 1.3)) < .1) paint.ownTexts.push(String(text));
-        return originalFillText.call(this, text, x, y, ...args);
-      };
-      try { draw(); } finally {
-        hexPath = originalHexPath; ctx.stroke = originalStroke; ctx.fillText = originalFillText;
+      let glLive = false;
+      try { draw(); glLive = !!(EXP.glRender && typeof glGfx === 'function' && glGfx()); } finally {
+        hexPath = originalHexPath;
+        for (const entry of spied) { entry.surface.stroke = entry.stroke; entry.surface.fillText = entry.fillText; }
         mp.active = originalMp.active; mp.isHost = originalMp.isHost; mp.myTeam = originalMp.myTeam;
       }
-      const raidSurface = { guideTitle: guide && guide.title, guideText: guide && guide.text, paint };
+      const raidSurface = { guideTitle: guide && guide.title, guideText: guide && guide.text, paint, glLive, surfaces: spied.length };
       raid.banked[team].push(duplicateHome);
       renderEspn();
       const duplicateScores = espnScores();
@@ -438,6 +455,7 @@ function assert(value, message) {
   assert(result.raid.union.length === 2 && result.raid.toast.includes('2/2'), 'Raid progress toast did not use the deduplicated side union');
   assert(result.raid.duplicatePreserved, 'Raid duplicate physical banks were unexpectedly normalized');
   assert(result.raid.surface.guideTitle.includes('1/2'), `Raid guide ignored the partner bank: ${result.raid.surface.guideTitle}`);
+  assert(result.raid.surface.surfaces > 0 && result.raid.surface.paint.targetWidths.length > 0, `raid overlay paint probe captured nothing (${result.raid.surface.surfaces} surfaces spied, glLive=${result.raid.surface.glLive}) -- the spy is not on the live world layer, so every negative assertion below is vacuous`);
   assert(result.raid.surface.paint.targetWidths.includes(2.5) && !result.raid.surface.paint.targetWidths.includes(3.5), `partner-banked flag base still pulsed as outstanding: ${result.raid.surface.paint.targetWidths}`);
   assert(result.raid.surface.paint.targetTexts.includes('✓'), 'partner-banked flag base did not render the completed check');
   assert(result.raid.surface.paint.ownTexts.includes('1/2'), `Raid home tally ignored the partner bank: ${result.raid.surface.paint.ownTexts}`);

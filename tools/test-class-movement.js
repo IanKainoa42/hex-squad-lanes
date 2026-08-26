@@ -276,6 +276,77 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.ok(tb5.burst.longest - 1 <= tb5.burst.cap,
     `a stored TB bishop path of ${tb5.burst.longest - 1} steps exceeds tbMoveRange's ${tb5.burst.cap} cap — the bishop routes through shortestSubPath, so a raised clsBishop can outrun the network validator`);
 
+  // --- 6. THE SHIPPED DEFAULT IS OFF, and stays off across a whole match ---
+  /* Every section above SETS EXP.classMove, so none of them can catch the flag
+     arriving on by accident -- a default flip, a stray bake, or a migration
+     sentinel written the wrong way round would sail through all five. This one
+     boots a page the way an App Store download boots: nothing in hsl_exp, no
+     assignment, no toggle. It asserts BEHAVIOUR as well as the flag, because
+     `classMove:false` next to a lattice that runs anyway is the failure worth
+     catching -- a sniper on an open floor reaches the plain omni 3, not the
+     rook's 4. And it plays one match out to S.over before re-reading, since
+     "after a game" is exactly the half a boot-time flag check cannot answer. */
+  await page.addInitScript(() => {
+    let clock = 0;
+    globalThis.__advanceHslPerformanceNow = value => { clock += value; };
+    Object.defineProperty(performance, 'now', { value: () => clock });
+    let seed = 7;
+    Math.random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  });
+  await page.reload({ waitUntil: 'load' });
+  const shipped = await page.evaluate(() => {
+    TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;
+    const start = () => {
+      settings.format = '1v1'; settings.squad = 'custom';
+      settings.customSquad = ['sniper', 'rifle', 'shotgun', 'shield', 'burst', 'rifle'];
+      settings.objective = 'tdm'; settings.mode = 'teleport'; settings.walls = 'sparse';
+      settings.seats = [false, true, true, true, true, true];
+      mp.active = false; mp.isHost = false; mp.myTeam = 0;
+      newGame(); cullLobbyDummies(); setScreen('battle');
+    };
+    const sniperReach = () => {
+      const mine = units.findIndex(u => u.alive && u.team === 0 && u.type === 'sniper');
+      if (mine < 0) return null;
+      const alive = units.map(u => u.alive);
+      units.forEach((u, j) => { u.alive = (j === mine); });
+      units[mine].hex = hexAt(0, 0); units[mine].order = []; units[mine].moveCooldown = 0;
+      for (const c of cells) { c.wall = false; c.hard = false; }
+      for (const z of units) z.seen = new Set();
+      _knowMemo.t = 0; _knowMemo.map.clear(); occTouch();
+      const lat = pathReach(mine), from = units[mine].hex;
+      const max = Math.max(0, ...[...lat.keys()].map(h => hexDistance(from, h)));
+      units.forEach((u, j) => { u.alive = alive[j]; }); occTouch();
+      return max;
+    };
+    const out = { defaultFlag: EXP_DEFAULTS.classMove, baked: EXP_BAKED.includes('classMove'), boot: EXP.classMove };
+    start();
+    rt.phase = 'setup'; out.setup = classMoveOn();
+    rt.phase = 'combat'; rt.running = true; rt.countdownMs = 0;
+    out.combat = classMoveOn(); out.combatReach = sniperReach();
+    const target = TUNE.wreckTarget; TUNE.wreckTarget = 2;
+    start(); S.ai = Array(S.players).fill(true); startWave();
+    rt.running = true; rt.countdownMs = 0;
+    out.ticks = 0;
+    for (; out.ticks < 40000 && !S.over; out.ticks++) { __advanceHslPerformanceNow(50); GT += 50; updateSim(50); }
+    out.matchOver = S.over; out.afterGame = classMoveOn();
+    TUNE.wreckTarget = target;
+    start(); rt.phase = 'combat'; rt.running = true; rt.countdownMs = 0;
+    out.nextGame = classMoveOn(); out.nextGameReach = sniperReach();
+    out.stored = JSON.parse(localStorage.getItem('hsl_exp') || '{}').classMove;
+    return out;
+  });
+  assert.equal(shipped.defaultFlag, false, 'EXP_DEFAULTS.classMove must ship false — class movement is opt-in');
+  assert.equal(shipped.baked, false, 'classMove must stay out of EXP_BAKED, which would force it on for everyone');
+  assert.equal(shipped.boot, false, 'a fresh install booted with class movement already on');
+  assert.equal(shipped.stored, false, 'the bootstrap wrote classMove:true into hsl_exp on a fresh install');
+  assert.equal(shipped.setup, false, 'class movement must be off during setup');
+  assert.equal(shipped.combat, false, 'a fresh install used class movement in combat');
+  assert.equal(shipped.combatReach, 3, `default build: sniper reached ${shipped.combatReach}, so the lattice ran with the flag off`);
+  assert.equal(shipped.matchOver, true, `fixture is wrong: the default-build match never finished (${shipped.ticks} ticks)`);
+  assert.equal(shipped.afterGame, false, 'class movement switched itself on over the course of a match');
+  assert.equal(shipped.nextGame, false, 'class movement was on for the match after a completed game');
+  assert.equal(shipped.nextGameReach, 3, `after a game: sniper reached ${shipped.nextGameReach}, so the lattice leaked into the next match`);
+
   assertNoPageErrors(errors);
-  console.log(`PASS class movement — board ${off.board} (${off.hexes} hexes) · rook ${on.sniper.max} · king ${on.shield.max} · knight jump ${jump.dist} hexes over a sealed ring`);
+  console.log(`PASS class movement — board ${off.board} (${off.hexes} hexes) · rook ${on.sniper.max} · king ${on.shield.max} · knight jump ${jump.dist} hexes over a sealed ring · shipped default OFF before, during and after a ${shipped.ticks}-tick match`);
 }))().catch(err => { console.error(err); process.exit(1); });
