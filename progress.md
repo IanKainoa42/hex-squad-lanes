@@ -5028,3 +5028,65 @@ Verified: 52/52 unit, smoke green (both new regressions included in the suite), 
 58-round AI raid soak on a dense board with no stall and no page errors, trio byte-identical.
 Local only — nothing shipped. `test:full`'s objective-ledger case still fails identically on
 clean main, pre-existing and untouched.
+
+## 2026-08-26 — class movement patterns (EXP.classMove) + board 9 → 8
+
+Real-time can now borrow turn-based's chess-piece movement lattice, behind an Experiments
+toggle that ships OFF. Sniper slides the 6 straight axes (rook), burst cuts diagonals
+(bishop), shotgun hops walls on 12 knight targets, shield lumbers 1–2 (king), rifle stays
+omni (queen). Every class keeps a 1-hex step in any direction, so only the LONG move is
+patterned — you can always sidestep out of a lane, which is what keeps a real-time firefight
+from turning into a puzzle you solve while being shot.
+
+Turn-based's own `tbClassReach` became `classReach(ui,{rt})` — one lattice, two rulebooks.
+The only thing that differs is the per-hex legality test: turn-based keeps its raw
+wall/fallenRing/unitAt checks verbatim, real-time swaps in `canStand`/`zocBlocked` because it
+has two rules turn-based does not. `tbClassReach` survives as a one-line wrapper so nothing
+turn-based changed.
+
+Four things had to move together, and each was load-bearing:
+
+`refreshReach` paints green in teleport mode again when the flag is on. Teleport normally
+paints NO reach map — you free-drag anywhere and learn the recharge afterwards — which is
+fine when every hex is legal and a refusal generator when it isn't. `extendPath` switches
+from tracing adjacency to snapping to `reachMap.get(h)`; a knight hop has no walkable route
+to trace, so this is the only construction that can express it. `performWarp`'s per-step
+adjacency loop rejected knight jumps outright, so under the flag it validates the destination
+against `classReach` instead — the mover and the green map now read the same function. And
+`steps` takes the true displacement, since a jump stored as the two-element route
+`[start,dest]` was pricing, timing and REPORTING itself as a 1-hex shuffle while crossing 3.
+
+The contact clamp had to move into `classReach` rather than `rtMoveRange`: `pathReach`
+ignores its `maxSteps` on this branch exactly as it does on the turn-based one, so the "known
+enemy in your cone drops you to 2" rule would simply never have fired. It now collapses to
+the shuffle ring, the one clamp that composes across all five pieces — halving a rook means
+something, halving a knight does not.
+
+The AI inherits the lattice free: `aiPlanUnit` paths through `pathReach`, so a sniper bot
+slides its axes without a line of AI code changing.
+
+`DEFAULT_BOARD` 9 → 8: 217 hexes against 271, 16 across instead of 18. Ground to cross was
+getting cheap next to weapon reach (13/12/10/9/12), and the ring now has 5 collapse steps
+rather than 6 — re-feel `shrinkS`. Ranges deliberately untouched: two changes at once and you
+cannot tell which one moved the game. **Not a dial, and it must not become one without
+riding the lobby** — the guest's snapshot apply lays the map out from its OWN
+`settings.board`, and board size crosses no wire, so a host on 8 and a guest on 9 would each
+build a different board with the cells-length guard stuck true forever. That is the
+mismatched-board failure `BUILD_ID` exists to warn about, except both players are on the same
+build and it would never fire.
+
+New regression `tools/test-class-movement.js` (in the smoke suite). It asserts the geometry,
+not the counts: a rook that had quietly degraded into a 4-step BFS still looks constrained on
+a screenshot, so the test proves every non-shuffle destination sits on one of the 6 axes. It
+also proves the flag OFF leaves the plain 3-hex omni reach and the empty teleport green map
+exactly as they were, that the painted map equals the mover's lattice hex for hex, and that a
+shotgun sealed inside a ring of walls still jumps out and prices the jump at 3 hexes.
+
+Writing that test surfaced three fixture traps worth remembering: wiping the opposition ends
+the match, so the first class measured passes and every one after it silently reads an empty
+map; `unitKnownToTeam` memoizes for 150ms, so clearing every `seen` set leaves enemies reading
+known and the contact clamp fires anyway; and `u.facing=0` with `aimAngle(0)` does not point
+down `DIRS[0]` — four angle spaces, still four.
+
+Verified: 52/52 unit, smoke green with the new test included, trio byte-identical, `lanes.html`
+differing only by its `isPro()` gate. Local only — nothing shipped, no build bump.

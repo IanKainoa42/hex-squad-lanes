@@ -10,7 +10,8 @@ const tests = [
   'test-storage-integration.js',
   'test-shape-sheet-ports.js',
   'test-tb-stun-turnlock.js',
-  'test-muzzle-port-wall.js'
+  'test-muzzle-port-wall.js',
+  'test-class-movement.js'
 ];
 
 if (mode === 'full') tests.unshift('test-objective-ledger-integration.js', 'test-ring-collapse.js');
