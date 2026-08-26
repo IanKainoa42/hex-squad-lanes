@@ -303,17 +303,26 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
         legacyRealtime.rghold = request(f, { action: 'rghold', unit: f.actor });
       }
       {
+        /* BREACH IS A BOWLING PIN NOW (Ian 2026-08-26): two shoulder-to-shoulder breachers,
+           a third trooper on the back-centre hex, and the three walls the pair BOTH touch.
+           Two adjacent hexes share exactly two neighbours -- one becomes the centre wall, the
+           other the support post -- so every piece below is forced, not searched. */
         const f = hostActionFixture(), actorHex = units[f.actor].hex;
-        units[f.mate].hex = (adj[actorHex] || []).find(hex => hex !== units[f.foe].hex && !cells[hex].wall);
-        let pair = null;
-        for (const wa of adj[actorHex] || []) {
-          for (const wb of adj[units[f.mate].hex] || []) {
-            if (wa !== wb && (adj[wa] || []).includes(wb) && !unitAt(wa) && !unitAt(wb)) { pair = [wa, wb]; break; }
-          }
-          if (pair) break;
-        }
-        if (!pair) throw new Error('No valid breach pair fixture.');
-        cells[pair[0]].wall = true; cells[pair[1]].wall = true; _wallGen++; occTouch(); _brMemo = null;
+        const support = units.findIndex((unit, index) =>
+          index !== f.actor && index !== f.mate && index !== f.foe && unit.team === units[f.actor].team);
+        if (support < 0) throw new Error('No third trooper available for the breach support post.');
+        units[support].alive = true;
+        const mateHex = (adj[actorHex] || []).find(hex => hex !== units[f.foe].hex && !cells[hex].wall);
+        units[f.mate].hex = mateHex;
+        const shared = (adj[actorHex] || []).filter(hex => (adj[mateHex] || []).includes(hex));
+        if (shared.length !== 2) throw new Error('No shared-neighbour pair for the breach fixture.');
+        const [wc, back] = shared;
+        const wa = (adj[actorHex] || []).find(hex => hex !== mateHex && (adj[wc] || []).includes(hex));
+        const wb = (adj[mateHex] || []).find(hex => hex !== actorHex && (adj[wc] || []).includes(hex));
+        if (wa == null || wb == null) throw new Error('No valid breach arc fixture.');
+        units[support].hex = back;
+        for (const hex of [wa, wc, wb]) { cells[hex].wall = true; cells[hex].hard = false; }
+        _wallGen++; occTouch(); _brMemo = null;
         legacyRealtime.breachAvailable = !!breachClusterFor(f.actor);
         legacyRealtime.breach = request(f, { action: 'breach', unit: f.actor });
       }

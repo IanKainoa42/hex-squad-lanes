@@ -2196,18 +2196,25 @@ function breachClusters(team){const key=team+'|'+_wallGen+'|'+_occGen+'|'+(rt.sh
   for(const i of mine){if(usedBreacher.has(i))continue;
     for(const j of mine){if(j===i||usedBreacher.has(j))continue;
       if(!(adj[units[i].hex]||[]).includes(units[j].hex))continue;   /* shoulder to shoulder */
-      let pair=null;
-      for(const wa of breachWallsBy(units[i])){for(const wb of breachWallsBy(units[j])){
-        if(wa===wb||!(adj[wa]||[]).includes(wb))continue;pair=[wa,wb];break;}
-        if(pair)break;}
-      if(!pair)continue;
-      usedBreacher.add(i);usedBreacher.add(j);   /* only the BREACHERS are consumed, not the chain -- two disjoint pairs anywhere on the board give two breaches, which is exactly Ian's "two walls can be pushed open depending on how many teammates are left" with no counter to tune */
-      out.push({breachers:[i,j],walls:pair});
+      const sh=(adj[units[i].hex]||[]).filter(k=>(adj[units[j].hex]||[]).includes(k));
+      if(sh.length!==2)continue;   /* two adjacent hexes share EXACTLY two neighbours; on the board rim they can share fewer, and then there is no formation to find */
+      let site=null;
+      for(const[wc,back]of[[sh[0],sh[1]],[sh[1],sh[0]]]){   /* one shared neighbour is the wall the pair BOTH touch, the other is the back-centre post -- try each as the front */
+        if(!breachOpenable(wc))continue;
+        const backMan=mine.find(k=>units[k].hex===back);
+        if(backMan==null)continue;
+        const wa=(adj[units[i].hex]||[]).find(k=>k!==units[j].hex&&(adj[wc]||[]).includes(k));
+        const wb=(adj[units[j].hex]||[]).find(k=>k!==units[i].hex&&(adj[wc]||[]).includes(k));
+        if(!breachOpenable(wa)||!breachOpenable(wb))continue;
+        site={walls:[wa,wb,wc],support:backMan};break;}   /* ORDER IS LOAD-BEARING: the breach overlay pairs breacher n with walls[n], so each man's own flank leads and the shared centre wall rides last. */
+      if(!site)continue;
+      usedBreacher.add(i);usedBreacher.add(j);   /* only the BREACHERS are consumed, not the chain or the support -- two disjoint formations anywhere on the board give two breaches, which is exactly Ian's "two walls can be pushed open depending on how many teammates are left" with no counter to tune */
+      out.push({breachers:[i,j],walls:site.walls,support:site.support});
       break;}}
   _brKey=key;_brMemo=out;return out;}
 function breachClusterFor(ui){if(ui==null||ui<0||!units[ui]||!units[ui].alive)return null;
-  for(const c of breachClusters(units[ui].team))if(c.breachers.includes(ui))return c;
-  return null;}
+  for(const c of breachClusters(units[ui].team))if(c.breachers.includes(ui)||c.support===ui)return c;
+  return null;}   /* THE SUPPORT SEES IT TOO. He is a required member of the formation, so long-pressing him has to offer BREACH -- otherwise the player has to guess which of the three troopers is a "breacher", and the whole point of this order is that it is discovered rather than designated. He stays out of `breachers`: breachPosts, breachHandFor and breachInterior all iterate that array to hand each man a corner just inside the opening, and the back-centre trooper is exactly the one who should NOT be posted through the door. */
 function breachInterior(walls,menHexes,limit){   /* "the space just inside" -- the far side of the opening, found by geometry rather than by any notion of rooms the board does not have */
   if(!menHexes.length)return[];
   const mx=menHexes.reduce((s,h)=>s+centers[h].x,0)/menHexes.length,my=menHexes.reduce((s,h)=>s+centers[h].y,0)/menHexes.length;
@@ -2273,7 +2280,7 @@ function breachBlow(cut){const team=cut.team,men=breachChain(cut.breachers,team)
   const cl={walls:cut.walls,breachers:cut.breachers};
   const opened=[];
   for(const w of cl.walls)if(breachOpenable(w)){clearWall(w);opened.push(w);}
-  for(const k of adj[cl.walls[0]]||[])if((adj[cl.walls[1]]||[]).includes(k)&&breachOpenable(k)){clearWall(k);opened.push(k);}   /* WIDEN: a wall hex touching BOTH breached hexes is the pillar between them. Taking it turns two doorways into one opening you can actually fight through, which is the "widen the area for fire fights" ask -- it is bounded to that shared neighbour, so a breach can never cascade across a whole wall line. */
+  /* THE WIDEN PASS IS GONE, SUBSUMED (2026-08-26). It used to clear the pillar shared by the two breached hexes, because the old rule opened two doorways with masonry left standing between them. The formation now names all three walls up front -- wa, wb and the wc BOTH breachers touch -- so the opening is already the contiguous arc that pass was reaching for, and it is exactly three hexes wide every time instead of two-or-three depending on what happened to be behind the pillar. Keeping the pass would also have been a silent no-op: wa and wb sit in a straight line either side of wc, and two hexes at that distance share exactly one neighbour -- wc, which this loop has just cleared. */
   if(!opened.length)return false;
   for(const h of opened){boom(h);fx.push({hex:h,t:gnow(),col:'#ffd66a',big:true});}   /* swings open rather than shoving: the wall is gone, not relocated -- deliberately NOT tryPushWall, which moves a barrier one hex and would just put it back in the way */
   refreshReach();occTouch();
@@ -3009,7 +3016,7 @@ function ringAim(p){if(!_ring)return;const sel=ringSlotAt(p);
 function ringCommit(){if(!_ring)return false;const a=_ring.sel>=0?_ring.acts[_ring.sel]:null;ringClose();if(a){a.run();refreshReach();renderStatus();draw();}return!!a;}
 function ringHitAt(p){const i=ringSlotAt(p);return i>=0?_ring.acts[i]:null;}   /* the SAME predicate the drag arms with, so what lights up under the finger is always what a release commits */
 function setFocusHex(ui,h,source='user',faceDir=null,fromHold=false){const u=units[ui];if(!u||!u.alive||h<0||busy)return;
-  if(source==='user'&&!fromHold&&u.rgHold){u.rgHold=false;u.holdHex=-1;}   /* ADJUSTING HIS AIM ENDS THE HOLD (Ian 2026-08-23: "the only other time it should stop is if the trooper gets reselected and only after the troopers aim adjusted or commanded to move"). Selecting him is NOT enough on its own -- you have to actually re-aim him or send him somewhere. fromHold is how the command's own aim, and the auto-resume below, set the lane without instantly clearing the thing that set it. */
+  /* RE-AIMING NO LONGER ENDS THE HOLD (Ian 2026-08-26: "Should the hold command, the suppress command, or the pin command cancel if you re-aim the soldier to have them look somewhere else? i dont think it should"). This reverses his own 2026-08-23 rule, which used to clear rgHold/holdHex right here. HOLD is a statement about the GROUND; where the trooper happens to be looking is a second, softer thing, and PIN never cancelled on a re-aim either -- so the two commands now agree. Moving him still dismisses it (setMoveOrder), because that answers the ground. The posted lane is not lost: holdHex survives the re-aim and holdResumeTick walks his eyes back to it once the fight is over and the hand aim's own hold has expired. */
   setUnitFocus(u,h);u.focusSource=source;if(source==='user'){u.watch=null;u.aimHoldMs=Math.max(0,TUNE.coverHoldS??20)*1000;u.attendMs=Math.max(0,TUNE.neglectS??0)*1000;u.rfMs=Math.max(0,TUNE.returnFireS??.6)*1000;}   /* rfMs is the RETURN-FIRE GRACE, re-armed by every hand aim (this function is the single door every aim goes through -- tap, drag, ON ME, orderLook). It is deliberately NOT aimHoldMs: that one is the cover-fan's "don't re-point a facing the player set" lock and runs on coverHoldS, a much longer window that a live drag keeps pinned at full. See returnFireTick. */   /* AIMING A TROOPER IS ATTENDING TO IT -- this is the aim chokepoint, and it sits below orderFocus's mp guard, so a guest's aim refreshes attention on the HOST, the only device that runs updateSim. Stamping in the order* wrapper instead would write the field on a copy nobody simulates. Only source==='user' counts: an auto re-aim or an AI focus is not the player spending attention. */   /* THE ONE CHOKEPOINT FOR A HAND-SET AIM (orderLook -> orderFocus -> here), which is why the fan's protection clock is armed here and nowhere else. fanGroupCover deliberately does NOT arm it: it writes focus directly via setUnitFocus, so a group move's arrival fan stays a suggestion the auto-fan may later revise, while a lane you personally swept is yours for TUNE.coverHoldS. */u.facing=faceDir!=null?((faceDir%12)+12)%12:dirToward(u.hex,h);if(!_draggingAim){lastEvent=`${COLORS[u.team].n} ${WEAP[u.type].label} focus-locks hex ${h}; its cone will swivel while marching.`;refreshReach();}draw();}
 function pivotSelected(dir){const u=units[S.sel];if(!u||!u.alive||busy)return;const a=aimAngle(dir),range=WEAP[u.type]?.range||3,c=centers[u.hex],h=nearestHex(c.x+Math.cos(a)*HEXR*1.55*range,c.y+Math.sin(a)*HEXR*1.55*range);setFocusHex(S.sel,h,'user',dir);}
 
@@ -3569,7 +3576,7 @@ function playerHeld(u,ui){
 function holdResumeTick(ui,u){
   if(!u||!u.alive||u.horde||u.dummy||tbOn())return;
   if(!u.rgHold||!(u.holdHex>=0)||!centers[u.holdHex]||u.holdHex===u.hex)return;
-  if(u.focusSource==='user')return;                       /* still on its lane, nothing to restore */
+  if(u.focusSource==='user'&&(u.focus===u.holdHex||(u.aimHoldMs||0)>0))return;   /* NOTHING TO RESTORE, OR NOT YET. Two cases share this door now that a re-aim no longer clears the hold. If the hand aim IS the posted lane, there is nothing to walk back to. If the player has aimed him somewhere else, that aim OUTRANKS the post for as long as it is protected -- aimHoldMs is the same TUNE.coverHoldS window that stops the cover fan re-pointing a lane the player swept, and reusing it means a hand aim and a post expire on one clock instead of two. Before this the test was a bare focusSource==='user', which was correct only while a re-aim cancelled the hold outright: a hand aim is sticky forever (see the return-fire work), so keeping that test would have posted him to ground whose lane could never come back. */
   if(u.watch!=null||(u.underFireMs||0)>0||(u.contactMs||0)>0)return;   /* the fight is still live: answering it outranks the post */
   if((u.stunMs||0)>0)return;
   setFocusHex(ui,u.holdHex,'user',dirToward(u.hex,u.holdHex),true);}
