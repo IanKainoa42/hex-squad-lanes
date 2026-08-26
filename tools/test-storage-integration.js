@@ -221,12 +221,13 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   }
   assert(loaded.exp._lar1 === 1, 'EXP _lar1 migration did not run after baked flags');
   assert(loaded.exp._gl1 === 1, 'EXP _gl1 migration did not run after baked flags');
+  assert(loaded.exp._cls1 === 1 && loaded.exp.classMove === true, 'EXP _cls1 migration did not run — a stored classMove:false from b312 beats the new default, so the graduation ships as a silent no-op');
   assert(loaded.exp.glRender === true, 'stored glRender:false was not migrated on -- a saved value beats a new default, so flipping EXP_DEFAULTS alone is a no-op for every existing player');
   const physicalKeys = Object.keys(seeded).filter(key => key.startsWith('hsl_') && key !== 'hsl_shardpat' && key !== 'hsl_shardpat_v').sort();
   same(loaded.persistedKeys.filter(key => key.startsWith('hsl_')), physicalKeys, 'migration added an alias key or removed an existing physical key');
   const expWrites = loaded.storeCalls.filter(call => call[0] === 'writeJSON' && call[1] === 'hsl_exp').map(call => call[2]);
   assert(expWrites.length === 1, `EXP bootstrap must coalesce every migration into ONE write, wrote ${expWrites.length} times`);
-  assert(expWrites[0]._lar1 === 1 && expWrites[0]._gl1 === 1 && expWrites[0].liveArmor === true && expWrites[0].glRender === true && expWrites[0].triShapes === true, 'EXP bootstrap write happened before baked flags or before a migration');
+  assert(expWrites[0]._lar1 === 1 && expWrites[0]._gl1 === 1 && expWrites[0]._cls1 === 1 && expWrites[0].liveArmor === true && expWrites[0].glRender === true && expWrites[0].classMove === true && expWrites[0].triShapes === true, 'EXP bootstrap write happened before baked flags or before a migration');
 
   same(loaded.tuneLists.graduated, GRADUATED_TUNE_KEYS, 'TUNE_GRADUATED membership or order changed');
   same(loaded.tuneLists.lens, LENS_TUNE_KEYS, '_lens1 reset membership or order changed');
@@ -234,7 +235,7 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   for (const key of RETIRED_TUNE_KEYS) assert(!(key in loaded.tune), `retired TUNE key ${key} survived bootstrap`);
   assert(loaded.tune.futureTune === 42, 'unknown TUNE value was clobbered');
   const tuneWrites = loaded.storeCalls.filter(call => call[0] === 'writeJSON' && call[1] === 'hsl_tune').map(call => call[2]);
-  assert(tuneWrites.length === 9, `TUNE bootstrap must preserve nine distinct migration writes, wrote ${tuneWrites.length}`);
+  assert(tuneWrites.length === 10, `TUNE bootstrap must preserve ten distinct migration writes, wrote ${tuneWrites.length}`);
   const expectedTune = { ...loaded.tuneDefaults, ...seededTune };
   for (const key of RETIRED_TUNE_KEYS) delete expectedTune[key];
   same(tuneWrites[0], expectedTune, 'retired-key stage changed an unintended key or missed a retired key');
@@ -262,7 +263,10 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
   same(tuneWrites[7], expectedTune, '_lens3 must turn the rebuilt rounded-rect lens on at 0.35 plus reset lensCorner');
   expectedTune.tbRaidRespawn = loaded.tuneDefaults.tbRaidRespawn;
   expectedTune._raid5 = 1;
-  same(tuneWrites[8], expectedTune, '_raid5 must be last and reset exactly the raid respawn dial plus its sentinel');
+  same(tuneWrites[8], expectedTune, '_raid5 must reset exactly the raid respawn dial plus its sentinel');
+  expectedTune.ringCollapseS = loaded.tuneDefaults.ringCollapseS;
+  expectedTune._ring60 = 1;
+  same(tuneWrites[9], expectedTune, '_ring60 must be last and reset exactly the ring collapse dial plus its sentinel');
   same(loaded.tune, expectedTune, 'runtime TUNE does not equal the final persisted migration snapshot');
 
   await page.reload({ waitUntil: 'load' });
@@ -298,9 +302,9 @@ assert(broaderLens2Rejected, '_lens2 linkage census did not reject the broader l
     assert(recovered.guide && typeof recovered.guide === 'object' && !Array.isArray(recovered.guide), `${raw} guidance did not recover to a plain defaults object`);
     same(recovered.guide, { dismissed: false, moved: false, aimed: false }, `${raw} guidance defaults changed`);
     assert(recovered.exp.shapeSheet === false && recovered.exp.liveArmor === true && recovered.exp._lar1 === 1, `${raw} EXP defaults/migrations did not complete`);
-    for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2', '_lens3', '_raid5']) assert(recovered.tune[key] === 1, `${raw} TUNE did not persist ${key}`);
+    for (const key of ['_cm2', '_bf3', '_grad5', '_ian1', '_lens1', '_lens2', '_lens3', '_raid5', '_ring60']) assert(recovered.tune[key] === 1, `${raw} TUNE did not persist ${key}`);
     assert(recovered.writes.filter(call => call[1] === 'hsl_exp').length === 1, `${raw} EXP must persist its migration exactly once`);
-    assert(recovered.writes.filter(call => call[1] === 'hsl_tune').length === 8, `${raw} TUNE must persist its eight sentinel migrations exactly once`);
+    assert(recovered.writes.filter(call => call[1] === 'hsl_tune').length === 9, `${raw} TUNE must persist its nine sentinel migrations exactly once`);
     assert(recovered.unrelated === 'leave-me-alone', `${raw} recovery clobbered an unrelated key`);
     assertNoPageErrors(errors);
 

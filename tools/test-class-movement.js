@@ -276,16 +276,17 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.ok(tb5.burst.longest - 1 <= tb5.burst.cap,
     `a stored TB bishop path of ${tb5.burst.longest - 1} steps exceeds tbMoveRange's ${tb5.burst.cap} cap — the bishop routes through shortestSubPath, so a raised clsBishop can outrun the network validator`);
 
-  // --- 6. THE SHIPPED DEFAULT IS OFF, and stays off across a whole match ---
+  // --- 6. THE SHIPPED DEFAULT IS ON, and stays on across a whole match ---
   /* Every section above SETS EXP.classMove, so none of them can catch the flag
-     arriving on by accident -- a default flip, a stray bake, or a migration
-     sentinel written the wrong way round would sail through all five. This one
-     boots a page the way an App Store download boots: nothing in hsl_exp, no
-     assignment, no toggle. It asserts BEHAVIOUR as well as the flag, because
-     `classMove:false` next to a lattice that runs anyway is the failure worth
-     catching -- a sniper on an open floor reaches the plain omni 3, not the
-     rook's 4. And it plays one match out to S.over before re-reading, since
-     "after a game" is exactly the half a boot-time flag check cannot answer. */
+     arriving in the WRONG state -- a default that never flipped, a missing
+     migration sentinel, or a bake gone the other way would sail through all
+     five. This one boots a page the way an App Store download boots: nothing in
+     hsl_exp, no assignment, no toggle. It asserts BEHAVIOUR as well as the flag,
+     because `classMove:true` next to a lattice that never runs is exactly the
+     silent no-op the _cls1 sentinel exists to prevent -- a sniper on an open
+     floor must reach the rook's 4, not the plain omni 3. And it plays one match
+     out to S.over before re-reading, since "after a game" is the half a
+     boot-time flag check cannot answer. */
   await page.addInitScript(() => {
     let clock = 0;
     globalThis.__advanceHslPerformanceNow = value => { clock += value; };
@@ -332,21 +333,23 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     TUNE.wreckTarget = target;
     start(); rt.phase = 'combat'; rt.running = true; rt.countdownMs = 0;
     out.nextGame = classMoveOn(); out.nextGameReach = sniperReach();
-    out.stored = JSON.parse(localStorage.getItem('hsl_exp') || '{}').classMove;
+    const raw = JSON.parse(localStorage.getItem('hsl_exp') || '{}');
+    out.stored = raw.classMove; out.migrated = raw._cls1;
     return out;
   });
-  assert.equal(shipped.defaultFlag, false, 'EXP_DEFAULTS.classMove must ship false — class movement is opt-in');
-  assert.equal(shipped.baked, false, 'classMove must stay out of EXP_BAKED, which would force it on for everyone');
-  assert.equal(shipped.boot, false, 'a fresh install booted with class movement already on');
-  assert.equal(shipped.stored, false, 'the bootstrap wrote classMove:true into hsl_exp on a fresh install');
-  assert.equal(shipped.setup, false, 'class movement must be off during setup');
-  assert.equal(shipped.combat, false, 'a fresh install used class movement in combat');
-  assert.equal(shipped.combatReach, 3, `default build: sniper reached ${shipped.combatReach}, so the lattice ran with the flag off`);
+  assert.equal(shipped.defaultFlag, true, 'EXP_DEFAULTS.classMove must ship true — class movement graduated 2026-08-26');
+  assert.equal(shipped.baked, false, 'classMove stays out of EXP_BAKED: default-on, but still panel-toggleable');
+  assert.equal(shipped.boot, true, 'a fresh install booted without class movement');
+  assert.equal(shipped.stored, true, 'the bootstrap wrote classMove:false into hsl_exp on a fresh install');
+  assert.equal(shipped.migrated, 1, 'the _cls1 one-time migration never ran — a stored classMove:false from b312 would beat the new default and the flip ships as a silent no-op');
+  assert.equal(shipped.setup, false, 'class movement must stay off during setup regardless of the flag');
+  assert.equal(shipped.combat, true, 'a fresh install did not use class movement in combat');
+  assert.equal(shipped.combatReach, 4, `default build: sniper reached ${shipped.combatReach}, expected the rook's 4 — the flag is on but the lattice is not running`);
   assert.equal(shipped.matchOver, true, `fixture is wrong: the default-build match never finished (${shipped.ticks} ticks)`);
-  assert.equal(shipped.afterGame, false, 'class movement switched itself on over the course of a match');
-  assert.equal(shipped.nextGame, false, 'class movement was on for the match after a completed game');
-  assert.equal(shipped.nextGameReach, 3, `after a game: sniper reached ${shipped.nextGameReach}, so the lattice leaked into the next match`);
+  assert.equal(shipped.afterGame, true, 'class movement switched itself off over the course of a match');
+  assert.equal(shipped.nextGame, true, 'class movement was off for the match after a completed game');
+  assert.equal(shipped.nextGameReach, 4, `after a game: sniper reached ${shipped.nextGameReach}, so the lattice stopped applying`);
 
   assertNoPageErrors(errors);
-  console.log(`PASS class movement — board ${off.board} (${off.hexes} hexes) · rook ${on.sniper.max} · king ${on.shield.max} · knight jump ${jump.dist} hexes over a sealed ring · shipped default OFF before, during and after a ${shipped.ticks}-tick match`);
+  console.log(`PASS class movement — board ${off.board} (${off.hexes} hexes) · rook ${on.sniper.max} · king ${on.shield.max} · knight jump ${jump.dist} hexes over a sealed ring · shipped default ON (rook ${shipped.combatReach}) before, during and after a ${shipped.ticks}-tick match`);
 }))().catch(err => { console.error(err); process.exit(1); });
