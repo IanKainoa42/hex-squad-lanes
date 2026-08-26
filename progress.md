@@ -5075,12 +5075,29 @@ build a different board with the cells-length guard stuck true forever. That is 
 mismatched-board failure `BUILD_ID` exists to warn about, except both players are on the same
 build and it would never fire.
 
+**Solo only, deliberately.** `EXP` is per-device `localStorage` and crosses no wire, so two
+players on ONE build can hold different values of this flag and nothing warns — `BUILD_ID`
+only catches version skew. A guest's move rides `mpSendInput` to the host, where
+`setMoveOrder` hands teleport moves straight to `performWarp`, and `classMoveOn` there reads
+the HOST's flag: host-on/guest-off silently refuses a legal-looking free drag, host-off/guest-on
+silently refuses the knight hop the guest was just shown in green. `classMoveOn` therefore
+returns false whenever `mp.active`, and the panel description says so. Same argument that
+keeps board size off a dial — if the flag ever needs to work online it has to ride the lobby
+the way `settings.*` does.
+
 New regression `tools/test-class-movement.js` (in the smoke suite). It asserts the geometry,
 not the counts: a rook that had quietly degraded into a 4-step BFS still looks constrained on
 a screenshot, so the test proves every non-shuffle destination sits on one of the 6 axes. It
 also proves the flag OFF leaves the plain 3-hex omni reach and the empty teleport green map
 exactly as they were, that the painted map equals the mover's lattice hex for hex, and that a
-shotgun sealed inside a ring of walls still jumps out and prices the jump at 3 hexes.
+shotgun sealed inside a ring of walls still jumps out and prices the jump at 3 hexes. A fifth
+section covers turn-based, because the shield branch was rewritten from a hand-rolled nested
+loop into a KING-step BFS so the dial could drive it: the reachable set is unchanged, and each
+neighbour's stored path is now a direct 2-element route rather than the old loop's
+order-dependent dogleg. It also asserts that neither the shield nor the bishop can store a
+route longer than `tbMoveRange`'s cap — the bishop is the one class whose path comes from
+`shortestSubPath` rather than its own step count, so a raised `clsBishop` is the one dial that
+could outrun `tbValidNetworkMovePath`.
 
 Writing that test surfaced three fixture traps worth remembering: wiping the opposition ends
 the match, so the first class measured passes and every one after it silently reads an empty

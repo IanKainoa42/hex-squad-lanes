@@ -220,6 +220,62 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(clamp.max, 1, `a sniper in contact must collapse to the 1-hex shuffle, still reaching ${clamp.max}`);
   assert.ok(clamp.size <= 6, `contact reach should be the 6-ring at most, got ${clamp.size}`);
 
+  // --- 5. turn-based is untouched by the classReach refactor ---
+  /* The shield branch was rewritten from a hand-rolled two-level nested loop
+     into a KING-step BFS so the dial could drive it. The reachable SET is
+     identical, but the old loop's stored path for an adjacent hex depended on
+     iteration order and could come back as a 3-element dogleg. Asserting the
+     shape rather than trusting the reasoning: tbValidNetworkMovePath demands an
+     exact array match against tbClassReach, so path shape is load-bearing. */
+  const tb5 = await page.evaluate(() => {
+    TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;
+    settings.format = '1v1'; settings.squad = 'custom';
+    settings.customSquad = ['sniper', 'rifle', 'shotgun', 'shield', 'burst', 'rifle'];
+    settings.objective = 'tdm'; settings.mode = 'turns'; settings.walls = 'none';
+    settings.seats = [false, true, true, true, true, true];
+    mp.active = false; mp.isHost = false; mp.myTeam = 0;
+    newGame(); cullLobbyDummies(); tbStart(); setScreen('battle');
+    const measure = type => {
+      const k = units.findIndex(u => u.team === 0 && u.type === type);
+      if (k < 0) return null;
+      const saveAlive = units.map(u => u.alive);
+      units.forEach((u, j) => { u.alive = (j === k); });
+      units[k].hex = hexAt(0,0); occTouch();
+      const r = tbClassReach(k);
+      const out = { longest: Math.max(0, ...[...r.values()].map(pth => pth.length)), cap: tbMoveRange(units[k]), size: r.size };
+      units.forEach((u, j) => { u.alive = saveAlive[j]; });
+      return out;
+    };
+    const burst = measure('burst');   /* the bishop is the one class whose stored path comes from shortestSubPath rather than its own step count, so it is the only place a raised dial can push a route past tbValidNetworkMovePath's cap */
+    const mine = units.findIndex(u => u.alive && u.team === 0 && u.type === 'shield');
+    for (let j = 0; j < units.length; j++) if (j !== mine) units[j].alive = false;
+    const centre = hexAt(0,0);
+    for (const c of cells) { c.wall = false; c.hard = false; }
+    units[mine].hex = centre; occTouch();
+    const reach = tbClassReach(mine);
+    const adjacent = (adj[centre] || []);
+    return {
+      centre,
+      set: [...reach.keys()].map(h => hexDistance(centre, h)).sort(),
+      adjDirect: adjacent.filter(k => reach.has(k) && reach.get(k).length === 2).length,
+      adjTotal: adjacent.filter(k => reach.has(k)).length,
+      firstHexAlwaysStart: [...reach.values()].every(pth => pth[0] === centre),
+      longest: Math.max(...[...reach.values()].map(pth => pth.length)),
+      moveRangeCap: tbMoveRange(units[mine]),
+      burst,
+    };
+  });
+  assert.equal(tb5.adjTotal, 6, `TB shield on an open floor should reach all 6 neighbours, got ${tb5.adjTotal}`);
+  assert.equal(tb5.adjDirect, 6, `TB shield should store a DIRECT 2-element path to each neighbour, got ${tb5.adjDirect} of 6`);
+  assert.equal(tb5.firstHexAlwaysStart, true, 'every stored TB path must begin on the trooper\'s own hex');
+  assert.equal(Math.max(...tb5.set), 2, `TB shield king must still stride exactly 2, got ${Math.max(...tb5.set)}`);
+  assert.equal(tb5.set.length, 18, `TB shield should reach 18 hexes within 2 on an open floor, got ${tb5.set.length}`);
+  assert.ok(tb5.longest - 1 <= tb5.moveRangeCap,
+    `a stored TB shield path of ${tb5.longest - 1} steps exceeds tbMoveRange's ${tb5.moveRangeCap} cap — tbValidNetworkMovePath would reject the game's own route`);
+  assert.ok(tb5.burst && tb5.burst.longest > 0, 'fixture is wrong: the burst bishop should reach somewhere on an empty open floor');
+  assert.ok(tb5.burst.longest - 1 <= tb5.burst.cap,
+    `a stored TB bishop path of ${tb5.burst.longest - 1} steps exceeds tbMoveRange's ${tb5.burst.cap} cap — the bishop routes through shortestSubPath, so a raised clsBishop can outrun the network validator`);
+
   assertNoPageErrors(errors);
   console.log(`PASS class movement — board ${off.board} (${off.hexes} hexes) · rook ${on.sniper.max} · king ${on.shield.max} · knight jump ${jump.dist} hexes over a sealed ring`);
 }))().catch(err => { console.error(err); process.exit(1); });
