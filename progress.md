@@ -5107,3 +5107,67 @@ down `DIRS[0]` — four angle spaces, still four.
 
 Verified: 52/52 unit, smoke green with the new test included, trio byte-identical, `lanes.html`
 differing only by its `isPro()` gate. Local only — nothing shipped, no build bump.
+
+## Training becomes a curriculum, not a five-step gate
+
+Ian: "zomboids training, when a trooper is moved to a wall, it should cue the next part of
+training, with wall push, and breach ... somewhere between waves, the long press menu training
+should cue ... the wall peak, gun flip, and wingman mechanics should be explained. the full game
+and mechanics should be explained slowly thruout."
+
+The obvious move — grow `tutorial` from five steps to seventeen — is the wrong one, and the file
+already says why. `tutorial` is a LINEAR gate that blocks each step until the player performs it
+and then TEARS ITSELF DOWN at Wave 1 clear (`continueTutorialBattle`). What Ian described is the
+opposite shape: opportunistic, reacting to what the board just produced, spread across waves, and
+never finished. A twelve-step gate would also have contradicted `tutorialHandlePointer`'s standing
+rule that training "never swaps in a tutorial-only input path or blocks a legal command".
+
+So the lessons ride the OTHER teaching system that was already here — `guideState` keys and the
+`#coachTip` card — and the opening move/aim/run gate is untouched. Twelve lessons in one ordered
+registry (`LESSONS`), each a `{mark, arm(), title, text}`: the long-press ring, BREACH, wall shove,
+shoulder flip, corner peek, wingman, cover stacking, PIN, HOLD, ON ME, SPREAD, warp recharge.
+
+**Three properties are load-bearing.** (1) A lesson is purely presentational and never gates,
+alters or consumes a command — that is what makes it multiplayer-safe, because `guideState` is
+per-device and crosses no wire, and a lesson that gated anything would be a silent desync on ONE
+build that `BUILD_ID` could never catch. (2) Arm predicates are pure board queries over the
+player's own squad, polled on a 400ms budget clock from `loop()` rather than per frame, and outside
+the `_inSim` block so `renderGuidance()` never lands inside the guarded draw stage. (3) Each lesson
+retires forever by either route — the player does the thing (`guideMark` at the order site) or the
+card is dismissed.
+
+**The exclusion became one-way.** `currentGuide()` opened with `||tutorial.active` — no coach card
+of any kind during training. That was right when the tutorial HUD was the only teacher, but the
+wall work Ian wants cued fires DURING Wave 1, so training now lets lessons through while still
+excluding the legacy move/aim/tactics cards that would restate the HUD's own NEXT MOVE line.
+`lessonsAllowed()` holds them back until the gate reaches 'survive'.
+
+**`dismissCoachTip` was a session-wide delete.** GOT IT — and the 7s auto-dismiss that calls the
+same function — set `guideState.dismissed`, killing every remaining card until the next launch.
+Against one terminal tips card that was a mute; against a twelve-lesson curriculum meant to arrive
+across a dozen waves it is a delete. Dismissal is now per-lesson.
+
+**Two bugs the regression caught that no screenshot would have.** The quiet gap between lessons
+compared `performance.now() - _lessonDoneT` against a zero-initialised field — but `performance.now()`
+is milliseconds since page load, so that is a comparison against PAGE AGE, and it silently suppressed
+every lesson for the first nine seconds of a session. Zero now means "nothing has retired yet". And
+`if(rt.phase!=='combat') return null` sat above every lesson, which made the two Ian placed *between
+waves* — the ring and HOLD — unreachable, since regroup is not combat.
+
+Board marks only for the two lessons that name a hex (shove, BREACH): a dashed outline at HEXR−3 on
+the wall itself, in the ring's own hue — move-green for the shove, SPIN magenta for the breach.
+Outline only, no fill, no `shadowBlur` in the per-hex loop.
+
+New regression `tools/test-training-lessons.js` (in the smoke suite). It asserts behaviour, not
+pixels: the gate stays alone on screen, wall contact arms PUSH *inside* training and reaches the
+card through `currentGuide()`, regroup arms the ring, performing the action retires the lesson and
+the gap holds the next one, dismissal marks one lesson and leaves `dismissed` false, a latched
+payoff arms with nothing to perform, and no lesson key reaches `mpSnap()`. The board marks are
+verified by spying on `hexPath`/`stroke` rather than by pixel diff — a same-state A/B readback here
+measured a noise floor of ~1030 changed pixels against a ~690-pixel signal, so the mark is smaller
+than the frame-to-frame churn it would have to be found in. The BREACH section carves a real
+three-wall site rather than trusting the map lottery, since a valid formation needs three troopers
+in a specific geometry, not two on a wall.
+
+Verified: 52/52 unit, smoke green with the new test, trio byte-identical, `lanes.html` differing
+only by its `isPro()` gate. Local only — nothing shipped, no build bump.

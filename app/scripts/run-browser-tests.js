@@ -11,7 +11,8 @@ const tests = [
   'test-shape-sheet-ports.js',
   'test-tb-stun-turnlock.js',
   'test-muzzle-port-wall.js',
-  'test-class-movement.js'
+  'test-class-movement.js',
+  'test-training-lessons.js'
 ];
 
 if (mode === 'full') tests.unshift('test-objective-ledger-integration.js', 'test-ring-collapse.js');
