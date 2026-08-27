@@ -5229,3 +5229,57 @@ was only a statement about the ground and a squad-wide Hold made it redundant. I
 been wrong since 2026-08-23, when GUARD merged into HOLD: the command now posts a LANE
 as well, and a player on Teammates→Hold has no way to post one. One gate to delete —
 Ian's call.
+
+## Every command speaks from the core light (2026-08-27)
+
+Ian: "i need each command to implement a hue and or blinking pattern to communicate
+visually what each troop is doing from the core light" — and, on where HOLD had gone,
+"button missing."
+
+**HOLD is back in the ring unconditionally.** `settings.teamFollow!=='hold'` gated it out,
+a gate born with the ring when HOLD meant only "do not drift back to the squad", which a
+squad-wide Hold position already guaranteed. Wrong since 2026-08-23, when GUARD merged in
+and HOLD started posting a LANE as well as ground: a player on Teammates→Hold, and everyone
+playing Zomboids (which forces that setting), had no way to post a lane and no explanation
+for the missing button.
+
+**The ring palette is now the trooper palette.** The six hues were a menu palette; they are
+the whole language now — the colour of the button you pressed is the colour that trooper's
+reactor burns until the order is answered. PIN and HOLD already spoke through the core, each
+in a hand-typed near-twin of a ring hue (`255,122,90` vs RING_GUN, `255,213,106` vs
+RING_EYES); both now reference the constant, which is the same near-duplicate problem the
+08-25 palette pass killed on the menu and left living out here.
+
+Pattern carries tense, hue carries the command:
+
+| state | hue | pattern |
+|---|---|---|
+| SPIN / BREACH | magenta `RING_SPIN` | ramp, burning down with `spinMs` |
+| PIN | ember `RING_GUN` | steady, brightness = burn left |
+| ON ME | cyan `RING_RALLY` | breathe while he comes, stops on arrival |
+| SPREAD | spring `RING_MOVE` | breathe while he walks to his arc → gold when posted |
+| recharge | gold / magenta / orange | ramp (unchanged) |
+| HOLD | gold `RING_EYES` | steady |
+| stun · hit | icy blue · white | stutter · blip (unchanged, still overpaint) |
+
+Breathe is `coreBreathe()`, ~0.4Hz off `gnow()` — a slow tide, not the per-frame oscillation
+the board language forbids, and it runs on the virtual clock so slow-mo slows it. One shared
+phase on purpose: a squad answering one ON ME breathes together and reads as a single order.
+
+Two ordering decisions worth keeping. **ON ME and SPREAD sit ABOVE the recharge block** —
+both states are walking, so their move recharge ramps every step, and below it the cyan and
+green would never once be visible; "he is coming to you" outranks "he is mid-step". And
+**SPIN outranks everything but damage**: a whirl is a second long and the most violent thing
+this body does. SPIN and PIN are not team-gated (a trooper winding up or laying fire is
+intel); ON ME, SPREAD and HOLD are — an enemy's standing orders are not yours to read.
+
+`rallyMs` and `perimHex` now ride `mpSnap` (`ry`, `pmx`). Neither did before, and the host is
+the only device that runs `updateSim`, so without that a guest would have seen its own squad
+answering orders with dead cores.
+
+Known and left alone: ON ME's cyan is close to the cyan team colour, so on a cyan squad the
+hue is quiet and the breathe is doing most of the work. It is unmistakable on every other
+team, and the alternative is giving "come to me" a colour that is not you.
+
+Verified in the browser — all five states forced and photographed, plus HOLD present with
+Teammates→Hold. 52/52 unit, smoke 6/6, trio byte-identical. Local only, no build bump.
