@@ -5171,3 +5171,61 @@ in a specific geometry, not two on a wall.
 
 Verified: 52/52 unit, smoke green with the new test, trio byte-identical, `lanes.html` differing
 only by its `isPro()` gate. Local only — nothing shipped, no build bump.
+
+## The ring is built like the board (2026-08-27)
+
+Ian: "can you make this menu more aligned with the theme and brand of the game?"
+
+The six-cell command ring already had its palette pass (b304, one hue per command,
+top-lit gradient bodies). What it did not have was *construction*. Every other hex on
+this field is assembled out of pieces — a barrier is twelve rim shards around a solid
+core, a trooper is twenty-four shards of its own hex — and the ring buttons were the
+only smooth hexagons on the board. That is what made them read as UI laid over the
+game instead of part of it.
+
+`ringPlates` gives each button the same twelve rim wedges a wall has, around a core
+(`RING_CORE=.54`, a shade wider than `WALL_CORE_R` because this core holds a word).
+The wedge outer edges are half hex edges off `subRimPt`, the same split `wallShardAt`
+resolves a bearing into, so a button's seams line up with the barriers behind it.
+Batched into two Path2Ds (lit / unlit) rather than twelve fill+stroke pairs — the ring
+repaints every frame while it is open and six buttons times twelve shards is 144 paint
+calls a frame done naively.
+
+**The plate count is the command's charge, and that retires the `⟳7s` countdown.**
+`⟳` is an emoji-class glyph this project's visual language rules out, it was rendered
+at ~9 world px, and worst of all it *overwrote the command's own name* — the one moment
+a button stopped saying what it was, was the moment you were hunting for it. Now the
+word stays put and the ring refills clockwise from the top. Missing plates are punched
+down toward the board's dark rather than drawn as faint seams: the first pass used bare
+seams and the charge simply did not read at arm's length. `ringCharge` reads the same
+`supCoolMs` / `spinCoolMs` counters the countdown read, as a fraction rather than a
+rounded second.
+
+Plates wear the command's **true** hue even while `col` has gone to `RING_COOL` — the
+grey body says "not yet", the plates are the part coming back, so PIN visibly rearms in
+ember and SPIN in magenta from across the board. Armed and engaged brighten the plates,
+they never add one: a cell you are arming must never look charged when it is not.
+
+Two smaller corrections found while looking at it. The tether spokes were
+`rgba(150,190,240,.5)` — the one mark on the menu painted a colour that named nothing;
+they take the command's hue now and brighten with the armed cell. And the armed label
+was `rgb(col)` on a `.62` fill of that same colour — magenta on magenta for SPIN, and
+on a recharging cell the slate word came out *dimmer* than the resting one, fading
+exactly as you read it to find out why nothing happened. Armed labels are light now;
+`on` keeps its hue, which is what makes an engaged cell readable at rest from a distance.
+
+Not changed, deliberately: the six hues, the fixed cell per identity, the gradient
+bodies, the one-shot bloom, `ringFit`. Measured before touching them — every label
+already fits its hex (widest is SPREAD at 32.8 of 37.7 usable world px), so the
+apparent overflow when buttons overlap is neighbours painting over, not a fit bug.
+
+Verified in the browser at three charges and both states, 52/52 unit, smoke green,
+trio byte-identical, `lanes.html` differing only by its `isPro()` gate. Local only —
+no build bump, nothing shipped.
+
+**Flagged, not fixed:** `settings.teamFollow==='hold'` still removes HOLD from the ring
+entirely (and Zomboids forces that setting). That gate was born with the ring, when HOLD
+was only a statement about the ground and a squad-wide Hold made it redundant. It has
+been wrong since 2026-08-23, when GUARD merged into HOLD: the command now posts a LANE
+as well, and a player on Teammates→Hold has no way to post one. One gate to delete —
+Ian's call.
