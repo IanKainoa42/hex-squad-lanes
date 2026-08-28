@@ -5418,3 +5418,25 @@ casualties. 52/52 unit, smoke green. Local only, no bump.
 session while this work was still in progress — the content is this work and its
 tests, and it is correct, but the message is not mine and this note is the missing
 half of it.
+
+## The blue laser was the cone (2026-08-27)
+
+Ian, on the armed-manual-fire state: *"the red laser disappears but the blue laser
+remains"*. Killing the thin red thread was half a job. The other drawing of the same
+fact is `drawLane` — the weapon cone, painted as team-coloured hex outlines fanning
+out to full weapon range. At board zoom, a long narrow cone of `HEXR-4` outlines with
+the lattice gaps between them does not read as a cone at all: it reads as a **dashed
+cyan beam** running off the trooper. Photographed before/after to be sure that was the
+element rather than guessing at a line-drawing call, because nothing in this file draws
+a literal blue laser.
+
+So the rule is now the whole rule: **arming is opting out of the sight**, and
+`slingLaserOff(u)` gates every readout that says WHERE HE POINTS — the laser, the lane
+cone, and the peek edges (which read `aimAngleOf` and are a third drawing of it).
+Everything that says where he IS or what he can reach stays: selection ring, side
+stats, the red shootable-target rings, and the crimson core that says he is armed at
+all.
+
+`drawLane` also seeds `_selLaneSet` (the amber LOS hover tint) and `_laneMemo`. The
+first goes empty, which is correct — no lane info while blind — and the second has no
+readers anywhere. Pinned in `tools/test-tb-ai.js`: idle keeps the lane, armed loses it.

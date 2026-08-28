@@ -185,6 +185,16 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     return { pulling, otherPulling, threw, quietAfter: slingPulling(u) };
   });
   assert.equal(band.pulling, true, 'the trooper being pulled must report as pulling -- that is what silences its laser');
+  const blind = await page.evaluate(() => {
+    const mine = units.findIndex(u => u.alive && u.team === 0);
+    const before = slingLaserOff(units[mine]);
+    units[mine].slingArm = true;
+    const armed = slingLaserOff(units[mine]);
+    units[mine].slingArm = false;
+    return { before, armed };
+  });
+  assert.equal(blind.before, false, 'an idle trooper keeps its laser and its lane');
+  assert.equal(blind.armed, true, 'ARMED means blind: the laser, the lane cone and the peek edges all key off this one answer (Ian: "the red laser disappears but the blue laser remains")');
   assert.equal(band.otherPulling, false, 'and no other trooper may lose its laser for it');
   assert.equal(band.threw, null, `drawSlingBand threw: ${band.threw}`);
   assert.equal(band.quietAfter, false, 'releasing the pull puts the laser back');
