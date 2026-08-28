@@ -211,6 +211,53 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       .catch(() => { throw new Error(`${diff}: an AI-vs-AI turn-based match stalled instead of playing itself.`); });
   }
 
+  // --- 9. armed keeps a ONE-HEX stub of laser, so the muzzle is still readable ---
+  const stub = await page.evaluate(() => {
+    const mine = units.findIndex(u => u.alive && u.team === 0);
+    const u = units[mine];
+    S.sel = mine;
+    const c0 = centers[u.hex];
+    orderLook(mine, { x: c0.x + Math.cos(-0.6) * 200, y: c0.y + Math.sin(-0.6) * 200 });
+    /* measure the DRAWN laser rather than a pixel: wrap the path calls for one
+       drawOrderAndFocus and keep the longest segment that starts at the muzzle. */
+    const reach = () => {
+      const mo = muzzleOff(u), c = unitRenderPos(u), ox = c.x + (mo ? mo.x : 0), oy = c.y + (mo ? mo.y : 0);
+      const mt = ctx.moveTo.bind(ctx), lt = ctx.lineTo.bind(ctx);
+      let at = null, best = 0;
+      ctx.moveTo = (x, y) => { at = { x, y }; mt(x, y); };
+      ctx.lineTo = (x, y) => { if (at && Math.hypot(at.x - ox, at.y - oy) < 2) best = Math.max(best, Math.hypot(x - ox, y - oy)); lt(x, y); };
+      try { drawOrderAndFocus(u, true); } finally { ctx.moveTo = mt; ctx.lineTo = lt; }
+      return best;
+    };
+    u.slingArm = false; const open = reach();
+    u.slingArm = true; const armed = reach();
+    u.slingArm = false;
+    return { open: +open.toFixed(1), armed: +armed.toFixed(1), hex: +(HEXR * 1.55).toFixed(1) };
+  });
+  assert.ok(stub.armed > 0, 'an armed trooper must still draw SOME laser -- the stub is how the muzzle flip stays readable');
+  assert.ok(Math.abs(stub.armed - stub.hex) < 2, `the armed laser is one hex long: ${stub.armed} against ${stub.hex}`);
+  assert.ok(stub.open > stub.hex * 2, `and an un-armed trooper still gets the full thread: ${stub.open}`);
+
+  // --- 10. the muzzle port holds its last clear facet instead of flipping into the wall ---
+  const port = await page.evaluate(() => {
+    const mine = units.findIndex(u => u.alive && u.team === 0), u = units[mine];
+    const nb = (adj[u.hex] || []).find(h => h >= 0 && !unitAt(h));
+    cells[nb].wall = true; cells[nb].hard = false; cells[nb].wtype = 0; cells[nb].dmg = 0;
+    _wallGen = (typeof _wallGen === 'number' ? _wallGen + 1 : 1);
+    const off = bodyPortConfig(u.type).blackFacet, base = hexAngle(u.hex, nb);
+    delete u._portHold;
+    let rawBlocked = 0, heldBlocked = 0;
+    for (let k = -9; k <= 9; k++) {                       // a 7.5-degree sweep straight across the wall's bearing
+      const a = base + k * (Math.PI / 24), f = facingFacet(a);
+      if (facetWallBlocked(u.hex, f + portSlideWant(u, off, a))) rawBlocked++;
+      if (facetWallBlocked(u.hex, f + portWantHeld(u, off, a))) heldBlocked++;
+    }
+    return { rawBlocked, heldBlocked, steps: 19 };
+  });
+  assert.ok(port.rawBlocked > 0, 'fixture: the raw slide must actually put the barrel in the wall, or this proves nothing');
+  assert.equal(port.heldBlocked, 0,
+    `sweeping across a wall must never leave the port in it -- raw ${port.rawBlocked}/${port.steps} blocked, held ${port.heldBlocked} (Ian: "it currently flips as soon as it reaches the wall, only to be shooting into the other side of the wall")`);
+
   assertNoPageErrors(errors);
   console.log('ok  turn-based AI (peaks, focus fire, threat, objective, tiers) + ring manual fire and its band');
 }))().catch(error => { console.error(error); process.exit(1); });

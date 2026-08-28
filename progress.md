@@ -5440,3 +5440,39 @@ all.
 `drawLane` also seeds `_selLaneSet` (the amber LOS hover tint) and `_laneMemo`. The
 first goes empty, which is correct — no lane info while blind — and the second has no
 readers anywhere. Pinned in `tools/test-tb-ai.js`: idle keeps the lane, armed loses it.
+
+## A hex of laser, and the barrel stops flinching (2026-08-28)
+
+Two follow-ups on armed manual fire.
+
+**The stub.** *"maybe a short red laser, the length of a hex so the user can see when
+the muzzle flips"* — armed now draws exactly one hex of thread from the port instead of
+none. The full-length beam is what makes a lane free to check and it stays gone, along
+with the cone and the peek edges; what comes back is only enough to read the BARREL:
+which port is live and where it points. Same ray, same wall cut, so it can never say
+something the round would not.
+
+**The flip was firing into the wall it was clearing.** Ian: *"the muzzle auto flips way
+too soon. it currently flips as soon as it reaches the wall, only to be shooting into
+the other side of the wall."* The culprit is `wallSlideTarget`'s zero case — the moment
+a wall's bearing rounds to dead-ahead, the port jumps to `-bezel`, the far shoulder.
+That is right for a wall you are sliding ALONG and wrong for one you are pointed AT:
+moving the barrel to the other shoulder does not clear a wall directly in front, so the
+flip bought nothing and cost the shot, twice per wall, mid-sweep.
+
+`portWantHeld` takes the raw slide only when it is actually clear. While it is not, the
+port **stays on the physical rim facet it last had a clear line from**, and releases the
+moment the sweep brings up a clear one on either side — which is Ian's own wording:
+clamp the last shootable angle until the sweep reaches a shootable one. Latched as an
+ABSOLUTE facet, not an offset from the facing, because the whole point is that the
+muzzle holds still while your aim moves. Keyed on hex + `_wallGen` + which port, so a
+step, a shot-out barrier, or the other barrel each start fresh; dropped past 3 facets,
+since a barrel 90 degrees off the nose is no longer this trooper's aim.
+
+Measured, 19 steps of a 7.5-degree sweep straight across a wall's bearing: the raw
+slide leaves the barrel **in the wall on 7 of 19** angles — and the trace shows the
+exact reported shape, `-1x` into the wall, then a flip to `1x` into the other side of
+the same wall, for four consecutive steps. Held: **0 of 19**, with one genuine crossing
+once the far side was actually clear. Both numbers are pinned in `tools/test-tb-ai.js`,
+along with a check that measures the DRAWN laser (wrapping the path calls for one
+`drawOrderAndFocus`) rather than probing pixels, which the easing camera makes a lie.
