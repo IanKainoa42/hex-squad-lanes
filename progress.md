@@ -5283,3 +5283,70 @@ team, and the alternative is giving "come to me" a colour that is not you.
 
 Verified in the browser — all five states forced and photographed, plus HOLD present with
 Teammates→Hold. 52/52 unit, smoke 6/6, trio byte-identical. Local only, no build bump.
+
+## The chess bot learns to play, and FIRE joins the ring (2026-08-27)
+
+Ian, in one sitting: *"turn based ai teams suck, the difficulty level is way different than
+when they are on real time"*, then *"im still not able to fire when i want, and for those
+situations id like to manually slingshot and activate it with long press menu"*, then *"i want
+to see like an actual rubberband liek mechanism on the troopers bezel where he is firing from
+and the laser should not be there"*.
+
+**Difficulty did not exist in chess mode.** The AI skill row was hidden under `mode:'turns'`,
+and correctly so on its own terms — every lever in `AI_SKILL` is milliseconds and orders per
+tick, quantities a discrete turn has none of. But the consequence was that all three buttons,
+in every turn-based match ever played, ran one fixed script. `TB_AI_SKILL` is the turn-based
+half of that table: `focus` (which enemy), `threat` (which ground), `standoff` (what range).
+Recruit is all zeros **on purpose** — at zero every term below collapses to the pre-today bot
+exactly, so the easy tier is the old behaviour rather than a new guess, and there is no legacy
+branch to keep alive beside the new one.
+
+Four things the bot now does that it did not:
+
+| | before | now |
+|---|---|---|
+| target | nearest completed lane (`1000-dist`) | finish the broken one; weigh the bite and the gun |
+| ground | shot / range / cover / centre | ...minus what a known enemy already covers |
+| range | hand table: sniper 5, rifle 3 | `AIM_PRECISION`'s own peak: 8 and 5 |
+| objective | nothing at all | wants the flag, runs it in, hunts the runner |
+
+The standoff table is the quiet one. It read sniper 5 / rifle 3 / burst 3 / SMG 2 / shield 1
+against real peaks of 8 / 5 / 4 / 3 / 3, so every class was walking to a range where it shoots
+**worse** — the rifle by two hexes, the sniper by three — and it stayed wrong straight through
+the 2026-08-18 pass that moved those peaks on the stated rule that each class stands at its
+own. `tbAiPeakRange` reads the live curve, so a re-tune or a STATPAT edit moves the AI with it.
+
+The threat term is the one that answers Ian's comparison directly. Every term the move scorer
+had answered *what can I do from here*; none answered *what can be done to me there* — and the
+enemy seat moves next, so walking into a lane it already covers hands over a free shot. Cost
+is split on whether the hex shoots back: standing in a lane you can answer from is a trade
+(-18), standing in one you cannot is the blunder (-62).
+
+Measured, both seats AI, 50 turns, 3 maps: recruit 1.3 troopers down and 2.0 plate damage;
+veteran **2.7 down and 5.7 plate**, with more shots taken (9.0 v 6.7) and a closer fight
+(5.0 v 5.7 hexes). Deliberately not a win-rate over whole matches — nothing here is seeded
+and `newGame` rerolls the map every trial, so that number would measure the board.
+
+**FIRE.** Tapping an enemy asks `tbCanExecuteShoot`, which needs a candidate — seen, in range
+— so the shot you want at fog, at a wall you mean to open, or past the edge of what your squad
+currently holds had no gesture at all and died in silence. The ring's top cell (HOLD's, which
+turn-based never uses — a chess trooper neither drifts nor loses its aim between turns) arms
+the slingshot on that trooper; the next pull-back off his body fires down the lane you pulled
+against, with no target involved. It **arms** rather than fires because the finger that picked
+the cell is the finger that would have to pull. `tbExecuteSlingshot` picked up the same
+`tbActionActorLegal` authority every other turn action carries and a `tbsling` wire action, so
+a guest can use it too; `slingArm` rides the guest's snapshot rebuild the way `_vis` does.
+
+**The band.** Two crimson lines from real rim facet points — `subRimPt`, the same vertex table
+the 24 body shards are cut from — back to a pouch, and the red laser stands down while it is
+out (two lines from one muzzle pointing two ways is what it looked like otherwise). The drawn
+stretch is capped and sublinear: it says which way, never how hard, because nothing about this
+shot scales with the pull. `SLING_PULL_MIN` is now the single number that decides what counts
+as a pull, and it had to be: the pull branch in `pointermove` returns above the line that
+normally cancels the long-press timer, so the ring bloomed mid-pull and the release committed
+whatever cell the finger had drifted onto — a pull down and right fired SPIN instead of the
+shot. Cancelled at the branch, and the timer itself now refuses while a pull is live.
+
+New regression `tools/test-tb-ai.js` (8 checks: peaks, focus fire, exposure, CTF errand both
+ways, the tier row, the ring cell, off-seat refusal, and AI-vs-AI actually playing itself at
+both ends of the dial). 52/52 unit, smoke green, trio byte-identical. Local only, no bump.
