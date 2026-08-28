@@ -5327,6 +5327,14 @@ veteran **2.7 down and 5.7 plate**, with more shots taken (9.0 v 6.7) and a clos
 (5.0 v 5.7 hexes). Deliberately not a win-rate over whole matches — nothing here is seeded
 and `newGame` rerolls the map every trial, so that number would measure the board.
 
+Checked separately in CTF, because that is where the two new terms could have fought: the flag
+gradient pulls toward a centre hex whose approaches `ensureFlagReachable` deliberately clears,
+i.e. maximally exposed ground, and a veteran that refuses to close on the flag would read as
+exactly the thing being fixed. It does not — both tiers capture, and veteran moved *more*
+(61.5 v 46.0) while its matches resolved sooner. First pass at this reported `score 0/0` for
+every run and looked like "the AI never captures": the probe was reading `S.score`, and
+`ctfAward` writes `ctf.score`/`ctf.captures`. The instrument was wrong, not the game.
+
 **FIRE.** Tapping an enemy asks `tbCanExecuteShoot`, which needs a candidate — seen, in range
 — so the shot you want at fog, at a wall you mean to open, or past the edge of what your squad
 currently holds had no gesture at all and died in silence. The ring's top cell (HOLD's, which
