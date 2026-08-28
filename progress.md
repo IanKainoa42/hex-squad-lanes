@@ -5367,3 +5367,54 @@ guest never runs `tbBeginTurn`, so the seat change is the only turn boundary it 
 New regression `tools/test-tb-ai.js` (8 checks: peaks, focus fire, exposure, CTF errand both
 ways, the tier row, the ring cell, off-seat refusal, and AI-vs-AI actually playing itself at
 both ends of the dial). 52/52 unit, smoke green, trio byte-identical. Local only, no bump.
+
+## Arming means going blind, and the platoon arrives (2026-08-27)
+
+Three asks against the manual-fire work from earlier today, plus a mode.
+
+**The laser is off the moment FIRE is armed** — Ian: *"the fire command should not
+show laser, to make it harder"*. It was only suppressed mid-pull; now `slingLaserOff`
+covers the armed state too. Arming is opting out of the sight: the thin red thread is
+what makes a lane free to check, so a manual shot that keeps it is a manual shot with
+training wheels. That left the armed state with no board signal at all, so the core
+takes it — crimson `RING_FIRE`, steady, the same channel every other posture already
+speaks through. You can see that he is ready; you cannot see where he is pointed.
+
+**The band is one strand off the muzzle port** — *"even cleaner could be like a single
+line from the muzzle port and u pull it back like a broken rubber band"*. It replaces
+the two-horn fork strung across the shoulders, which had to guess where the bezel was.
+`muzzleOffForPort` is not a guess: it returns the exact rim point the round leaves by,
+bent barrel and all. Tapered rather than stroked — fat at the anchor, pinched at the
+finger — because a taper says *stretched* without adding light, which a brighter line
+would. Still capped and sublinear: it says which way, never how hard.
+
+**10v10, free** — *"for a free 1v1 10 vs 10 mode needs to happen"*. Twenty bodies is
+exactly the battlefield cap Ian set on 2026-07-30, not a breach of it: `maxSquadSize`
+has always allowed `floor(20/players)`, and the only thing stopping a duel from
+fielding ten was the hard `Math.min(6)` beside it. Moving that ceiling to 10 changes
+precisely one format — 3 teams still solve to 6, 4 to 5, 5 to 4, 6 to 3, 2v2v2 to 2.
+`squadCapLocked` greys the option out everywhere but the duel, and it stays out of
+`PRO_GATES.squad`, so it is free.
+
+The half that was not free was the corner. Placement picks the nearest UNUSED cell in
+the deployment zone and a radius-1 corner holds seven, so the eighth trooper of a
+platoon would have been handed **hex -1** — a unit standing nowhere, with no error
+anywhere. `deployZoneRadius()` switches the zone to radius 2 (19 cells) for squads
+past seven, and the centre steps in from `N-1` to `N-2` by exactly the argument that
+put it at `N-1` in the first place: that is the furthest a complete hexagon of that
+radius presses into a board corner without clipping.
+
+Measured on desktop at twenty bodies in live combat: `draw()` 1.9 → 2.6ms median,
+`updateSim` 0 → 2.2ms. Inside the frame with room, but that is a desktop figure — the
+device is the real test, and 20 troopers is the most this game has ever drawn outside
+a zomboid wave.
+
+New regression `tools/test-platoon.js`: 20 deployed with no bad hex, no duplicate, all
+in zone, none inside a barricade; free; legal in a duel and locked in every other
+format with every other format's cap unchanged; and a live 10v10 that actually takes
+casualties. 52/52 unit, smoke green. Local only, no bump.
+
+**Note for whoever reads this next:** commit `b1eab14` was made by a concurrent agent
+session while this work was still in progress — the content is this work and its
+tests, and it is correct, but the message is not mine and this note is the missing
+half of it.
