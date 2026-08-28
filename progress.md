@@ -5476,3 +5476,55 @@ the same wall, for four consecutive steps. Held: **0 of 19**, with one genuine c
 once the far side was actually clear. Both numbers are pinned in `tools/test-tb-ai.js`,
 along with a check that measures the DRAWN laser (wrapping the path calls for one
 `drawOrderAndFocus`) rather than probing pixels, which the easing camera makes a lie.
+
+## Class movement is baked in, and it runs online now
+
+Ian: "the web build often doesnt default to the class movement patterns as default" →
+"i think its a default baked in from now on".
+
+**It was never a defaulting bug.** Measured on the live `cascadeian` build before touching
+anything: `hsl_exp` held `classMove:true, _cls1:1`, `EXP_DEFAULTS.classMove` was true, and a
+solo match in combat reached 12 destinations — the lattice, working exactly as shipped. The
+same trooper reached 18 (the plain omni ring) in two states: `rt.phase==='setup'`, and any
+session with `mp.active`.
+
+`classMoveOn` carried a flat `!mp.active`. The reason for it was real but narrow: `EXP` is
+per-device `localStorage` and crosses no wire, so two players on ONE build could hold different
+values with nothing to warn them — host-on/guest-off silently refuses a legal-looking free drag,
+host-off/guest-on silently refuses the knight hop the guest was just shown in green, and
+`BUILD_ID` only catches version skew. **Why Ian hit it "often" specifically on the web build:**
+`mpInviteUrl` points every invite at `WEB_PLAY_URL?room=CODE`, and Mac Catalyst has no WebRTC so
+pressing MULTIPLAYER there hands the player to the same page. The web build *is* the multiplayer
+surface, so the one gate that disables class movement was firing most of the time it was used.
+
+**Baking removes the disagreement instead of managing it.** `classMove` joins `EXP_BAKED`, so
+every device forces it true at boot regardless of what any stale `hsl_exp` says, and its
+`EXP_META` row is gone — a baked flag with a live toggle is a switch that lies. Two players on
+the same build now cannot differ; two players on different builds are exactly what `BUILD_ID`
+already exists to warn about. That is the same argument that makes every other baked mechanic
+safe online, so the `!mp.active` term went with it.
+
+**The audit that mattered before removing the gate.** Dropping `!mp.active` makes every *other*
+term in `classMoveOn` newly load-bearing in multiplayer, where none of them had to hold before.
+Checked each: `teleportOn()` reads `settings.mode` and `tbOn()` reads settings — both arrive via
+`mpApply`'s `Object.assign(settings, snap.settings)`; `rt.phase` is synced; and `mustMarch(ui)`
+reads `flag.carrier`, `raid.tokens[].carrier` and `rr`, all three of which ride `mpSnap`
+explicitly (`flag:{hex,carrier,captured}`, `raid:{tokens:[[home,hex,carrier,dropped]],…}`,
+`rr:{offAlliances,…}`). So the predicate evaluates identically on host and guest. Had any of
+those been host-only state, the fix would have reintroduced the exact silent-refusal failure the
+gate was protecting against — see the host-only-state-rides-the-snapshot rule.
+
+`_cls1` stays. It is spent on any device that has one, but `test-storage-integration` asserts the
+single coalesced EXP bootstrap write carries `_cls1:1`, and fresh installs still need the write.
+
+`tools/test-class-movement.js` gains two sections, and **both were proved load-bearing by
+reverting the source and watching them fail**: a multiplayer section asserting `classMoveOn()` is
+true *and* that a sniper still reaches the rook's 4 with `mp.active` set (a predicate that says
+yes while the lattice quietly does not run is the exact no-op shape this file already guards
+against), and a stale-flag section that reloads with `hsl_exp` seeded to `classMove:false,
+_cls1:1` — the real population, a device that opted out while it was still a toggle, where the
+spent sentinel cannot help and only the bake can. Its `baked` assertion flipped from `false` to
+`true`. CLAUDE.md's `EXP_META` list was stale in three ways and is corrected.
+
+Verified: 52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its
+`isPro()` gate. Local only — no build bump, nothing shipped.

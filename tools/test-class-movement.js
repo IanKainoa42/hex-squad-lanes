@@ -333,12 +333,22 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     TUNE.wreckTarget = target;
     start(); rt.phase = 'combat'; rt.running = true; rt.countdownMs = 0;
     out.nextGame = classMoveOn(); out.nextGameReach = sniperReach();
+    /* MULTIPLAYER RUNS THE LATTICE TOO (2026-08-28). classMoveOn used to carry a
+       flat `!mp.active`, so every online match silently fell back to the plain
+       omni ring -- and because invite links point at WEB_PLAY_URL?room=CODE and
+       Catalyst multiplayer hands off to the same page, the web build was where
+       players met that fallback most. Assert BEHAVIOUR, not just the predicate:
+       a sniper must still reach the rook's 4 with mp.active set, or the gate has
+       simply moved somewhere further down. */
+    mp.active = true;
+    out.mpOn = classMoveOn(); out.mpReach = sniperReach();
+    mp.active = false;
     const raw = JSON.parse(localStorage.getItem('hsl_exp') || '{}');
     out.stored = raw.classMove; out.migrated = raw._cls1;
     return out;
   });
   assert.equal(shipped.defaultFlag, true, 'EXP_DEFAULTS.classMove must ship true — class movement graduated 2026-08-26');
-  assert.equal(shipped.baked, false, 'classMove stays out of EXP_BAKED: default-on, but still panel-toggleable');
+  assert.equal(shipped.baked, true, 'classMove must be in EXP_BAKED — it graduated 2026-08-28, and the bake is what makes it safe online: a flag every device forces true cannot differ between host and guest');
   assert.equal(shipped.boot, true, 'a fresh install booted without class movement');
   assert.equal(shipped.stored, true, 'the bootstrap wrote classMove:false into hsl_exp on a fresh install');
   assert.equal(shipped.migrated, 1, 'the _cls1 one-time migration never ran — a stored classMove:false from b312 would beat the new default and the flip ships as a silent no-op');
@@ -348,6 +358,44 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(shipped.matchOver, true, `fixture is wrong: the default-build match never finished (${shipped.ticks} ticks)`);
   assert.equal(shipped.afterGame, true, 'class movement switched itself off over the course of a match');
   assert.equal(shipped.nextGame, true, 'class movement was off for the match after a completed game');
+  assert.equal(shipped.mpOn, true, 'class movement is still gated off in multiplayer — the !mp.active term was removed 2026-08-28 when the flag was baked');
+  assert.equal(shipped.mpReach, 4, `multiplayer: sniper reached ${shipped.mpReach}, expected the rook's 4 — the predicate says on but the lattice is not running online`);
+
+  /* --- 7. A STALE SAVED `false` MUST LOSE TO THE BAKE ---
+     This is the whole point of EXP_BAKED and the one thing the section above
+     cannot see: it boots a clean install, where the default and the _cls1
+     sentinel would both have produced `true` anyway. The population that
+     actually matters is the device that opened the Experiments panel and turned
+     class movement OFF while it was still a toggle. That device carries
+     classMove:false AND _cls1:1, so the one-time migration is spent and will
+     not rescue it -- only the bake will. Seed exactly that state and reload. */
+  await page.addInitScript(() => {
+    localStorage.setItem('hsl_exp', JSON.stringify({
+      glRender: true, shapeSheet: false, slingshotAim: false, shardArmor: true,
+      triShapes: true, varSize: true, wedgeCover: true, shieldWall: true,
+      freeAim: true, liveArmor: true, hingeArmor: true, perfHud: false,
+      classMove: false, _gl1: 1, _cls1: 1, _lar1: 1
+    }));
+  });
+  await page.reload({ waitUntil: 'load' });
+  const stale = await page.evaluate(() => {
+    TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;
+    settings.format = '1v1'; settings.squad = 'custom';
+    settings.customSquad = ['sniper', 'rifle', 'shotgun', 'shield', 'burst', 'rifle'];
+    settings.objective = 'tdm'; settings.mode = 'teleport'; settings.walls = 'sparse';
+    settings.seats = [false, true, true, true, true, true];
+    mp.active = false; newGame(); cullLobbyDummies(); setScreen('battle');
+    rt.phase = 'combat'; rt.running = false;
+    return {
+      flag: EXP.classMove,
+      on: classMoveOn(),
+      panelRow: EXP_META.some(r => r[0] === 'classMove'),
+      rewritten: (JSON.parse(localStorage.getItem('hsl_exp') || '{}')).classMove
+    };
+  });
+  assert.equal(stale.flag, true, 'a device that had toggled class movement OFF came back with it still off — EXP_BAKED is not forcing the flag');
+  assert.equal(stale.on, true, 'the baked flag is true but classMoveOn still refuses on a previously-opted-out device');
+  assert.equal(stale.panelRow, false, 'classMove still has an Experiments row — a baked flag with a live toggle is a switch that lies');
   assert.equal(shipped.nextGameReach, 4, `after a game: sniper reached ${shipped.nextGameReach}, so the lattice stopped applying`);
 
   assertNoPageErrors(errors);
