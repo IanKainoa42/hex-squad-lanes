@@ -90,21 +90,36 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   // --- 4. the AI plays the objective: it wants the flag, and it runs one home ---
   const ctf = await boot('ctf').then(() => page.evaluate(() => {
     const ai = units.findIndex(u => u.alive && u.team === 1);
+    const foe = units.findIndex(u => u.alive && u.team === 0);
+    /* Park a KNOWN enemy behind the AI, away from the flag. Without one, `known` is empty,
+       the threat term never fires and this would only ever prove the errand works in a
+       vacuum -- which is exactly the state a fresh corner-deploy board is in. Behind rather
+       than across the approach so the two terms can be checked composing, not fighting. */
+    {
+      const d = dirBetween(flag.hex, units[ai].hex);
+      let h = units[ai].hex;
+      for (let k = 0; k < 3; k++) { const n = hexShift(h, d); if (n >= 0 && cells[n] && !cells[n].wall && !unitAt(n)) h = n; }
+      units[foe].hex = h; occTouch();
+      units[foe].tbSeen = { [allyOf(1)]: h };   // a last-seen ghost: honest intel, no sixth sense
+    }
     tbUpdateIntel();
     const loose = tbAiObjective(ai);
     const before = hexDistance(units[ai].hex, flag.hex);
     const bm = tbAIBestMove(ai);
     const towardFlag = hexDistance(bm.hex, flag.hex);
+    const known = [{ hex: units[foe].hex, team: units[foe].team, type: units[foe].type }];
+    const exposedAtPick = tbAiExposure(bm.hex, known, ai);
     flag.carrier = ai;                                   // now give him the flag
     const goal = ctfGoalHex(units[ai].team, units[ai].hex);
     const carry = tbAiObjective(ai);
     const bm2 = tbAIBestMove(ai);
-    const out = { looseHex: loose && loose.hex, flagHex: flag.hex, before, towardFlag, carryHex: carry && carry.hex, goal, homeBefore: hexDistance(units[ai].hex, goal), homeAfter: hexDistance(bm2.hex, goal) };
+    const out = { looseHex: loose && loose.hex, flagHex: flag.hex, before, towardFlag, exposedAtPick, carryHex: carry && carry.hex, goal, homeBefore: hexDistance(units[ai].hex, goal), homeAfter: hexDistance(bm2.hex, goal) };
     flag.carrier = null;
     return out;
   }));
   assert.equal(ctf.looseHex, ctf.flagHex, 'with the flag loose, the AI\'s errand is the flag hex');
-  assert.ok(ctf.towardFlag <= ctf.before, 'a move that walks AWAY from a loose flag is the old bot');
+  assert.ok(ctf.towardFlag < ctf.before, 'a move that does not CLOSE on a loose flag is the old bot -- `<=` would also pass for standing still, which is what tbAIBestMove returns when nothing scores');
+  assert.ok(Number.isInteger(ctf.exposedAtPick), 'the exposure of the chosen hex must be computable -- the threat term has to be live for this check to mean anything');
   assert.equal(ctf.carryHex, ctf.goal, 'carrying, the errand becomes the enemy base');
   assert.ok(ctf.homeAfter < ctf.homeBefore, 'a carrier must actually run the flag in');
 

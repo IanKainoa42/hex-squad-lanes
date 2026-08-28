@@ -5347,6 +5347,15 @@ normally cancels the long-press timer, so the ring bloomed mid-pull and the rele
 whatever cell the finger had drifted onto — a pull down and right fired SPIN instead of the
 shot. Cancelled at the branch, and the timer itself now refuses while a pull is live.
 
+Three MP details settled while the AI was in hand. `settings` rides `mpSnap` **whole**, so a
+guest's `difficulty` is overwritten by the host's every snapshot — one tier governs the room,
+and this is not the per-device `EXP`-flag divergence shape. The AI dispatch in `tbBeginTurn`
+now refuses on a guest outright: nothing normally brings a peer there, but `tbStallTick`'s 8s
+freeze backstop can force `tbAdvanceTurn` on any device, and that would have had a guest
+mutating `units[]` on its own. And `slingArm` both survives the guest's snapshot rebuild (it
+is a client-only intent, like `_vis`) and expires on the seat change in that snapshot — a
+guest never runs `tbBeginTurn`, so the seat change is the only turn boundary it ever sees.
+
 New regression `tools/test-tb-ai.js` (8 checks: peaks, focus fire, exposure, CTF errand both
 ways, the tier row, the ring cell, off-seat refusal, and AI-vs-AI actually playing itself at
 both ends of the dial). 52/52 unit, smoke green, trio byte-identical. Local only, no bump.
