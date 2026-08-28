@@ -216,27 +216,35 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     const mine = units.findIndex(u => u.alive && u.team === 0);
     const u = units[mine];
     S.sel = mine;
+    /* A CLEAR LANE, ON PURPOSE. The laser is cut by the first wall it meets, and newGame
+       rerolls the map every run -- so measuring its LENGTH against a random board measures
+       the board. Clear three hexes around the trooper and the number means what it says. */
+    for (let h = 0; h < cells.length; h++) if (cells[h].wall && hexDistance(u.hex, h) <= 3) { cells[h].wall = false; cells[h].hard = false; }
+    _wallGen = (typeof _wallGen === 'number' ? _wallGen + 1 : 1);
     const c0 = centers[u.hex];
     orderLook(mine, { x: c0.x + Math.cos(-0.6) * 200, y: c0.y + Math.sin(-0.6) * 200 });
     /* measure the DRAWN laser rather than a pixel: wrap the path calls for one
        drawOrderAndFocus and keep the longest segment that starts at the muzzle. */
+    let dots = 0;
     const reach = () => {
       const mo = muzzleOff(u), c = unitRenderPos(u), ox = c.x + (mo ? mo.x : 0), oy = c.y + (mo ? mo.y : 0);
-      const mt = ctx.moveTo.bind(ctx), lt = ctx.lineTo.bind(ctx);
+      const mt = ctx.moveTo.bind(ctx), lt = ctx.lineTo.bind(ctx), ar = ctx.arc.bind(ctx);
       let at = null, best = 0;
+      dots = 0; ctx.arc = (x, y, r, ...rest) => { if (r < HEXR * .2) dots++; return ar(x, y, r, ...rest); };
       ctx.moveTo = (x, y) => { at = { x, y }; mt(x, y); };
       ctx.lineTo = (x, y) => { if (at && Math.hypot(at.x - ox, at.y - oy) < 2) best = Math.max(best, Math.hypot(x - ox, y - oy)); lt(x, y); };
-      try { drawOrderAndFocus(u, true); } finally { ctx.moveTo = mt; ctx.lineTo = lt; }
+      try { drawOrderAndFocus(u, true); } finally { ctx.moveTo = mt; ctx.lineTo = lt; ctx.arc = ar; }
       return best;
     };
     u.slingArm = false; const open = reach();
     u.slingArm = true; const armed = reach();
     u.slingArm = false;
-    return { open: +open.toFixed(1), armed: +armed.toFixed(1), hex: +(HEXR * 1.55).toFixed(1) };
+    return { open: +open.toFixed(1), armed: +armed.toFixed(1), hex: +(HEXR * 1.55).toFixed(1), dots };
   });
   assert.ok(stub.armed > 0, 'an armed trooper must still draw SOME laser -- the stub is how the muzzle flip stays readable');
   assert.ok(Math.abs(stub.armed - stub.hex) < 2, `the armed laser is one hex long: ${stub.armed} against ${stub.hex}`);
   assert.ok(stub.open > stub.hex * 2, `and an un-armed trooper still gets the full thread: ${stub.open}`);
+  assert.equal(stub.dots, 0, 'the laser ends where it ends -- no bead on the end of it (Ian 2026-08-28: "lose the circle at the end of the laser")');
 
   // --- 10. the muzzle port holds its last clear facet instead of flipping into the wall ---
   const port = await page.evaluate(() => {
