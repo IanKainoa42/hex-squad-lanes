@@ -5528,3 +5528,48 @@ spent sentinel cannot help and only the bake can. Its `baked` assertion flipped 
 
 Verified: 52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its
 `isPro()` gate. Local only — no build bump, nothing shipped.
+
+## 2026-08-28 — Room chat gets a vocabulary: four tabs of eight
+
+Ian asked whether a keyboard could go in the multiplayer chat. It can't, and the reason is the
+one already written next to `QUICK_CHAT`: free text is UGC, and App Store Guideline 1.2 wants a
+filter/report/block story for open chat between strangers that a solo dev has to keep answering
+forever. So the fix is range, not a keyboard — Ian: *"the chat needs to have extra stuff, so you
+can communicate what you're trying to say, since you can't keyboard."*
+
+The nine pills this replaces were **all courtesy** — GG, Thanks, Sorry, Well played, Nice shot.
+The one job a preset list exists to do, getting a squad onto the same page mid-fight, had no
+words for it at all: nothing said where the enemy was, nothing said what you wanted done,
+nothing answered a question. `QUICK_CHAT_TABS` is four buckets of eight, ordered the way a round
+actually goes — ORDERS (what to do), CONTACT (what you see), STATUS (what you are), SOCIAL (the
+handshake). Yes/No/Good/Bad sit in Social because an answer is social before it is tactical.
+Thirty-two lines, still two taps to any of them.
+
+`QUICK_CHAT` is now **derived** from the tabs rather than written twice, and stays a flat array
+of strings, so `sendQuickChat` and `chatReceive` did not change a character — the receive-side
+whitelist that stops a tampered client broadcasting arbitrary text is untouched, and verified
+still refusing both an injection string and free text. A layout can never become a second source
+of truth for the vocabulary, which is the drift that would quietly reopen the hole the list
+exists to close. `QUICK_CHAT_LEGACY` keeps the four reworded b321 phrasings on the whitelist but
+off the buttons: during a TestFlight window two players are routinely on different builds, and
+without it an older peer's `Thanks!` is discarded in silence — the player just sees their friend
+say nothing.
+
+**The tab strip broke the panel and the tests could not see it.** A fixed extra row pushed the
+bottom edge 6px off a landscape phone (844x390, `top:58px`) — the last row of phrases simply
+unreachable, nothing on screen to say why. Found by measuring `getBoundingClientRect().bottom`
+against `innerHeight` at three viewports, not by looking at a desktop window where it fits fine.
+The panel is now a flex column with a `max-height` built on the **worst** of its three tops
+(112px, not the 58px of the breakpoint that failed), and `.chat-log` — which already scrolls —
+is the child that gives, its floor dropped 88px→64px so it can actually yield. Clamping early on
+the short-top layouts costs a few pixels of log; getting the per-breakpoint arithmetic wrong
+costs a button you cannot press.
+
+Parked, not built: Ian's other idea from the same conversation — a long-press signal ring on an
+**empty hex** (ENEMY / WATCH / GO / HELP / FLANK / BACK) for commanding **AI teammates**. It is a
+command system, not comms, and it needs its own gesture pass first: a still finger on empty
+ground already means `orderLook` on release, so the hold and the look would collide.
+
+Verified: 52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its
+`isPro()` gate; panel measured on-screen at 844x390, 390x844 and 1024x768. Local only — no build
+bump, nothing shipped.
