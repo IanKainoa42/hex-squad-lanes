@@ -5682,3 +5682,20 @@ standable and off the target; BACK never moved the squad the wrong way in 9 tria
 
 52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its `isPro()` gate.
 Local only — no build bump, nothing shipped.
+
+## 2026-08-29 — 1.0 submitted for App Review, and builds moved to Xcode Cloud
+
+Hex Squad Tactics **1.0 (build 323) plus the `hexsquad_pro_unlock` IAP are submitted, waiting
+for review, auto-release on approval** — submission `7377bc67`. Pre-flight verified end to end:
+RevenueCat offering→package→product chain live via the public API, IAP READY_TO_SUBMIT with
+price/localization/screenshot, privacy label corrected to declare Purchases, sign-in-required
+flag cleared, app price set free.
+
+The submission surfaced why the App Store lane had never been exercised: **every local archive
+is rejected ITMS-90111 because this Mac runs a macOS beta seed** — TestFlight swallowed 200+
+such builds without a word. Builds now come from Xcode Cloud: `app/ios` is tracked (minus
+`public/` and artifacts), `ci_scripts/ci_post_clone.sh` restores `node_modules` (the RevenueCat
+plugin is a local-path SPM package) and stages `public/` from `app/www`, `capacitor-swift-pm`
+points at an own-account fork (onboarding cannot "connect" repos other orgs own), the workflow
+archives with App Store eligibility, and the build counter lives in ASC → Xcode Cloud →
+Settings → Build Number. `cap sync` reverts the fork URL — re-apply before any cloud build.
