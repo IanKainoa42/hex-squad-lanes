@@ -2,8 +2,14 @@
 .netlify
 .netlify/
 # Local Netlify folder
-app/ios/
 app/node_modules/
+# generated iOS: project tracked for Xcode Cloud, artifacts stay out
+app/ios/App/*.ipa
+app/ios/App/*.dSYM.zip
+app/ios/App/fastlane/
+app/ios/App/metadata/
+app/ios/App/screenshots/
+app/ios/App/report.xml
 .learnings/
 My Workspace/
 *.p8
