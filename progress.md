@@ -5573,3 +5573,62 @@ ground already means `orderLook` on release, so the hold and the look would coll
 Verified: 52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its
 `isPro()` gate; panel measured on-screen at 844x390, 390x844 and 1024x768. Local only — no build
 bump, nothing shipped.
+
+## 2026-08-28 — Signal ring: the same honeycomb, called on ground
+
+Second half of the chat conversation. Ian: *"that's a good idea for AI teammates. It's not a
+good idea for chat."* So the map half of what he originally wanted is a **command system**, not
+comms, and it lives on the long-press over an **empty hex**.
+
+I flagged a collision with `orderLook` and Ian dissolved it: *"that should be fine since i would
+be looking at that spot to tell them where to look right?"* He is right, and it is the argument
+for the gesture rather than against it — a **tap** on empty ground already means "I look there",
+so a **hold** on the same point meaning "the squad does something about there" is the same
+finger saying a bigger version of the same thing. Tap to look, hold to tell. Committing a signal
+deliberately does **not** also turn your own trooper (pointerup returns at the `_ring.press`
+branch before `orderLook`): the one you are holding is yours.
+
+**The real bug was the cancel condition, and it is not the one I first wrote.** My plan was to
+cancel the hold on any pointermove. The aim-drag branch sets `_aimMoved=true` on the *first*
+move that reaches it with **no distance guard** — unlike the unit-drag branch, which has always
+gated on `COMMAND_DRAG_THRESHOLD`. Cancelling on movement would have killed the ring on a 1px
+thumb tremor, and `RING_HOLD_MS` was raised 340→500 *because Ian's finger rests while he
+decides*. That is a gesture that fires almost never, which in this repo reads as "sometimes it
+works", which is a bug report. It cancels on **travel past the same threshold every other drag
+uses** — and `_ringDownPt`, written on every press since the ring shipped and read by nothing,
+is finally load-bearing.
+
+`_ring` grew a `sig` flag rather than a second menu: `ringAim`, `ringSlotAt`, `ringCommit`,
+`ringHitAt` and `ringClose` all read the same object and none of them had to learn what a signal
+is. `drawRing` skips the trooper-liveness checks for a ground-anchored ring (nothing to die
+under it) and keeps the `_geoGen` one (the lattice still slides). `SIG_SLOTS` is its own fixed
+cell map; `SIG_HUE` is one warm signal-white for all six, borrowing **none** of amber/orange/cyan
+— those name eyes/weapon/body *for the trooper under your thumb*, and a signal is not addressed
+to that trooper at all.
+
+**WATCH is live; the other five are cells, not yet behaviours.** It points every non-player-held
+trooper on your squad at the signalled hex with `setFocusHex(...,'user',dir)`, which arms
+`aimHoldMs` **and** the `rfMs` return-fire grace — so the squad holds that bearing for a while
+and still shoots back at whatever finds them. A permanent lock is the `user-aim-is-sticky-forever`
+bug; an untimed hint would be ignored by the next scan tick. Bearing error measured at 0° for
+both troopers.
+
+`sigSquad(team)` takes the team as a **parameter**, caught while wiring multiplayer: `sigTeam()`
+answers "whose squad is this device holding", which is right locally and exactly wrong on the
+host, where it would have pointed the *host's* squad at a guest's hex. The receive clause
+validates `k` against `SIG_SLOTS` and proves `hex` is a real integer index into `cells` before it
+reaches `centers[]` — same discipline as `chatReceive`.
+
+Verified by synthetic pointer events on the live canvas, all asserted: the hold arms and opens on
+the right hex · a 6px tremor does **not** cancel · a drag past threshold does · a quick tap still
+runs `orderLook` and opens nothing · sweeping onto the cell arms it, release commits, and the
+whole squad's `focus` lands on the signalled hex with the player's own trooper untouched. The
+client→board mapping was solved numerically from probes rather than assumed — `xy()` is
+camera-bound and a hand-written inverse silently missed every cell.
+
+`test-muzzle-port-wall` failed once on its **fixture** assertion (`'TAKE' !== 'WALL'` — the ray
+did not happen to end in a barricade) and passed 3/3 on re-run plus the full check after: the
+map-lottery flake this repo already knows about, not this change.
+
+52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its `isPro()` gate.
+Local only — no build bump, nothing shipped.
