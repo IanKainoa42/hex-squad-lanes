@@ -5632,3 +5632,53 @@ map-lottery flake this repo already knows about, not this change.
 
 52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its `isPro()` gate.
 Local only — no build bump, nothing shipped.
+
+## 2026-08-28 — The other four signals, and why HELP is a hole
+
+WATCH shipped in `a97a51a`; ENEMY, GO, FLANK and BACK join it. **HELP is deliberately absent.**
+On a ring anchored to GROUND it can only mean "converge on that hex and fight", which is GO plus
+ENEMY — and this project has already paid twice for a button that duplicated another one (GUARD
+folded into HOLD, REGROUP folded into ON ME). Its cell stays reserved in `SIG_SLOTS` so adding it
+later moves nothing already under the player's thumb. Ian's call.
+
+**ENEMY rides the noise pipeline, and that is the line that keeps it honest.** It writes
+`noiseHex`/`noiseMs`, so the squad turns and stops being `cold` (noise feeds `vigilMs`, so
+reactions sharpen) while acquiring **nothing** they have not seen down their own cone. Pointing at
+fog and being believed is the whole value of the call; being granted a kill through it would be a
+cheat — see no-sixth-sense-spotting. It keeps the noise path's three exemptions verbatim: never
+steal a hand-set aim, never drag a trooper off something it can see, never outrank being shot at.
+Asserted: bearing delivered, `seen` set unchanged, hand-aimed troopers untouched.
+
+**GO/FLANK/BACK are built on `doRally`, not `setMoveOrder`** — deliberately. `setMoveOrder` takes
+a one-shot path it can refuse in silence (setmoveorder-refusals-are-silent); `rallyHex` is an
+*intent* the mover keeps pursuing, and it comes with the rgHold and objective-errand exemptions
+ON ME already respects. `doRally` gained a `targetHex` and a `skipHeld`.
+
+Three bugs the first pass shipped, all caught by asserting the property rather than that the
+call ran:
+
+1. **GO marched the player's own trooper.** `sigSquad` excludes player-held units, but `doRally`
+   iterates the whole team off `units` and never saw that list — the feet half of
+   selected-trooper-is-the-players. `skipHeld` fixes it; ON ME passes nothing and is unchanged.
+2. **FLANK fell back onto the target hex** when both perpendiculars were blocked, which silently
+   turns FLANK into GO. The player would press it, watch the squad walk up the middle, and
+   conclude the button is broken rather than that no flank existed. It refuses out loud now.
+3. **BACK could march the squad sideways and call it a retreat.** With the squad against a board
+   edge the computed away-point falls off the map and snaps to a hex no farther from the threat.
+   It now proves the destination is strictly farther than the squad currently is, or refuses.
+   Swept across every 7th hex on the board: 8 worked, 1 refused, **0 wrong-direction**.
+
+Also fixed: a signalled rally announced itself as "regroups to the centre", which is neither
+where it goes nor what it is. The event feed is the only place a squad-wide order explains
+itself, so it says "on that position" now.
+
+Every derived destination goes through `sigStand`, which snaps to the nearest hex a body can
+actually occupy and abandons past 3 — a computed point is not a walkable one
+(snapshot-before-carve-and-radius-vs-reachability).
+
+Verified live: the ring opens with all five cells and the reserved sixth empty; the setup-phase
+gate refuses to open it at all; GO skips the held trooper and names the position; FLANK lands
+standable and off the target; BACK never moved the squad the wrong way in 9 trials.
+
+52/52 unit, smoke green, trio byte-identical, `lanes.html` differing only by its `isPro()` gate.
+Local only — no build bump, nothing shipped.

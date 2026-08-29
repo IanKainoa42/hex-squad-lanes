@@ -3060,7 +3060,7 @@ function sigSquad(team){const t=team!=null?team:sigTeam();if(t==null)return[];co
   units.forEach((u,i)=>{if(u.alive&&u.team===t&&!u.horde&&!u.dummy&&!playerHeld(u,i))out.push(i);});return out;}   /* PLAYER-HELD TROOPERS ARE EXCLUDED, not merely deprioritised: the one you are holding is the one you are commanding by hand this instant, and a squad call that yanks its aim would be the reflex-steals-your-aim bug wearing a new hat. Everyone else is who a signal is for. */
 function sigActionsFor(hex){if(!S||S.over||tbOn()||rt.phase==='setup')return[];   /* nothing to signal about while you are still placing bodies -- and deployment already owns the tap on an empty hex, so the hold there would be arming a menu on top of a live placement gesture */   /* real-time only, same reasoning orderRally carries: in turn-based every hex is paid for out of one seat's turn, so a squad-wide call would silently spend the round */
   if(hex<0||!cells[hex]||!sigSquad().length)return[];
-  return[{k:'watch',lbl:'WATCH',col:SIG_HUE,run:()=>orderSignal('watch',hex)}];}
+  return['watch','enemy','go','flank','back'].map(k=>({k,lbl:k.toUpperCase(),col:SIG_HUE,run:()=>orderSignal(k,hex)}));}   /* FIVE, NOT THE SIX IAN LISTED. HELP is the one left out and it is a deliberate hole, not an oversight: on a ring anchored to GROUND it can only mean "converge on that hex and fight", which is GO plus ENEMY, and this project has already paid for a button that duplicated another one (GUARD/HOLD, then REGROUP/ON ME -- both eventually merged). Its cell stays reserved in SIG_SLOTS so adding it later moves nothing that is already under the player's thumb. */
 function sigRingOpen(hex){const acts=sigActionsFor(hex);if(!acts.length)return false;const c=centers[hex];if(!c)return false;
   const R=ringBtnR();
   _ring={sig:true,ui:-1,hex,gen:_geoGen,cx:c.x,cy:c.y,sel:-1,selT0:0,press:true,acts:acts.map(a=>{const slot=SIG_SLOTS[a.k]||[0,-1],p=ringSlotXY(c,slot);return{...a,slot,x:p.x,y:p.y,r:R};}),t0:performance.now()};   /* same shape as ringOpen's _ring on purpose -- ringAim, ringSlotAt, ringCommit, ringHitAt and ringClose all read this object and none of them needed to learn about signals */
@@ -4039,18 +4039,20 @@ function doRegroupHold(ui){const u=units[ui];if(!u||!u.alive||u.horde)return;u.r
   lastEvent=`${COLORS[u.team].n} ${WEAP[u.type].label} ${u.rgHold?'holds this position and this lane.':'stands down — free to regroup and look around again.'}`;renderStatus();_forceDraw=true;}
 function rallyBudgetMs(d){return Math.round(8000+Math.max(0,d)*(tempoMs()*1.9));}   /* HOW LONG THE CALL STANDS, priced from the actual walk: a march step is tempoMs and a trooper re-decides between 2-hex legs, so ~1.9 steps of budget per hex of gap plus a settle allowance. A flat number cannot work here -- 25s looked fine and silently expired 4 hexes short of the rally point, which reads as "REGROUP only half works". It still clears the instant a trooper reaches the band, and any direct order cancels it, so the budget is only ever a backstop against a rally nobody can complete. */
 function rallyCount(team){let n=0;for(const u of units)if(u&&u.alive&&!u.horde&&u.team===team&&(u.rallyMs||0)>0)n++;return n;}
-function doRally(team,anchorUi){if(team==null||!S||S.over)return;
+function doRally(team,anchorUi,targetHex,skipHeld){if(team==null||!S||S.over)return;
   let target;
-  if(anchorUi!=null&&units[anchorUi]&&units[anchorUi].alive)target=units[anchorUi].hex;   /* ON ME: the caller IS the rally point */
+  if(targetHex!=null&&targetHex>=0&&cells[targetHex]){target=targetHex;anchorUi=null;}   /* A SIGNALLED DESTINATION, added for the signal ring. Everything below -- the rgHold and objErrand exemptions, rallyBudgetMs, the rgQuiet reset, the event line -- is exactly what ON ME already does, and a signal wants all of it. Building GO on setMoveOrder instead would have meant a one-shot path that setMoveOrder can refuse in silence (see setmoveorder-refusals-are-silent); a rallyHex is an INTENT the mover pursues, and the squad keeps trying. */
+  else   if(anchorUi!=null&&units[anchorUi]&&units[anchorUi].alive)target=units[anchorUi].hex;   /* ON ME: the caller IS the rally point */
   else{let sx=0,sy=0,n=0;for(const u of units){if(!u||!u.alive||u.horde||u.team!==team)continue;const c=centers[u.hex];if(!c)continue;sx+=c.x;sy+=c.y;n++;}if(!n)return;target=nearestHex(sx/n,sy/n);anchorUi=null;}   /* REGROUP: the squad's own centre of mass -- "a central location" is the middle of where the squad actually IS, not the middle of the map, so nobody is asked to walk across the arena to meet at a hex that means nothing */
   if(target==null||target<0)return;
   let called=0,held=0;
   for(let i=0;i<units.length;i++){const u=units[i];
     if(!u||!u.alive||u.horde||u.team!==team)continue;
     if(i===anchorUi){u.rallyHex=null;u.rallyMs=0;continue;}                       /* the anchor stands still -- it is the thing being rallied ON */
+    if(skipHeld&&playerHeld(u,i)){held++;continue;}   /* A SIGNAL ADDRESSES THE AI TEAMMATES, NOT THE BODY IN YOUR HAND. sigSquad already excludes player-held troopers, but doRally iterates the whole team off `units` and would happily march the one you were holding -- the feet half of selected-trooper-is-the-players, and exactly the surprise that rule exists to prevent. ON ME passes nothing here and is unchanged. */
     if(u.rgHold||objErrand(i)){held++;continue;}                                  /* HOLD MEANS HOLD, even against a squad-wide call (a sniper you pinned to a perch does not abandon it), and a carrier is already marching its own errand */
     u.rallyHex=target;u.rallyAnchor=(anchorUi!=null?anchorUi:-1);u.rallyMs=rallyBudgetMs(hexDistance(u.hex,target));u.rgHoldMs=0;u.rgQuietMs=1e9;u.rgCd=0;called++;}   /* rallyAnchor makes ON ME a FOLLOW (Ian 2026-08-23: "on me command should be follow me too") -- the destination is re-read off the caller every decision tick below instead of being frozen at the hex he happened to be standing on when he called. REGROUP (anchorUi null) keeps its fixed centre-of-mass point, which is the whole difference between the two. */   /* clearing rgHoldMs and maxing the quiet clock is what makes this IMMEDIATE: an explicit call supersedes the post-order stand-down and skips the settle wait that automatic drift has to serve */
-  const who=anchorUi!=null?`on ${WEAP[units[anchorUi].type].label}`:'to the centre';
+  const who=anchorUi!=null?`on ${WEAP[units[anchorUi].type].label}`:(targetHex!=null?'on that position':'to the centre');   /* a signalled rally is not a regroup and must not say it is -- the event feed is the only place a squad-wide order explains itself */
   lastEvent=called?`${COLORS[team].n} regroups ${who} — ${called} trooper${called===1?'':'s'} moving${held?`, ${held} holding position`:''}.`
                   :(held?`${COLORS[team].n} squad is holding position — nobody to regroup.`:`${COLORS[team].n} squad is already together.`);
   renderStatus();draw();}
@@ -4147,15 +4149,41 @@ function drawSigFx(){if(!sigFx.length)return;const now=gnow();
     const R=HEXR*(.52+.46*pop);
     ctx.beginPath();for(let k=0;k<6;k++){const px=c.x+R*HEX_COS[k],py=c.y+R*HEX_SIN[k];k?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.closePath();ctx.stroke();
     ctx.restore();}}   /* OUTLINE ONLY -- no fill, no shadowBlur (never inside a per-mark loop), and intensity animated ACROSS the lifetime as pop -> hold -> fade rather than oscillating per frame, which reads as strobing. The board's standing direction is quiet and glanceable; a call-out should be a mark you can find, not a light source. */
+function sigStand(h,from){if(h==null||h<0||!cells[h])return -1;if(canStand(h))return h;
+  let best=-1,bd=1e9;for(let i=0;i<cells.length;i++){if(!canStand(i))continue;const d=hexDistance(i,h);if(d<bd||(d===bd&&from!=null&&hexDistance(i,from)<hexDistance(best,from))){bd=d;best=i;}}
+  return bd<=3?best:-1;}   /* A COMPUTED POINT IS NOT A WALKABLE ONE (see snapshot-before-carve-and-radius-vs-reachability). FLANK and BACK both derive a destination from vector arithmetic, which lands in walls, in the fallen ring, and on top of other troopers as a matter of course -- so every derived target is snapped to the nearest hex a body can actually occupy, and abandoned entirely past 3 hexes rather than marching the squad somewhere meaningless. */
 function orderSignal(k,hex){if(!S||S.over||tbOn())return;if(!SIG_SLOTS[k]||hex<0||!cells[hex])return;
   if(mp.active&&!mp.isHost){mpSendInput({action:'signal',k,hex});sigFxPush(k,hex);return;}   /* the joiner paints its OWN mark immediately and lets the host do the actual commanding -- the mark is feedback that the call was made, and making the player wait a round-trip to see their own signal is how a gesture starts feeling broken on a bad connection */
   doSignal(k,hex);}
 function doSignal(k,hex,team){if(!SIG_SLOTS[k]||hex<0||!cells[hex])return;const squad=sigSquad(team);if(!squad.length)return;
   sigFxPush(k,hex);const tc=centers[hex];if(!tc)return;
+  const tm=(team!=null?team:units[squad[0]].team);   /* `team` is the wire's word for it and may be absent on the local path; sigSquad has already resolved the real one, so read it back off the squad rather than shadowing the parameter */
+  let sx=0,sy=0;for(const ui of squad){const c=centers[units[ui].hex];if(c){sx+=c.x;sy+=c.y;}}
+  const cen={x:sx/squad.length,y:sy/squad.length};   /* the squad's own centre of mass, which is what FLANK and BACK are measured FROM -- a signal says where, the squad's current shape says which way that is */
   if(k==='watch'){for(const ui of squad){const u=units[ui],c=u&&centers[u.hex];if(!u||!u.alive||!c)continue;
     const dir=aimDirFromVector(tc.x-c.x,tc.y-c.y);
     if(EXP.freeAim)u.aimA=Math.atan2(tc.y-c.y,tc.x-c.x);else u.aimA=null;   /* the same free-aim/snapped split orderLook makes; deriving facing back from the focus hex alone collapses whole 60-degree arcs onto side facings */
-    setFocusHex(ui,hex,'user',dir);}}   /* SOURCE 'user', WHICH IS THE POINT: it arms aimHoldMs (~coverHoldS) and the rfMs return-fire grace, so the squad holds that bearing for a while and STILL shoots back at whatever finds them. A permanent lock is the bug in user-aim-is-sticky-forever; an untimed hint would be ignored by the next scan tick. WATCH is a posture with a shelf life. */
+    setFocusHex(ui,hex,'user',dir);}
+    lastEvent=`${COLORS[tm].n} watches ${squad.length===1?'that lane':'that lane — '+squad.length+' troopers'}.`;renderStatus();}
+  else if(k==='enemy'){let told=0;
+    for(const ui of squad){const u=units[ui];if(!u||!u.alive)continue;
+      if(u.focusSource==='user'||u.watch!=null||(u.underFireMs||0)>0)continue;   /* THE EXACT THREE EXEMPTIONS THE NOISE PIPELINE ALREADY KEEPS: never steal a hand-set aim, never drag a trooper off something it can actually see, never outrank being shot at for real. A call-out is information, and information loses to contact. */
+      u.noiseHex=hex;u.noiseMs=Math.max(0,TUNE.noiseHoldS??4)*1000;told++;}
+    lastEvent=told?`${COLORS[tm].n} — contact called, ${told} trooper${told===1?'':'s'} turning.`:`${COLORS[tm].n} — contact called, everyone already engaged.`;renderStatus();}   /* ENEMY RIDES THE NOISE PIPELINE ON PURPOSE, and this is the line that keeps the game honest: it hands over a BEARING, never a target. The squad turns and gets vigilant (noiseMs feeds vigilMs, so they stop being `cold` and react faster) but they acquire nothing they have not seen down their own cone -- see no-sixth-sense-spotting. Pointing at fog and being believed is the whole value of the call; being granted a kill through it would be a cheat. */
+  else if(k==='go'){doRally(tm,null,hex,true);}   /* the plain one: everybody to that hex, on the rally machine, with HOLD and objective errands exempt exactly as ON ME leaves them */
+  else if(k==='flank'){
+    const vx=tc.x-cen.x,vy=tc.y-cen.y,L=Math.hypot(vx,vy)||1,off=HEXR*2.6;
+    const cands=[{x:tc.x-vy/L*off,y:tc.y+vx/L*off},{x:tc.x+vy/L*off,y:tc.y-vx/L*off}];   /* both perpendiculars off the approach line -- the two ways round */
+    let dest=-1;for(const q of cands){const h2=sigStand(nearestHex(q.x,q.y),hex);if(h2>=0){dest=h2;break;}}
+    if(dest>=0&&dest!==hex)doRally(tm,null,dest,true);else dest=-1;   /* NO FALLBACK ONTO THE TARGET HEX. Collapsing a failed flank into "walk at it" silently turns this button into GO -- the player presses FLANK, watches the squad march straight up the middle, and reasonably concludes the command is broken rather than that no flank existed. Refusing out loud is the honest answer. */
+    lastEvent=dest>=0?`${COLORS[tm].n} swings wide on that position.`:`${COLORS[tm].n} — no way round that.`;renderStatus();}   /* SAYS SO WHEN IT CANNOT. A squad-wide order that quietly evaporates is the failure mode this repo keeps re-learning; if both flanks are walled the call reports it rather than looking ignored. */
+  else if(k==='back'){
+    const vx=cen.x-tc.x,vy=cen.y-tc.y,L=Math.hypot(vx,vy)||1,away=HEXR*3.2;
+    let dest=sigStand(nearestHex(cen.x+vx/L*away,cen.y+vy/L*away),null);
+    const nowD=squad.reduce((a2,ui)=>a2+hexDistance(units[ui].hex,hex),0)/squad.length;
+    if(dest>=0&&hexDistance(dest,hex)<=nowD)dest=-1;   /* PROVE IT IS ACTUALLY BACKWARD. Pressed with the squad already against a board edge, the computed point falls off the map and sigStand snaps it to the nearest standable hex -- which can sit no farther from the threat than the squad already is, or nearer. A "fall back" that does not increase the distance is not a fall back, and marching the squad sideways while telling them they retreated is worse than refusing. */
+    if(dest>=0)doRally(tm,null,dest,true);
+    lastEvent=dest>=0?`${COLORS[tm].n} falls back off that position.`:`${COLORS[tm].n} — nowhere to fall back to.`;renderStatus();}   /* measured from the squad outward along the line AWAY from what you pointed at, not toward some fixed home: "back" means away from THAT, and where that is depends on where the squad currently stands */   /* SOURCE 'user', WHICH IS THE POINT: it arms aimHoldMs (~coverHoldS) and the rfMs return-fire grace, so the squad holds that bearing for a while and STILL shoots back at whatever finds them. A permanent lock is the bug in user-aim-is-sticky-forever; an untimed hint would be ignored by the next scan tick. WATCH is a posture with a shelf life. */
 }
 function orderRegroupHold(ui){const u=units[ui];if(!u||!u.alive||u.horde)return;guideMark('lHold');if(mp.active&&!mp.isHost){mpSendInput({action:'rghold',unit:ui});return;}doRegroupHold(ui);}   /* same send-vs-apply split as every other order: a joiner asks, the host is the only writer of units[] */
 function orderPush(ui,hex){guideMark('lPush');if(mp.active&&!mp.isHost){mpSendInput({action:'push',unit:ui,hex});return;}tryPushWall(ui,hex,{feedback:true});}   /* marked here rather than in tryPushWall: that is the shared mechanic and the AI runs it too, so a bot shoving a wall would have retired the player's lesson before they ever saw it */
