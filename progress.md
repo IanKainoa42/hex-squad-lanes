@@ -5760,3 +5760,23 @@ log's whole floor. `--chat-top` is declared beside `top` at each breakpoint and 
 the bound is exact everywhere; the log floor drops 64→44 and the phrase block gets one of its
 own at 96 (tab strip plus two rows). Measured after: panel 250px instead of 196, phrases 96px,
 log 83px, every control inside the panel and on screen.
+
+## 2026-08-30 — build identity had drifted two builds behind the lane that ships it
+
+*Canonical `build-info.js` said 323 while TestFlight already held 324 and 325.* Xcode Cloud
+numbers each build with its own run number and ignores `CURRENT_PROJECT_VERSION` entirely, so
+every push since the number was last set produced a build whose `CFBundleVersion` advanced on
+its own while the in-page `BUILD_ID` stayed frozen. Two different TestFlight builds therefore
+both introduced themselves as 323, which is worse than carrying no number at all: the
+multiplayer join check compares `BUILD_ID` and tells the two players they match. They did not —
+325 carries the TB fire-mode wall cut and the `tbshoot` aim angle, 324 carries neither, and a
+guest on the older one computes its own fog and rays from different code. Canonical is now 326,
+which is the number the next run will mint, so the two agree again at the moment it lands.
+
+*Build 325 was already exactly `e947df8`.* Worth recording how that was established, because
+the archive is not built on this Mac any more and the old "diff the `.xcarchive` against HEAD"
+check has nothing to diff: there is no local archive newer than 08-28. Xcode Cloud records the
+commit it cloned, so `/v1/ciProducts/<id>/buildRuns` is the authority — run #325 names sha
+`e947df80`. Note the collection comes back ascending, so `limit=3` returns the three *oldest*
+runs; a poll that trusted it reported #323 as current and would have declared a stale build
+finished.
