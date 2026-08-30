@@ -5699,3 +5699,46 @@ plugin is a local-path SPM package) and stages `public/` from `app/www`, `capaci
 points at an own-account fork (onboarding cannot "connect" repos other orgs own), the workflow
 archives with App Store eligibility, and the build counter lives in ASC → Xcode Cloud →
 Settings → Build Number. `cap sync` reverts the fork URL — re-apply before any cloud build.
+
+## 2026-08-29 — Turn-based FIRE mode, and two window-size faults
+
+Four reports, three of them real defects with one shared cause underneath.
+
+**Manual FIRE ignored every wall.** `tbExecuteSlingshot` pushed its rounds with `wc:1,wcH:-1`
+hardcoded — a literal "nothing is in the way" — so the slingshot was the only shot in the game
+carrying no wall cut at all: `resolveShotFx` clamps its collision sweep at `wc`, and at 1 there
+is no clamp, so the bolt swept the whole lane and took the first body behind any barricade it
+crossed. The wall maths itself was never wrong; it was inline in `lineFireSpec` and the manual
+path simply never called it. Lifted out as `muzzleWallCut` (adjacent-muzzle-artifact forgiveness
+and all) and both paths now ask the same function. Measured across all six bearings at wall
+distance 1 and 2: the round stops in the barricade, chips it, and the body behind is untouched.
+
+**Tapping an enemy threw away the aim you had swept.** `tbExecuteShoot` overwrote `aimA` with
+the hex-centre-to-hex-centre bearing on every tap, so an angle chosen through a gap or onto an
+exposed shoulder was replaced at the instant of firing — Ian: *"it pops off of my line causing
+me to miss."* A hand aim whose lane already reaches the tapped body is now kept verbatim; one
+that does not still snaps, which is what keeps tapping an un-aimed trooper a working command.
+
+**The ring that was there did not mean what it looked like.** The dashed salmon circle on every
+enemy marked candidacy — seen and in range — which is a far weaker claim than a player reads off
+a ring while aiming at somebody. It is dimmed and stays dashed; a SOLID ring in the FIRE cell's
+own crimson now marks the one body the current lane actually reaches, drawn during a slingshot
+pull as well as under a selection. Both read `aimImpactUnit`, the same geometry the round leaves
+down, so the ring cannot promise a hit the physics will not take. Fog still wins: a body the
+squad has not spotted never wears it, or the pull becomes a probe for invisible enemies.
+
+**Pre-deploy was a third camera.** The setup branch of `viewCamera` capped zoom at a flat 2.6 and
+ignored `cameraMode` entirely, so TIGHT and TEAM rendered identically during placement and the
+board then popped at FIGHT — measured on an iPhone, 2.60 → 2.00 in TIGHT and 2.60 → 1.50 in TEAM.
+It now reads the live cap for the mode you actually chose; both deltas are 0.000. The
+`Math.max(viewZoom(), …)` floor went with it — 1 on a phone but 2.38 on a desktop window, where
+it was flattening both framings all over again.
+
+**Chat phrases fell out of the panel on a short screen.** At 568x320, 18 of 48 controls rendered
+below the panel's own background, over the live board, with nothing to say a row of phrases was
+down there. `.chat-quick` is now the second flex child that gives (`min-height:0` plus
+`overflow-y:auto`) so the overflow scrolls instead of escaping.
+
+Landed with two new browser regressions in the smoke tier: `test-tb-fire-mode.js` and
+`test-chat-viewports.js` (eight window sizes, 320x568 through 1280x720, asserting each control is
+reachable rather than that the arithmetic looks right). Local only — nothing shipped.

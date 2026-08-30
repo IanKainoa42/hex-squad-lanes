@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+/* Ian, 2026-08-29, three reports about turn-based FIRE mode:
+     A. "fire mode, shoots thru walls. it should shoot, but hit and respect
+         every wall including adjacent walls."
+     B. "why does the aiming direction pop when i click on an enemy, lots of
+         the time it pops off of my line causing me to miss"
+     C. "if i aim at the enemy ... a ring pops up so i can tell that if i let go
+         there, it will hit them"
+
+   A was real and total: tbExecuteSlingshot hardcoded `wc:1,wcH:-1`, a literal
+   "nothing is in the way", so the manual round was the one shot in the game that
+   carried no wall cut at all. B was tbExecuteShoot overwriting a hand-set aimA
+   with the hex-centre-to-hex-centre bearing on every tap. C and B share one
+   predicate (aimImpactUnit), which is the point: the ring must be drawn off the
+   same geometry the round leaves down, or it is a ring that lies. */
+const assert = require('node:assert/strict');
+const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
+
+const scenario = () => {
+  TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;   /* standing rule: silence before any scripted run */
+  settings.format = '1v1'; settings.squad = 'trio'; settings.objective = 'tdm';
+  settings.mode = 'turns'; settings.walls = 'none';
+  settings.seats = [false, true, true, true, true, true];
+  mp.active = false; mp.isHost = false; mp.myTeam = 0;
+  newGame(); cullLobbyDummies(); tbStart(); setScreen('battle');
+
+  const si = units.findIndex(u => u.alive && u.team === 0), ti = units.findIndex(u => u.alive && u.team === 1);
+  const s = units[si], t = units[ti];
+  for (let i = 0; i < units.length; i++) if (i !== si && i !== ti) units[i].alive = false;
+  const mid = centers.reduce((b, c, i) => { const d = Math.hypot(c.x - cx, c.y - cy); return d < b.d ? { d, i } : b; }, { d: 1e9, i: 0 }).i;
+
+  /* settings.walls='none' does NOT hand back a bare board -- measured, a barricade
+     still sat one hex off the muzzle. Every case below clears the cells itself. */
+  const clear = () => { for (const c of cells) { c.wall = false; c.hard = false; c.wsh = null; c.wbrk = 0; c.wcore = 0; c.dmg = 0; } };
+  const arm = () => { tb.busy = false; tb.seat = s.team; s.tbAp = 2; s.tbActivated = false; s.tbStunnedThisTurn = false; shotFx.length = 0; };
+  const aimAt = a => {
+    s.aimA = a; s.faceAngle = a; s.focusSource = 'user'; s.facing = aimDirFromVector(Math.cos(a), Math.sin(a));
+    tbThreatDirty = true; tbUpdateIntel();   /* AFTER the facing: squad vision is cone-derived, so refreshing first leaves the shooter blind to the body it is pointed at */
+    const g = allyOf(s.team), v = tbIntel && tbIntel.vis && tbIntel.vis.get(g); if (v) v.add(t.hex);
+  };
+  const settle = () => { for (let k = 0; k < 400 && shotFx.some(x => !x.resolved); k++) { simClock += 16; resolveShotFx(gnow() + k * 16); } };
+  const bodyState = () => JSON.stringify({ core: t.tbCoreHp, body: t.tbBodyHp, plate: t.tbPlateHp, hp: t.hp, al: t.al });
+
+  /* ---- A. manual FIRE respects a barricade, adjacent and one hex out, all six bearings ---- */
+  const walls = [];
+  for (let d = 0; d < 6; d++) for (const gap of [1, 2]) {
+    let wh = mid; for (let k = 0; k < gap && wh >= 0; k++) wh = hexShift(wh, d);
+    if (wh < 0 || wh === mid) continue;
+    const eh = hexShift(wh, d); if (eh < 0) continue;
+    clear(); s.hex = mid; s.alive = true; t.hex = eh; t.alive = true; occTouch();
+    cells[wh].wall = true; cells[wh].wtype = 0; cells[wh].hard = false; wallShardsInit(cells[wh]);
+    _wallGen++; _bgDirty = true;
+    const c0 = centers[mid], ce = centers[eh], ang = Math.atan2(ce.y - c0.y, ce.x - c0.x);
+    aimAt(ang); arm();
+    const before = bodyState();
+    const fired = tbExecuteSlingshot(si, ang);
+    const cuts = shotFx.map(x => ({ wc: x.wc, wcH: x.wcH }));
+    settle();
+    walls.push({
+      dir: d, gap, fired,
+      everyRoundCutAtTheWall: cuts.length > 0 && cuts.every(c => c.wcH === wh && c.wc < 1),
+      wallChipped: (cells[wh].dmg || 0) > 0,
+      bodyBehindUntouched: before === bodyState(),
+      lockRefused: aimImpactUnit(si, ang) === -1   // and the ring must not promise a body the wall is standing in front of
+    });
+  }
+
+  /* ---- B + C. a hand aim that already reaches him survives the tap; one that does not still snaps ---- */
+  const aims = [];
+  for (const off of [-6, -3, 0, 3, 6, 25, 60]) {
+    clear(); let eh = mid; for (let k = 0; k < 3; k++) eh = hexShift(eh, 0);
+    s.hex = mid; s.alive = true; t.hex = eh; t.alive = true; occTouch(); _wallGen++;
+    const c0 = centers[mid], ce = centers[eh], centre = Math.atan2(ce.y - c0.y, ce.x - c0.x);
+    const hand = centre + off * Math.PI / 180;
+    aimAt(hand); arm();
+    const reaches = aimImpactUnit(si) === ti;
+    const fired = tbExecuteShoot(si, ti);
+    aims.push({ off, reaches, fired, keptHandAim: Math.abs(normAngle(s.aimA - hand)) < 1e-9 });
+    settle();
+  }
+  return { walls, aims };
+};
+
+const rings = () => {
+  TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;
+  settings.format = '1v1'; settings.squad = 'trio'; settings.objective = 'tdm';
+  settings.mode = 'turns'; settings.walls = 'none';
+  settings.seats = [false, true, true, true, true, true];
+  mp.active = false; mp.isHost = false; mp.myTeam = 0;
+  newGame(); cullLobbyDummies(); tbStart(); setScreen('battle');
+  const si = units.findIndex(u => u.alive && u.team === 0), ti = units.findIndex(u => u.alive && u.team === 1);
+  const s = units[si], t = units[ti];
+  for (let i = 0; i < units.length; i++) if (i !== si && i !== ti) units[i].alive = false;
+  for (const c of cells) { c.wall = false; c.hard = false; c.wsh = null; c.wbrk = 0; c.wcore = 0; }
+  const mid = centers.reduce((b, c, i) => { const d = Math.hypot(c.x - cx, c.y - cy); return d < b.d ? { d, i } : b; }, { d: 1e9, i: 0 }).i;
+  let eh = mid; for (let k = 0; k < 3; k++) eh = hexShift(eh, 0);
+  s.hex = mid; t.hex = eh; occTouch(); _wallGen++;
+  const c0 = centers[mid], ce = centers[eh], line = Math.atan2(ce.y - c0.y, ce.x - c0.x);
+  S.sel = si; tb.seat = s.team; s.tbAp = 2; s.tbActivated = false; tb.busy = false;
+  const aimAt = a => { s.aimA = a; s.faceAngle = a; s.focusSource = 'user'; s.facing = aimDirFromVector(Math.cos(a), Math.sin(a)); tbThreatDirty = true; tbUpdateIntel(); const g = allyOf(s.team), v = tbIntel && tbIntel.vis && tbIntel.vis.get(g); if (v) v.add(t.hex); };
+
+  /* SPY ON THE STAGE, NEVER ON draw(). The GPU board layer swaps the renderer off
+     the page-scope 2D context, so a hooked stroke() counts zero across a whole
+     frame and getImageData on #cv reads a blank canvas -- measured. Calling the
+     stage directly is the same technique test-training-lessons uses. */
+  const spy = (fn) => {
+    const arcs = []; let err = null, dash = null, pend = null;
+    const realArc = ctx.arc.bind(ctx), realStroke = ctx.stroke.bind(ctx), realDash = ctx.setLineDash.bind(ctx);
+    ctx.arc = function (x, y, r, ...a) { pend = { x, y, r }; return realArc(x, y, r, ...a); };
+    ctx.setLineDash = function (d) { dash = d && d.length ? d.slice() : null; return realDash(d); };
+    ctx.stroke = function (...a) { if (pend) { arcs.push({ ...pend, col: String(ctx.strokeStyle).replace(/\s/g, ''), dash }); pend = null; } return realStroke(...a); };
+    try { fn(); } catch (e) { err = String(e && e.message || e); }
+    ctx.arc = realArc; ctx.stroke = realStroke; ctx.setLineDash = realDash;
+    return { arcs, err };
+  };
+  const CRIMSON = 'rgba(255,64,104,0.95)';
+  const onTargetBody = (r) => { const p = unitRenderPos(t); return Math.hypot(r.x - p.x, r.y - p.y) < 2 && Math.abs(r.r - HEXR * .82) < 1; };
+  const locks = (r) => r.arcs.filter(a => onTargetBody(a) && a.col === CRIMSON);
+
+  aimAt(line); const onAim = spy(() => drawWorld());
+  const lockOn = aimImpactUnit(si);
+  aimAt(line + Math.PI / 2); const offAim = spy(() => drawWorld());
+  const lockOff = aimImpactUnit(si);
+
+  aimAt(line); s.slingArm = true; _draggingSlingshot = true;
+  const sc = unitRenderPos(s);
+  _slingshotStart = { x: sc.x, y: sc.y, hex: s.hex, ui: si, px: sc.x - Math.cos(line) * HEXR * 2.5, py: sc.y - Math.sin(line) * HEXR * 2.5 };
+  const pull = spy(() => drawWorld());   /* through drawWorld: the band draws inside it, and drawWorld is what refreshes _lastVis -- the fog set the lock ring is gated on */
+  _draggingSlingshot = false; _slingshotStart = null; s.slingArm = false;
+
+  return { err: [onAim.err, offAim.err, pull.err], lockOn, lockOff, onAimLocks: locks(onAim), offAimLocks: locks(offAim), pullLocks: locks(pull) };
+};
+
+(async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors }) => {
+  const g = await page.evaluate(`(${scenario.toString()})()`);
+  const r = await page.evaluate(`(${rings.toString()})()`);
+  assertNoPageErrors(errors);
+  console.log(JSON.stringify({ walls: g.walls, aims: g.aims, rings: r }, null, 2));
+
+  assert.equal(g.walls.length, 12, 'every bearing at both wall distances must be exercised');
+  for (const w of g.walls) {
+    assert.ok(w.fired, `dir ${w.dir} gap ${w.gap}: manual FIRE must still pull the trigger — the wall advises, it never vetoes`);
+    assert.ok(w.everyRoundCutAtTheWall, `dir ${w.dir} gap ${w.gap}: every round in the volley must carry a wall cut at the barricade`);
+    assert.ok(w.wallChipped, `dir ${w.dir} gap ${w.gap}: the barricade must take the round`);
+    assert.ok(w.bodyBehindUntouched, `dir ${w.dir} gap ${w.gap}: the body behind the wall must not be hit`);
+    assert.ok(w.lockRefused, `dir ${w.dir} gap ${w.gap}: the lock ring must not promise a body a wall is standing in front of`);
+  }
+  for (const a of g.aims) {
+    assert.ok(a.fired, `${a.off}deg: the shot must go`);
+    assert.equal(a.keptHandAim, a.reaches,
+      `${a.off}deg: a lane that reaches him must be kept verbatim and one that does not must snap (reaches=${a.reaches}, kept=${a.keptHandAim})`);
+  }
+
+  assert.deepEqual(r.err, [null, null, null], 'no draw stage may throw');
+  assert.ok(r.lockOn >= 0 && r.lockOff === -1, 'the lock must follow the lane, not the selection');
+  assert.equal(r.onAimLocks.length > 0, true, 'a lane that reaches him wears the solid crimson lock ring');
+  assert.equal(r.offAimLocks.length, 0, 'a lane pointed away wears no lock ring');
+  assert.ok(r.pullLocks.length > 0, 'the slingshot pull draws the lock ring on the body it will hit');
+  for (const k of r.onAimLocks.concat(r.pullLocks))
+    assert.equal(k.dash, null, 'the lock ring must be SOLID — ctx.save() restores a dash pattern but never clears one, so this inherits whatever the last stroke left');
+
+  console.log('PASS tb fire mode — manual FIRE stops in every wall · a hand aim that reaches him survives the tap · the lock ring is solid, honest and fog-gated');
+}))();
