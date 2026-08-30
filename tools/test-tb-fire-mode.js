@@ -78,7 +78,25 @@ const scenario = () => {
     aims.push({ off, reaches, fired, keptHandAim: Math.abs(normAngle(s.aimA - hand)) < 1e-9 });
     settle();
   }
-  return { walls, aims };
+  /* ---- D. a peer's shot carries its own angle (the MP path) ---- */
+  const peer = [];
+  for (const wire of [null, 'good', Infinity, NaN, 'nonsense']) {
+    clear(); let eh = mid; for (let k = 0; k < 3; k++) eh = hexShift(eh, 0);
+    s.hex = mid; s.alive = true; t.hex = eh; t.alive = true; occTouch(); _wallGen++;
+    const c0 = centers[mid], ce = centers[eh], centre = Math.atan2(ce.y - c0.y, ce.x - c0.x);
+    const stale = centre + Math.PI / 2;   // what the HOST happens to think this trooper is pointing at
+    aimAt(stale); arm();
+    const sent = wire === 'good' ? centre - 3 * Math.PI / 180 : (wire === 'nonsense' ? 'east' : wire);
+    const fired = tbExecuteShoot(si, ti, sent);
+    const isNum = Number.isFinite(sent);
+    peer.push({
+      wire: String(wire), fired, finite: Number.isFinite(s.aimA),
+      keptSent: isNum && Math.abs(normAngle(s.aimA - sent)) < 1e-9,      // a finite lane that reaches him is applied AND survives the kept-aim rule
+      snappedToCentre: Math.abs(normAngle(s.aimA - centre)) < 1e-9       // junk or nothing sent: the host falls back to exactly today's behaviour
+    });
+    settle();
+  }
+  return { walls, aims, peer };
 };
 
 const rings = () => {
@@ -149,6 +167,17 @@ const rings = () => {
     assert.ok(a.fired, `${a.off}deg: the shot must go`);
     assert.equal(a.keptHandAim, a.reaches,
       `${a.off}deg: a lane that reaches him must be kept verbatim and one that does not must snap (reaches=${a.reaches}, kept=${a.keptHandAim})`);
+  }
+
+  /* THE ANGLE HAS TO RIDE THE WIRE. The host re-runs tbExecuteShoot for a peer and would
+     otherwise test the kept-aim rule against ITS OWN copy of that trooper's angle -- rebuilt
+     from a quantised `focus` message and dropped by every snapshot rebuild -- so the guest's
+     ring and the guest's round would be two numbers on two devices. */
+  for (const p of g.peer) {
+    assert.ok(p.fired, `wire=${p.wire}: the peer's shot must still go`);
+    assert.ok(p.finite, `wire=${p.wire}: a junk angle must never reach the geometry`);
+    if (p.wire === 'good') assert.ok(p.keptSent, "wire=good: the peer's own lane must be applied and kept, not re-derived from hex centres");
+    else assert.ok(p.snappedToCentre, `wire=${p.wire}: with no usable angle on the wire the host must fall back to the hex-centre snap`);
   }
 
   assert.deepEqual(r.err, [null, null, null], 'no draw stage may throw');

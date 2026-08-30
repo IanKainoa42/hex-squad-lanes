@@ -5742,3 +5742,21 @@ down there. `.chat-quick` is now the second flex child that gives (`min-height:0
 Landed with two new browser regressions in the smoke tier: `test-tb-fire-mode.js` and
 `test-chat-viewports.js` (eight window sizes, 320x568 through 1280x720, asserting each control is
 reachable rather than that the arithmetic looks right). Local only — nothing shipped.
+
+**Follow-up the same day, two things the first pass left open.**
+
+*The lock ring lied on a multiplayer guest.* Keeping a hand aim made the host's copy of a
+trooper's angle newly load-bearing: `tbExecuteShoot` sent `{shooter,target}` only, so the host
+tested the kept-aim rule against ITS `aimA` — rebuilt from a quantised `focus` message and
+dropped outright by every snapshot rebuild — while the guest drew its ring from the local one.
+Two devices, two numbers, and the ring is the half making a promise. The angle now rides the
+wire the way `tbsling`'s already did, gated by `Number.isFinite` on arrival. It grants a peer
+nothing: aiming is free and unlimited in this mode.
+
+*The chat clamp was pessimistic exactly where it could not afford to be.* Subtracting a flat
+124px — the worst of the three tops this panel takes — threw away 66px on the 568x320 landscape
+phone, the one viewport with none to spare, so the phrase block was squeezed to 34px against the
+log's whole floor. `--chat-top` is declared beside `top` at each breakpoint and both read it, so
+the bound is exact everywhere; the log floor drops 64→44 and the phrase block gets one of its
+own at 96 (tab strip plus two rows). Measured after: panel 250px instead of 196, phrases 96px,
+log 83px, every control inside the panel and on screen.

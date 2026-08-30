@@ -57,8 +57,12 @@ const audit = () => {
     }
   }
   _qcTab = 0; renderQuickChat();
+  const q = panel.querySelector('.chat-quick');
   const pr = panel.getBoundingClientRect();
-  return { bad, n, want: QUICK_CHAT_TABS.length * (QUICK_CHAT_TABS.length + QUICK_CHAT_TABS.reduce((m, t) => Math.max(m, t.lines.length), 0)), panelOffscreen: pr.bottom > innerHeight + 1 || pr.right > innerWidth + 1, panel: { w: Math.round(pr.width), h: Math.round(pr.height) } };
+  /* one pass per tab renders the whole tab strip plus THAT tab's own lines, so the
+     expected total is tabs*tabs + every line in the table -- derived, never a literal,
+     and never assuming the tabs carry equal numbers of phrases. */
+  return { bad, n, want: QUICK_CHAT_TABS.length * QUICK_CHAT_TABS.length + QUICK_CHAT_TABS.reduce((m, t) => m + t.lines.length, 0), panelOffscreen: pr.bottom > innerHeight + 1 || pr.right > innerWidth + 1, quickH: Math.round(q.clientHeight), panel: { w: Math.round(pr.width), h: Math.round(pr.height) } };
 };
 
 (async () => {
@@ -71,6 +75,11 @@ const audit = () => {
       assert.equal(out.n, out.want,
         `${vp.name}: expected every tab and every phrase to be measured, got ${out.n} of ${out.want}`);   /* the count is derived in-page from QUICK_CHAT_TABS itself, so adding a fifth tab or a ninth phrase widens this test instead of silently leaving the new ones unmeasured */
       assert.equal(out.panelOffscreen, false, `${vp.name}: the chat panel itself runs off the window`);
+      /* REACHABLE IS NOT ENOUGH. Squeezed to a sliver the phrase block is technically
+         scrollable and practically useless -- measured at 568x320 it held 34px, the tab
+         strip and an edge of one pill row, while the chat log kept its whole floor. The
+         phrases are what the panel is FOR, so they get a floor of their own. */
+      assert.ok(out.quickH >= 90, `${vp.name}: the phrase block is squeezed to ${out.quickH}px — under a tab strip plus two rows it stops reading as a vocabulary`);
       assert.equal(out.bad.length, 0,
         `${vp.name} (${vp.width}x${vp.height}): ${out.bad.length}/${out.n} chat controls unreachable — ${JSON.stringify(out.bad.slice(0, 6))}`);
     });
