@@ -100,6 +100,25 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       mpSendInput = originalSend;
       out.guestAuthority = { accepted: guestAccepted, before: guestBefore, after: units[guestFixture.team0].hex, seat: tb.seat, messages };
 
+      // category: guest-waiting-view — another commander's turn locks orders, not the guest's camera controls.
+      const waitingFixture = boot({ mpMode: 'guest' });
+      tbBeginTurn(1);
+      S.sel = waitingFixture.team0;
+      cameraMode = 'full'; _camNow = null;
+      const fullView = viewCamera();
+      toggleViewMode(); _camNow = null;
+      const teamView = viewCamera();
+      toggleViewMode(); _camNow = null;
+      const tightView = viewCamera();
+      const waitingPath = oneStep(waitingFixture.team0), waitingBefore = units[waitingFixture.team0].hex;
+      const waitingAccepted = tbOrderMove(waitingFixture.team0, waitingPath);
+      out.guestWaitingView = {
+        waiting: tbWaiting(),
+        modes: [fullView.mode, teamView.mode, tightView.mode],
+        zooms: [fullView.z, teamView.z, tightView.z],
+        move: { accepted: waitingAccepted, before: waitingBefore, after: units[waitingFixture.team0].hex }
+      };
+
       // category: protocol-validation — stale plans and malformed current paths cannot change host state.
       const protocolFixture = boot({ mpMode: 'host' });
       tbBeginTurn(1);
@@ -443,6 +462,11 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(results.guestAuthority.after, results.guestAuthority.before);
   assert.equal(results.guestAuthority.seat, 0);
   assert.deepEqual(results.guestAuthority.messages.map(message => message.action), ['tbmove', 'tbpass']);
+  assert.equal(results.guestWaitingView.waiting, true);
+  assert.deepEqual(results.guestWaitingView.modes, ['tbfit', 'team', 'team']);
+  assert.ok(results.guestWaitingView.zooms[1] > results.guestWaitingView.zooms[0], 'TEAM view did not zoom in while the guest waited');
+  assert.ok(results.guestWaitingView.zooms[2] > results.guestWaitingView.zooms[1], 'TIGHT view did not zoom past TEAM while the guest waited');
+  assert.deepEqual(results.guestWaitingView.move, { accepted: false, before: results.guestWaitingView.move.before, after: results.guestWaitingView.move.before });
   assert.deepEqual(results.protocolValidation.before, { seat: 1, round: 1, hasPlans: false });
   assert.deepEqual(results.protocolValidation.after, { seat: 1, round: 1, hasPlans: false, phase: 'active' });
   assert.ok(results.protocolValidation.malformed.steps > results.protocolValidation.malformed.maxSteps);

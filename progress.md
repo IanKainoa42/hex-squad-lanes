@@ -5780,3 +5780,8 @@ commit it cloned, so `/v1/ciProducts/<id>/buildRuns` is the authority — run #3
 `e947df80`. Note the collection comes back ascending, so `limit=3` returns the three *oldest*
 runs; a poll that trusted it reported #323 as current and would have declared a stale build
 finished.
+## 2026-08-30 — Guest turn-wait camera parity
+
+Online turn-based guests can now use MAP / TEAM / TIGHT while another seat acts. The
+old waiting branch changed the control label but silently forced the camera back to
+the full board. Turn authority is unchanged: off-turn movement remains rejected.
