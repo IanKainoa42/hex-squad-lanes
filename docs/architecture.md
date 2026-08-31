@@ -60,16 +60,26 @@ entire generated runtime set and the canonical asset trees into the
 commands below, set `HSL_WEB_ROOT` to that directory in a local `cascadeian`
 checkout:
 
+Set `HSL_WEB_BUILD` to the TestFlight build number this publish accompanies —
+the Xcode Cloud run number for the commit being published, not necessarily what
+tracked `build-info.js` says. `BUILD_ID` is how two players discover they are on
+different builds, and the native side is stamped with the real number by
+`ci_post_clone.sh`, so a web build left on a stale tracked constant would warn
+two peers running identical code. Catalyst has no WebRTC and hands its players
+to this build, so web-versus-native is the common multiplayer pairing, and a
+warning that cries wolf there is how the real one gets ignored.
+
 ```sh
 npm --prefix app run artifacts:sync
 cp lanes.html "$HSL_WEB_ROOT/index.html"
-cp build-info.js peerjs.min.js "$HSL_WEB_ROOT/"
+cp peerjs.min.js "$HSL_WEB_ROOT/"
+printf 'globalThis.HSL_BUILD_NUMBER = %s;\n' "$HSL_WEB_BUILD" > "$HSL_WEB_ROOT/build-info.js"
 rsync -a --delete --exclude '.hsl-generated-artifacts' js/ "$HSL_WEB_ROOT/js/"
 rsync -a --delete app/www/img/ "$HSL_WEB_ROOT/img/"
 rsync -a --delete app/www/sfx/ "$HSL_WEB_ROOT/sfx/"
 
 cmp lanes.html "$HSL_WEB_ROOT/index.html"
-cmp build-info.js "$HSL_WEB_ROOT/build-info.js"
+grep -qx "globalThis.HSL_BUILD_NUMBER = $HSL_WEB_BUILD;" "$HSL_WEB_ROOT/build-info.js"
 cmp peerjs.min.js "$HSL_WEB_ROOT/peerjs.min.js"
 diff -qr app/www/js "$HSL_WEB_ROOT/js"
 diff -qr app/www/img "$HSL_WEB_ROOT/img"
