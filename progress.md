@@ -5825,3 +5825,50 @@ painted on the sender and the host and nowhere else. `sigFxPush` now records the
 signalling team and the array rides `mpSnap` as `sig`. Enemy marks are dropped
 at **apply**, not at draw — an enemy client should never hold the hex you
 pointed at, and the alliance test is the same one visibility uses.
+
+## 2026-08-30 — Guest parity, part 2: controls and refusals
+
+Ian: "I want the guest experience to be the exact same as the host's." Part 1
+(`a08bb6e`/`004f6ac`) gave a guest the *fight* — impact FX, audio, kill feed,
+signals. This is the rest of what was still host-only.
+
+**Every refused order now says why.** The input chain in `mpHostReceive` is a
+wall of validity guards, and a request that failed one simply vanished: the
+guest tapped, nothing happened, nothing explained it. New `mpRefuse(conn,action,msg)`
+names the actual cause back down the same pipe as `{t:'note'}` — not your turn,
+that trooper isn't yours, suppression is recharging, deployment is closed.
+Throttled per connection (1200ms on an identical reason) so a held finger can't
+flood the wire, and clamped receive-side to 140 chars like `chatReceive`. An
+order claiming *another seat* is still dropped in silence at the transport —
+a forger gets no confirmation.
+
+A note has to survive the very next snapshot, so `mpApply`'s `lastEvent`
+assignment is gated on `mp._noteUntil`. The host line is still *tracked* while
+the hold runs, so it never replays late.
+
+**Pause and rematch are shared-match actions, so they route like every other
+order.** The pause button is no longer hidden from peers; `toggleRun` on a guest
+sends `{action:'run',on}` and never touches `rt.running` itself. `bannerBtn` and
+`mRematch` send `{action:'rematch'}`; the host runs `newGame()` **and syncs in
+the same call** — `newGame()` rerolls the map, and one 90ms tick of old board
+against new unit positions is a frame of nonsense. ⚠ Behaviour change worth
+saying out loud: a guest's pause now stops the sim for the whole room, exactly
+as the host's does. That is what "the same experience" means here.
+
+**The setup sheet opens for a guest, read-only.** `mSetup`/`mRematch` are back in
+the battle menu, `lobbyConfigBtn` shows for everyone (labelled VIEW SETUP), and
+`openSheet` sets `body.sheet-peer`. A capture-phase click handler on `#setupSheet`
+swallows wizard controls — scrolling is untouched, because it only intercepts
+clicks — and `#wizPeerNote` says whose choices these are.
+
+**Deliberately NOT changed:** `flightDials()` still hands a guest the host's
+`mp.tn`. That is not a lockout, it is correctness — rounds have to fly at the
+same speed on both screens or they land in different places (Ian 2026-08-01:
+"bullets online are way slower than on the app"). And the hard invariant is
+untouched: `updateSim` still bails on line one for a joiner, the AI gate stands,
+and every order is still a request the host validates.
+
+Regression: `tools/test-mp-guest-controls.js`, in the smoke suite. The sibling
+parity test drives `mpSnap`→`mpApply` and never exercises `mpHostReceive`, so
+this one stubs a connection on a real host page and feeds it deliberately
+invalid orders. 52/52 unit, 14/14 smoke.
