@@ -5819,3 +5819,9 @@ from host-authoritative plate angles).
 
 Cost: ~390 bytes on a 16 KB snapshot. New regression `tools/test-mp-guest-parity.js`
 in the smoke suite — asserts on two pages with deliberately different HEXR.
+
+**Signals too (same pass).** `sigFx` was never in the snapshot either, so a mark
+painted on the sender and the host and nowhere else. `sigFxPush` now records the
+signalling team and the array rides `mpSnap` as `sig`. Enemy marks are dropped
+at **apply**, not at draw — an enemy client should never hold the hex you
+pointed at, and the alliance test is the same one visibility uses.

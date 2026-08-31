@@ -4147,7 +4147,7 @@ function orderPerimeter(anchorUi){if(!S||S.over||tbOn())return;guideMark('lSprea
   if(mp.active&&!mp.isHost){mpSendInput({action:'perim',unit:anchorUi==null?-1:anchorUi});return;}   /* anchor only, never a unit list -- the host derives the squad from msg.team, same rule as rally */
   doPerimeter(team,anchorUi);}
 const SIG_FX_MS=2600;let sigFx=[];
-function sigFxPush(k,hex){if(hex<0)return;sigFx.push({k,hex,t:gnow()});if(sigFx.length>12)sigFx.shift();}   /* gnow(), NOT performance.now(): this is a mark the player WATCHES bloom and fade, so it has to ride the virtual clock or TUNE.gameSpeed would slow the whole board and leave this one thing snapping at real time. The trap is that the wrong clock here fails silently and looks completely ordinary at the call site (see game-speed-virtual-clock). */
+function sigFxPush(k,hex,team){if(hex<0)return;sigFx.push({k,hex,t:gnow(),tm:Number.isInteger(team)?team:-1});if(sigFx.length>12)sigFx.shift();}   /* gnow(), NOT performance.now(): this is a mark the player WATCHES bloom and fade, so it has to ride the virtual clock or TUNE.gameSpeed would slow the whole board and leave this one thing snapping at real time. The trap is that the wrong clock here fails silently and looks completely ordinary at the call site (see game-speed-virtual-clock). */
 function drawSigFx(){if(!sigFx.length)return;const now=gnow();
   for(let i=sigFx.length-1;i>=0;i--){const f=sigFx[i],age=now-f.t;
     if(age>SIG_FX_MS||age<0){sigFx.splice(i,1);continue;}   /* age<0 catches a mark that outlived a clock reset rather than leaving it pinned on the board forever */
@@ -4162,10 +4162,10 @@ function sigStand(h,from){if(h==null||h<0||!cells[h])return -1;if(canStand(h))re
   let best=-1,bd=1e9;for(let i=0;i<cells.length;i++){if(!canStand(i))continue;const d=hexDistance(i,h);if(d<bd||(d===bd&&from!=null&&hexDistance(i,from)<hexDistance(best,from))){bd=d;best=i;}}
   return bd<=3?best:-1;}   /* A COMPUTED POINT IS NOT A WALKABLE ONE (see snapshot-before-carve-and-radius-vs-reachability). FLANK and BACK both derive a destination from vector arithmetic, which lands in walls, in the fallen ring, and on top of other troopers as a matter of course -- so every derived target is snapped to the nearest hex a body can actually occupy, and abandoned entirely past 3 hexes rather than marching the squad somewhere meaningless. */
 function orderSignal(k,hex){if(!S||S.over||tbOn())return;if(!SIG_SLOTS[k]||hex<0||!cells[hex])return;
-  if(mp.active&&!mp.isHost){mpSendInput({action:'signal',k,hex});sigFxPush(k,hex);return;}   /* the joiner paints its OWN mark immediately and lets the host do the actual commanding -- the mark is feedback that the call was made, and making the player wait a round-trip to see their own signal is how a gesture starts feeling broken on a bad connection */
+  if(mp.active&&!mp.isHost){mpSendInput({action:'signal',k,hex});sigFxPush(k,hex,mp.myTeam);return;}   /* the joiner paints its OWN mark immediately and lets the host do the actual commanding -- the mark is feedback that the call was made, and making the player wait a round-trip to see their own signal is how a gesture starts feeling broken on a bad connection */
   doSignal(k,hex);}
 function doSignal(k,hex,team){if(!SIG_SLOTS[k]||hex<0||!cells[hex])return;const squad=sigSquad(team);if(!squad.length)return;
-  sigFxPush(k,hex);const tc=centers[hex];if(!tc)return;
+  sigFxPush(k,hex,team!=null?team:units[squad[0]].team);const tc=centers[hex];if(!tc)return;
   const tm=(team!=null?team:units[squad[0]].team);   /* `team` is the wire's word for it and may be absent on the local path; sigSquad has already resolved the real one, so read it back off the squad rather than shadowing the parameter */
   let sx=0,sy=0;for(const ui of squad){const c=centers[units[ui].hex];if(c){sx+=c.x;sy+=c.y;}}
   const cen={x:sx/squad.length,y:sy/squad.length};   /* the squad's own centre of mass, which is what FLANK and BACK are measured FROM -- a signal says where, the squad's current shape says which way that is */
@@ -6710,6 +6710,7 @@ function mpSnap(){return{now:gnow(),stage:mp.stage||'live',
   pfx:plateFx.length?plateFx.map(p=>({vi:p.vi,rel:p.rel==null?-1:p.rel,inr:p.inner?1:0,rg:p.ring?1:0,ang:Number((p.ang||0).toFixed(3)),t0:Math.round(p.t0),col:p.col||null,fg:p.frags?p.frags.map(g=>[Number(g.o.toFixed(3)),Number(g.w.toFixed(3)),Number(g.v.toFixed(3)),Number(g.sp.toFixed(3)),Number(g.dr.toFixed(3))]):0})):0,
   ckfx:coreKillFx.length?coreKillFx.map(p=>({h:p.h==null?-1:p.h,fh:p.fh==null?-1:p.fh,fa:p.facet|0,cd:p.cored?1:0,t0:Math.round(p.t0),col:p.col||null})):0,
   bfx:booms.length?booms.map(b=>[b.h==null?-1:b.h,Math.round(b.t)]):0,
+  sig:sigFx.length?sigFx.map(g=>({k:g.k,hex:g.hex,t:Math.round(g.t),tm:Number.isInteger(g.tm)?g.tm:-1})):0,
   eseq:_eseq,elog:(_eseq!==_eseqSent)?(_eseqSent=_eseq,eventLog.slice(-14).map(e=>[String(e.msg),e.danger?1:0])):0,
   tb:(rt.phase==='turns'&&tb)?{seat:tb.seat,round:tb.round,turn:tb.turn||1,phase:tb.phase,busy:tb.busy?1:0,log:(tb.log||[]).map(e=>({...e}))}:null,   /* Sequential wire state: active seat, turn identity, busy gate, and action log. Retired planning clocks and action-pool counters are deliberately absent. */
   pal:_pal.slice(),
@@ -6738,6 +6739,7 @@ function mpApply(snap){const clockOffset=gnow()-snap.now,wasCountdown=Math.ceil(
   coreKillFx=(snap.ckfx||[]).map(p=>{const c=centers[p.h]||{x:0,y:0},f=centers[p.fh]||c;return{h:p.h,x:c.x,y:c.y,fromX:f.x,fromY:f.y,facet:p.fa,cored:!!p.cd,t0:p.t0+clockOffset,col:p.col};});
   booms=(snap.bfx||[]).map(b=>{const c=centers[b[0]]||{x:0,y:0};return{h:b[0],x:c.x,y:c.y,t:b[1]+clockOffset,seed:((b[0]%7)+1)};});
   if(snap.elog){eventLog=snap.elog.map(e=>({t:performance.now(),msg:String(e[0]).slice(0,120),danger:!!e[1]}));renderEventFeed();}   /* RECEIVE-SIDE clamp, same rule as chatReceive and names: a tampered host cannot push unbounded text into this client feed */
+  sigFx=(snap.sig||[]).filter(g=>SIG_SLOTS[g.k]&&(g.tm<0||allyOf(g.tm)===allyOf(mp.myTeam))).map(g=>({k:g.k,hex:g.hex,t:g.t+clockOffset,tm:g.tm}));   /* dropped at APPLY, not at draw: an enemy client should never hold the hex you pointed at, and the alliance test is the same one visibility uses */
   mpGuestFxCue(snap);
   if(S){S.current=snap.S.current;S.players=snap.S.players;S.ai=snap.S.ai.slice();S.over=!!snap.S.over;S.winner=snap.S.winner;}
   else S={current:snap.S.current,players:snap.S.players,ai:snap.S.ai.slice(),sel:0,over:!!snap.S.over,winner:snap.S.winner};   // S.sel is intentionally never touched here -- each device keeps its own local selection, only ensureSelection() may change it
