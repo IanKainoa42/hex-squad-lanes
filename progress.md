@@ -5872,3 +5872,49 @@ Regression: `tools/test-mp-guest-controls.js`, in the smoke suite. The sibling
 parity test drives `mpSnap`→`mpApply` and never exercises `mpHostReceive`, so
 this one stubs a connection on a real host page and feeds it deliberately
 invalid orders. 52/52 unit, 14/14 smoke.
+
+## 2026-08-30 — the guest's aim was three separate defects
+
+Continuing "I want the guest experience to be the exact same as the host's."
+`a14aee8` named every refused order; two things were still wrong with it, and
+then the aim itself turned out to be broken end to end.
+
+**The refusal had no screen.** `lastEvent` lost its only readout when the dock
+came out (`SHOW_DOCK=false`, 2026-08-24) — a scan of every non-assignment read
+finds zero that write to the DOM. So every reason `a14aee8` added was invisible.
+Refusals now speak through `#mpBanner` (`mpFlashNote`, amber/warn styling, never
+the green `.ok`), and `renderMpBanner`'s two stomper lines exempt a `note` so a
+render running many times a second can't wipe a sentence before it is read.
+Worth knowing beyond MP: ~80 other `lastEvent=` sites are writing to a dead
+variable for the host too. Not touched — that's a product call, not a bug fix.
+
+**The read-only setup sheet swallowed taps in silence** — the same defect the
+whole pass exists to kill. `#wizNext`/`#wizDeployNow` are hidden for a peer (a
+guest has nothing to commit), and a swallowed tap now bumps `#wizPeerNote`, so
+the thing that explains the refusal is the thing that flinches. The note sits
+above `#wizBody`, which is the only scroller, so it cannot scroll out of view.
+
+**Aim — three defects, one gesture.**
+1. The host threw the angle away on arrival. `mpHostReceive`'s `focus` branch
+   called `setFocusHex`, which has never touched `aimA`; only the local
+   `orderLook` path set it. A host player aimed freely, a guest effectively
+   aimed in twelve steps. The continuous angle now rides the order (`msg.a`,
+   `Number.isFinite` gated), exactly as `tbshoot`'s `ang` already did.
+2. `aimA` never came back. `aimAngleOf` returns it *instantly* for a hand-aimed
+   trooper and `lineFireSpec` fires down the same value — but it wasn't in
+   `mpSnap`, and `mpApply` rebuilds every unit. So every client drew the eased
+   facing while the host fired the hand angle: beam and bullet were two
+   different lines on every screen but the host's. `aa` now rides the wire and
+   eases on the guest beside `faceAngle`, same pass, same rate.
+3. Nothing answered the tap for a round trip. Client-side prediction (Ian:
+   "I'm leaning on client-side prediction too"), scoped to aim only. `_aimPred`
+   lives **outside** `units[]` on purpose — `mpApply` rebuilds them ~11x/sec and
+   a joiner must never mutate shared state. One accessor, `handAimOf()`, feeds
+   both the beam and the bullet so they cannot drift apart. A prediction is
+   retired when the host confirms it (set, not eased — the trooper has been
+   drawing that angle since the tap) and dropped after `AIM_PRED_MS`, so an
+   order the host refused snaps back instead of lying forever.
+
+`tools/test-mp-aim-prediction.js`, in the smoke suite. Its discriminator is the
+one that matters: after `mpApply` runs, no predicted value may be sitting on a
+unit. 52/52 unit, 15/15 smoke. Local only — nothing shipped.
