@@ -5918,3 +5918,23 @@ above `#wizBody`, which is the only scroller, so it cannot scroll out of view.
 `tools/test-mp-aim-prediction.js`, in the smoke suite. Its discriminator is the
 one that matters: after `mpApply` runs, no predicted value may be sitting on a
 unit. 52/52 unit, 15/15 smoke. Local only — nothing shipped.
+
+Follow-up the same session: two places where the new aim path had *moved* the
+divergence instead of closing it.
+
+`orderFocus` gained a 4th arg (`aimA`) and, when a caller didn't pass one, it
+derived a bearing from the focus hex and sent that. Only one caller is affected
+— `lockCurrentAim`, the GUARD/SUPPRESS lock — and the host's own path for that
+command is `setFocusHex`, which has never written `aimA`. So a guest's GUARD
+snapped its aim to a hex centre while a host's GUARD left the free aim exactly
+where it was. Now: no angle handed in, no angle on the wire.
+
+Turn-based free aim never left a guest's device at all. Both swept-aim branches
+in `tbPointerUp` wrote `facing`/`faceAngle`/`aimA`/`focusSource` straight onto
+the unit — authority on a host, a lie on a guest, since `mpApply` rebuilds
+`units[]` about eleven times a second and reverted it inside 90ms. Both now call
+`tbCommitSweptAim`, which sends a focus order with the continuous angle on a
+guest (prediction covers the trip) and writes locally on a host or in solo. The
+regression grew two parts: a three-arg `orderFocus` must put no `a` on the wire,
+and a guest's sweep must be sent rather than written. 52/52 unit, 15/15 smoke.
+Local only — nothing shipped.

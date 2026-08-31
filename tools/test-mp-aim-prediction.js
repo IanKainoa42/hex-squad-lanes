@@ -64,8 +64,12 @@ const START = `${SILENCE}
       if(v&&typeof v==='object'){for(const k in v)walk(v[k],p+'.'+k);}
     })(snap,'snap');
 
+    /* the same commit path on an authority: it writes locally, no order sent */
+    const tbu=units[ui];const tbBefore=tbu.aimA;tbCommitSweptAim(ui,1.9021);
+    const tbLocal=tbu.aimA;tbu.aimA=tbBefore;tbu.focusSource=src;
+
     return{ui,ti,hx,applied,rendered,src,bad,snap,
-      wire:snap.units[ui].aa, fireAng:spec?spec.ang-spec.jitter:null, HEXR};
+      wire:snap.units[ui].aa, fireAng:spec?spec.ang-spec.jitter:null, HEXR, tbLocal};
   })()`);
 
   assert.deepEqual(host.bad, [], 'mpSnap must carry no Infinity/undefined -- BinaryPack throws and MP dies silently');
@@ -74,6 +78,7 @@ const START = `${SILENCE}
   assert.ok(NEAR(host.rendered, ANG), `the host must RENDER that angle, got ${host.rendered}`);
   assert.ok(NEAR(host.fireAng, ANG, 1e-3), `the host must FIRE down that same line, got ${host.fireAng}`);
   assert.ok(NEAR(host.wire, ANG, 1e-3), `aimA must ride the snapshot, got ${host.wire}`);
+  assert.ok(NEAR(host.tbLocal, 1.9021), `a HOST's swept aim commits locally, got ${host.tbLocal}`);
 
   /* ---------- GUEST: a different viewport, so nothing can ride on shared geometry ---------- */
   const gctx = await page.context().browser().newContext({ viewport: { width: 620, height: 1180 } });
@@ -159,6 +164,42 @@ const START = `${SILENCE}
   assert.equal(conf.size, 0, 'a confirmed prediction is retired');
   assert.ok(NEAR(conf.onUnit, conf.A, 1e-3), "a confirmed aim is SET, not eased -- the trooper has been drawing it since the tap");
   assert.ok(NEAR(conf.rendered, conf.A, 1e-3), 'the render must not move when a prediction is confirmed');
+
+  /* 5. A caller that hands NO angle must not invent one. lockCurrentAim (GUARD/
+        SUPPRESS) passes only a hex and a dir, and the host's own path for it is
+        setFocusHex, which never writes aimA. A fabricated bearing would make a
+        guest's GUARD snap its aim to a hex centre that a host's GUARD leaves alone. */
+  const bare = await guest.evaluate(([ui]) => {
+    const u = units[ui];
+    window.__sent.length = 0; _aimPred.clear();
+    const hx = (adj[u.hex] && adj[u.hex][0] != null) ? adj[u.hex][0] : u.hex;
+    orderFocus(ui, hx, u.facing);   /* three args, exactly like lockCurrentAim */
+    return { sent: window.__sent.slice(), pending: _aimPred.size };
+  }, [host.ui]);
+
+  assert.equal(bare.sent.length, 1, 'the order still goes to the host');
+  assert.equal('a' in bare.sent[0], false, 'no angle was handed in, so none may ride the wire');
+  assert.equal(bare.pending, 0, 'nothing to predict means nothing pending');
+
+  /* 6. A guest's TURN-BASED swept aim has to leave the device. Both swept branches
+        used to write straight onto the unit -- authority on a host, a lie on a
+        guest, since mpApply rebuilds units[] ~11x/sec and reverted it inside 90ms. */
+  const tbg = await guest.evaluate(([ui]) => {
+    const u = units[ui]; const A = 1.9021;
+    const before = u.aimA, beforeSrc = u.focusSource;
+    window.__sent.length = 0; _aimPred.clear();
+    tbCommitSweptAim(ui, A);
+    return { A, before, beforeSrc, after: u.aimA, afterSrc: u.focusSource,
+             sent: window.__sent.slice(), pending: _aimPred.size, rendered: aimAngleOf(u) };
+  }, [host.ui]);
+
+  assert.equal(tbg.sent.length, 1, "a guest's TB sweep must be sent, not written");
+  assert.equal(tbg.sent[0].action, 'focus');
+  assert.ok(NEAR(tbg.sent[0].a, tbg.A), 'the swept angle rides the wire at full precision');
+  assert.equal(tbg.after, tbg.before, 'a joiner never mutates units[] -- that is the one hard invariant');
+  assert.equal(tbg.afterSrc, tbg.beforeSrc, 'nor its focusSource');
+  assert.equal(tbg.pending, 1, 'the sweep is predicted, so the guest still sees it move');
+  assert.ok(NEAR(tbg.rendered, tbg.A), `the swept aim must answer instantly, got ${tbg.rendered}`);
 
   /* 5. Leaving the room drops every prediction (mpHostCode routes promotion through mpLeave). */
   const left = await guest.evaluate(([ui]) => {
