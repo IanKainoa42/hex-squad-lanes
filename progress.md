@@ -5938,3 +5938,31 @@ guest (prediction covers the trip) and writes locally on a host or in solo. The
 regression grew two parts: a three-arg `orderFocus` must put no `a` on the wire,
 and a guest's sweep must be sent rather than written. 52/52 unit, 15/15 smoke.
 Local only — nothing shipped.
+
+## 2026-08-31 — the build number now comes from the thing that mints it
+
+*A tracked constant could only ever be right for one push.* Xcode Cloud numbers every build from
+its own run counter and starts a run on each push, so `BUILD_ID` went stale the moment anyone
+pushed without bumping — 324 and 325 both said 323, 328 and 329 both said 328. Bumping by hand
+does not fix it either, because a push CANCELS the run in flight: a session pushed
+`Release: build 338`, killed run #338 with it, and shipped as #339 still reading 338. Three
+independent misses in two days, and every one of them makes the multiplayer join check assert a
+match between builds that genuinely render different boards.
+
+`ci_post_clone.sh` now writes `public/build-info.js` from `CI_BUILD_NUMBER`. Nothing to remember
+and nothing to race: the number is taken from the counter that assigns it, at the moment it is
+assigned. A missing or non-numeric value keeps the tracked file and logs loudly rather than
+writing an undefined global — that would mismatch *every* peer instead of none, which is the one
+outcome worse than drift. Leading zeros are stripped, because `0330` is a legacy octal literal
+and reads back as 216.
+
+`App.getInfo()` was the obvious alternative and is the reason this took a second look: it needs
+`@capacitor/app`, which means a new package in `CapApp-SPM/Package.swift` — the one file `cap
+sync` rewrites and that has to be hand-patched back to the fork URL before every cloud build.
+A version string is not worth touching that.
+
+*The web build has to carry the same number or the warning cries wolf.* Native is stamped, the
+web build is not, so a stale tracked constant there would warn two peers running identical code —
+and Catalyst, which has no WebRTC in its WKWebView, hands its players straight to the web build,
+making that the common pairing rather than the exotic one. Publishing now takes `HSL_WEB_BUILD`,
+the build number the publish accompanies.
