@@ -5785,3 +5785,37 @@ finished.
 Online turn-based guests can now use MAP / TEAM / TIGHT while another seat acts. The
 old waiting branch changed the control label but silently forced the camera back to
 the full board. Turn authority is unchanged: off-turn movement remains rejected.
+
+## MP guest parity — impact FX, sound, feed, reach (2026-08-30)
+
+Ian: "the guest experience is way shittier than the host's." It was, and the
+cause was one line: `if(mp.active&&!mp.isHost)return;` on the first line of
+`updateSim`. Everything a fight *looks and sounds like* was pushed below it.
+
+Four FX arrays — `hitFx`, `plateFx`, `coreKillFx`, `booms` — existed only on the
+host and were absent from `mpSnap`. A guest watched rounds arrive on a board
+where nothing broke, flashed or made a noise. They now ride the snapshot.
+
+Every world pixel goes **hex-relative** (`h` + `ox`/`oy` in HEXR units),
+following the `fox`/`foy`/`fd` precedent `shotFx` already set. The guest lays
+its board out from its own aspect ratio, so HEXR and every `centers[]` entry
+differ from the host's — a copied host pixel lands nowhere near the shooter.
+`coreKillFx` sends its two hex indices instead of four pixels; `booms` sends the
+hex alone, because `seed:(k%7)+1` is a pure function of it. `plateFx` was
+already unit-index + relative-slot and needed nothing but a clock rebase.
+
+Guest audio is cued off the wire arrays, **keyed on identity, never a time
+watermark** — `clockOffset` is recomputed every snapshot, so a high-water mark
+re-fires everything it drifts past. Keys and ages read the host clock
+(`snap.now`) so a re-applied snapshot is silent.
+
+Also: the kill feed syncs (receive-side length clamp, same rule as
+`chatReceive`); `lastEvent` only overwrites when the *host* line changed, so a
+guest's own status text is no longer wiped 11×/sec; `refreshReach()` runs on
+apply (throttled 200ms) so the green map isn't round-start stale all match; and
+`_ringPhase` advances per frame on a guest so the armour sway breathes instead
+of stepping at 11Hz (the next snapshot re-anchors it from `rph`, so no drift
+from host-authoritative plate angles).
+
+Cost: ~390 bytes on a 16 KB snapshot. New regression `tools/test-mp-guest-parity.js`
+in the smoke suite — asserts on two pages with deliberately different HEXR.

@@ -14,7 +14,8 @@ const tests = [
   'test-tb-fire-mode.js',
   'test-chat-viewports.js',
   'test-class-movement.js',
-  'test-training-lessons.js'
+  'test-training-lessons.js',
+  'test-mp-guest-parity.js'
 ];
 
 if (mode === 'full') tests.unshift('test-objective-ledger-integration.js', 'test-ring-collapse.js');

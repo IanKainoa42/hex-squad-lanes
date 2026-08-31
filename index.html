@@ -6663,14 +6663,15 @@ window.advanceTime=ms=>{const total=Math.max(0,Number(ms)||0),step=50;let left=t
 
 /* ===================== EVENT FEED (scrolling log, not just the single latest lastEvent line) ===================== */
 let _eseq=0,_eseqSent=-1,_gfxSeen=new Map();
-function mpGuestFxCue(){if(!mp.active||mp.isHost)return;const now=gnow();
-  if(_gfxSeen.size>400)_gfxSeen.clear();for(const [k,t] of _gfxSeen)if(now-t>4000)_gfxSeen.delete(k);
-  const fresh=(k,t)=>{if(_gfxSeen.has(k))return false;_gfxSeen.set(k,now);return now-t<700;};   /* keyed on IDENTITY, never a time watermark: clockOffset is recomputed every snapshot, so a high-water mark re-fires everything it drifts past. First sighting AND still young -- anything already in flight when we joined is marked seen but stays silent. */
-  for(const sh of shotFx)if(fresh('s'+sh.shooter+'_'+Math.round(sh.t),sh.t))playTrooperSfx(sh.weapon,sh.from);
-  for(const m of hitFx)if(fresh('i'+m.h+'_'+Math.round(m.t),m.t))playOutcomeSfx(m.wall?'wall':(m.hit?'hit':'miss'),m.h);
-  for(const p of plateFx){if(!p.ring)continue;if(fresh('p'+p.vi+'_'+Math.round(p.t0),p.t0)){const u=units[p.vi];playOutcomeSfx('shatter',u?u.hex:null);}}
-  for(const p of coreKillFx){if(!p.cored)continue;if(fresh('c'+p.h+'_'+Math.round(p.t0),p.t0))playVoice('hit',p.h,1);}
-  for(const b of booms)if(fresh('b'+b.h+'_'+Math.round(b.t),b.t))playOutcomeSfx('shatter',b.h);}
+function mpGuestFxCue(snap){if(!mp.active||mp.isHost)return;const hn=snap.now;
+  /* EVERY KEY AND EVERY AGE IS READ OFF THE HOST CLOCK, from the wire arrays, never from the rebuilt local ones. clockOffset is recomputed on each snapshot, so a rebased t drifts a millisecond or two between applies -- key on that and the same round fires its report again on every single snapshot. First sighting AND still young: anything already in flight when we joined is marked seen but stays silent. */
+  if(_gfxSeen.size>400)_gfxSeen.clear();for(const [k,t] of _gfxSeen)if(hn-t>4000)_gfxSeen.delete(k);
+  const fresh=(k,t)=>{if(_gfxSeen.has(k))return false;_gfxSeen.set(k,hn);return hn-t<700;};
+  for(const sh of (snap.shotFx||[]))if(fresh('s'+sh.shooter+'_'+sh.t,sh.t))playTrooperSfx(sh.weapon,sh.from);
+  for(const m of (snap.ifx||[]))if(fresh('i'+m.h+'_'+m.t,m.t))playOutcomeSfx(m.wall?'wall':(m.hit?'hit':'miss'),m.h);
+  for(const p of (snap.pfx||[])){if(!p.rg)continue;if(fresh('p'+p.vi+'_'+p.t0,p.t0)){const u=units[p.vi];playOutcomeSfx('shatter',u?u.hex:null);}}
+  for(const p of (snap.ckfx||[])){if(!p.cd)continue;if(fresh('c'+p.h+'_'+p.t0,p.t0))playVoice('hit',p.h,1);}
+  for(const b of (snap.bfx||[]))if(fresh('b'+b[0]+'_'+b[1],b[1]))playOutcomeSfx('shatter',b[0]);}
 function pushEvent(msg){_eseq++;const danger=!/^(Wreck round|Round |Wave )/.test(msg);   /* with only kills and round results left in the feed, the old keyword sniff had nothing to match: everything is notable now, so the highlight simply marks a takedown and leaves the round/match dividers plain. */eventLog.push({t:performance.now(),msg,danger});if(eventLog.length>60)eventLog.shift();renderEventFeed();}
 function renderEventFeed(){const host=document.getElementById('eventFeed');if(!host)return;const frag=document.createDocumentFragment();for(const e of eventLog.slice(-40).reverse()){const d=document.createElement('div');d.className=e.danger?'ef-danger':'ef-ok';d.textContent=e.msg;frag.appendChild(d);}host.innerHTML='';host.appendChild(frag);}
 
@@ -6737,7 +6738,7 @@ function mpApply(snap){const clockOffset=gnow()-snap.now,wasCountdown=Math.ceil(
   coreKillFx=(snap.ckfx||[]).map(p=>{const c=centers[p.h]||{x:0,y:0},f=centers[p.fh]||c;return{h:p.h,x:c.x,y:c.y,fromX:f.x,fromY:f.y,facet:p.fa,cored:!!p.cd,t0:p.t0+clockOffset,col:p.col};});
   booms=(snap.bfx||[]).map(b=>{const c=centers[b[0]]||{x:0,y:0};return{h:b[0],x:c.x,y:c.y,t:b[1]+clockOffset,seed:((b[0]%7)+1)};});
   if(snap.elog){eventLog=snap.elog.map(e=>({t:performance.now(),msg:String(e[0]).slice(0,120),danger:!!e[1]}));renderEventFeed();}   /* RECEIVE-SIDE clamp, same rule as chatReceive and names: a tampered host cannot push unbounded text into this client feed */
-  mpGuestFxCue();
+  mpGuestFxCue(snap);
   if(S){S.current=snap.S.current;S.players=snap.S.players;S.ai=snap.S.ai.slice();S.over=!!snap.S.over;S.winner=snap.S.winner;}
   else S={current:snap.S.current,players:snap.S.players,ai:snap.S.ai.slice(),sel:0,over:!!snap.S.over,winner:snap.S.winner};   // S.sel is intentionally never touched here -- each device keeps its own local selection, only ensureSelection() may change it
   S.kills=(snap.S.kills||[]).slice();
