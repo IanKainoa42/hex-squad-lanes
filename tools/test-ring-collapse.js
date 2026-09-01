@@ -199,7 +199,8 @@ function assert(value, message) {
      The parked trooper is excluded -- it did not choose its hex, we put it there. */
   const natural = r.kills.filter(k => !k.parked).length;
   console.log(`  fairness (${natural} unparked of ${r.ringKills} ring kills): ${r.killsWithAnEscape} had an open inward hex, `
-    + `${r.killsWarned3s} had 3s+ of orange warning underfoot`);
+    + `${r.killsWarned3s} had 3s+ of orange warning underfoot`
+    + (natural ? '' : ' (none unparked this run -- both figures count unparked kills only, so zero here means no sample, not an unfair ring)'));
   console.log('  per-kill: ' + JSON.stringify(r.kills));
   assert(r.standingOnFallen === 0, `${r.standingOnFallen} unit-ticks spent alive on a fallen hex`);
   assert(r.warnLitTicks > 0, 'the orange warning ring was never lit during a collapse');
