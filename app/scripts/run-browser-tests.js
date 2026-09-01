@@ -17,7 +17,8 @@ const tests = [
   'test-training-lessons.js',
   'test-mp-guest-parity.js',
   'test-mp-guest-controls.js',
-  'test-mp-aim-prediction.js'
+  'test-mp-aim-prediction.js',
+  'test-mp-guest-identity.js'
 ];
 
 if (mode === 'full') tests.unshift('test-objective-ledger-integration.js', 'test-ring-collapse.js');

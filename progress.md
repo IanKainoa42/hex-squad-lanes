@@ -5966,3 +5966,72 @@ web build is not, so a stale tracked constant there would warn two peers running
 and Catalyst, which has no WebRTC in its WKWebView, hands its players straight to the web build,
 making that the common pairing rather than the exotic one. Publishing now takes `HSL_WEB_BUILD`,
 the build number the publish accompanies.
+
+## 2026-09-01 — three guest defects that were all the same shape: a slot, a clock, an electorate
+
+Four reports in one message. Three of them were multiplayer, and each turned out to be the guest
+trusting something it had no right to trust.
+
+*"Guest gets randomly kicked and has to leave the room and then rejoin, even though I'm still in
+the room."* `mpMigrationCandidate` elects the lowest surviving guest seat after `MP_MIGRATE_MS` of
+host silence. In a 1v1 the lone guest is trivially the lowest, so **every** 1v1 guest promoted
+itself the moment the host went quiet for 25s — a backgrounded phone, a tunnel, a lock screen —
+and forked the room out from under a host still sitting in it. From the guest's side that looks
+exactly like being kicked, because the only cure is to leave and rejoin the real room. Migration
+now requires an electorate: no other live peer, no promotion. A room of one is not a room to
+inherit.
+
+*"Zomboids gameplay online for guest is glitchy."* `mpApply` carried every client-only render
+field — `_vis`, `_visHold`, `_visHex`, `faceAngle`, `aimA`, `slingArm` — from the previous
+`units[]` entry **at the same array index**. That is a safe assumption everywhere except the one
+mode built to break it: `zSeatUnit` recycles a dead horde slot in place (`units[slot]=z`) to keep
+`units[]` bounded across endless waves, so in zomboids a brand-new body routinely lands on a
+corpse's index. It inherited the corpse's visibility hold and popped straight through cone-only
+fog, and inherited its eased facing and swung across to the new bearing. The carry now keys on a
+host-stamped `uid`, stamped lazily in `mpSnap` rather than in the two unit factories so no future
+factory can forget it — the host is the only device that serialises, so every unit that crosses
+the wire passes through that one map exactly once.
+
+*"Colored core often is pure white."* `coreJoltT` and `flinchT` were the only host timestamps
+copied raw, without `+clockOffset`. Every other lifetime on the wire is rebased. Both are read as
+`gnow()-stamp`, and `gnow()` is the virtual game clock counted from page load, so a guest that
+joined later runs a `GT` hundreds of thousands of ms behind the host's — measured between two
+pages here: **-90s to -242s**. The stamp therefore sat in the guest's *future*. `flinchVeer`'s
+`t<0` guard turned that into "a guest never sees flinch"; on the build Ian reported against the
+core-jolt bloom had no such guard, so its `1-jt/300` alpha saturated and the reactor stayed pure
+white. Same root cause, opposite symptom — one effect silently absent, the other stuck on.
+
+`19822ea` has since added a `>=0` guard and a `Math.max(0,…)` clamp to that bloom, which is why
+this needs saying plainly: **that stops the white, it does not fix the cause.** A stamp in the
+guest's future now fails the guard instead of saturating, so the guest simply never sees a core
+jolt at all — the flinch failure mode, reached by a different route. Rebasing the stamp is what
+makes the effect correct rather than suppressed, and the two changes are complementary.
+
+*"The callout's long press is getting in the way."* Already fixed, by `19822ea`, as
+`CALLOUT_HOLD_MS=750` split out from `RING_HOLD_MS` — the empty-ground callout had been arming on
+the same 500ms as the trooper ring, and the only thing that cancels that arm is travel past
+`COMMAND_DRAG_THRESHOLD`, so a deliberate pause before a drag fired a callout. This session
+duplicated that work and briefly overwrote 750 with a guessed 1000 before noticing. **750 stands.**
+It is Ian's dial to move, and there is no evidence yet that 750 is too short — the number to
+re-tune is that one constant, not the ring's.
+
+Covered by `tools/test-mp-guest-identity.js` (16th smoke test), and each fix confirmed by a
+negative control that reverts it individually: with the fixes out, the lone guest forks the room
+and the fresh zomboid inherits both the corpse's `_vis` and its facing. The white-core half of
+that control measured 5/5 units saturated using the *shipped* bloom predicate, without `19822ea`'s
+`>=0` guard — so it reproduces what Ian saw, not what HEAD does today. 52/52 unit, 16/16 smoke.
+
+*This commit also carries the mirrors forward past `19822ea`, which edited `app/www/index.html`
+alone and never regenerated them.* `index.html`, `cascade-lanes.html` and `lanes.html` were six
+hunks stale — missing the callout threshold, the interpolated-position LOS fix, the zomboid fog
+`losHex` change, the `animFrom` visibility hold and that core-jolt guard. `lanes.html` is the web
+build, and Catalyst has no WebRTC in its WKWebView, so it hands its multiplayer players straight
+there: a stale mirror is stale gameplay for exactly the players this change is meant to help.
+
+*Unfinished:* the "and slow" half of the zomboids report is not addressed. The host broadcasts a
+**full** `mpSnap()` every `MP_TICK_MS=90` unconditionally, and zomboids is the one mode where
+`units[]` grows with the wave — measured 25,952 B/snapshot at wave 6, ~285 KB/s. That is a
+payload problem, not a bug, and wants its own measured pass. `test-mp-guest-parity.js` is also
+flaky in two independent ways (a 90s wait on emergent host FX, and impact anchors that go stale
+if a resize rebuilds `centers[]` between apply and assert); it passes in-suite here, but the
+flakiness is real and belongs to that test, not to this change.
