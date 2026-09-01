@@ -78,15 +78,29 @@ const SILENCE = `TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;`;   /* standing 
   const applied = await guest.evaluate(snap => {
     window.__cues.length = 0;
     mpApply(snap);
-    const near = (fxa, lim) => fxa.every(m => {
-      const c = centers[m.h]; if (!c) return false;
-      return Math.hypot(m.x - c.x, m.y - c.y) <= lim * HEXR;
+    /* EXACT, NOT WITHIN-A-TOLERANCE. This used to be "within 1.8 * HEXR of the hex
+       centre", which conflates the property under test (did the guest anchor the mark
+       on its own hex?) with a property of the SIM (how far from the centre a legitimate
+       impact point sits). In march mode the impact point is solved against a unit's
+       INTERPOLATED render position, which diverges ~1.5 HEXR from centers[u.hex]
+       mid-move; measured over 151 real marks the spread ran p50 0.29, p95 0.93, max
+       1.84 -- so about 1 snapshot in 8 carried a perfectly correct mark that tripped
+       the tolerance. The reconstruction formula has no such window: rebuilt x must be
+       exactly the guest's own hex centre plus the wire offset in the guest's own HEXR.
+       That is strictly stronger than any tolerance and a host pixel cannot satisfy it. */
+    const rebuilt = (fxa, wire) => fxa.every((m, i) => {
+      const w = wire[i]; if (!w) return false;
+      const c = centers[w.h]; if (!c) return false;
+      return m.h === w.h && m.x === c.x + (w.ox || 0) * HEXR && m.y === c.y + (w.oy || 0) * HEXR;
     });
     const now = gnow();
     return {
       HEXR, c0: centers[0] ? { x: centers[0].x, y: centers[0].y } : null,
       hitN: hitFx.length, ckN: coreKillFx.length, pfN: plateFx.length, bmN: booms.length,
-      hitNear: near(hitFx, 1.8), ckExact: coreKillFx.every(p => centers[p.h] && p.x === centers[p.h].x && p.y === centers[p.h].y),
+      hitExact: rebuilt(hitFx, snap.ifx || []),
+      hitAnchored: (snap.ifx || []).every(w => !!centers[w.h]),
+      hitOffsetMax: Math.max(0, ...(snap.ifx || []).map(w => Math.abs(w.ox || 0) + Math.abs(w.oy || 0))),
+      ckExact: coreKillFx.every(p => centers[p.h] && p.x === centers[p.h].x && p.y === centers[p.h].y),
       bmSeed: booms.every(b => b.seed === (b.h % 7) + 1),
       hitAlive: hitFx.every(m => now - m.t < 900 && now - m.t > -900),
       ckAlive: coreKillFx.every(p => now - p.t0 < 700 && now - p.t0 > -700),
@@ -97,6 +111,45 @@ const SILENCE = `TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;`;   /* standing 
   }, host.snap);
 
   const replay = await guest.evaluate(snap => { window.__cues.length = 0; mpApply(snap); return window.__cues.slice(); }, host.snap);
+
+  /* ---- CONSTRUCTED FIXTURE: the geometry claim, proved on marks we chose ----
+     The live match above is what proves the streams ride the wire, that the clock
+     rebases and that the cues fire, and it is worth keeping for that. It is a poor
+     witness for the GEOMETRY though: which offsets a 90-second AI brawl happens to
+     produce is a roll of the dice, and a snapshot that caught only wall and arrival
+     marks (ox/oy both 0) would satisfy the reconstruction formula without testing
+     anything at all. So the offsets are built here instead -- including 2.4 and 2.6
+     HEXR, past the tolerance this assertion used to carry, which is precisely the
+     legitimate mark that was failing the smoke tier about 1 run in 8. */
+  const built = await page.evaluate(() => {
+    const hexes = [hexAt(0, 0), hexAt(2, -1), hexAt(-3, 1), hexAt(1, 3), hexAt(-2, -2), hexAt(3, 2)]
+      .filter(h => h >= 0 && centers[h]);
+    const offs = [[0, 0], [0.4, -0.9], [-2.4, 1.7], [2.4, 0], [0, -2.6], [1.25, 1.25]];
+    const t0 = gnow();
+    hitFx.length = 0;
+    hexes.forEach((h, i) => {
+      const c = centers[h], o = offs[i % offs.length];
+      hitFx.push({ x: c.x + o[0] * HEXR, y: c.y + o[1] * HEXR, t: t0 - i * 7, hit: true,
+        col: '#fff', dmg: i + 1, wall: false, defl: false, dodged: false, h, ox: o[0], oy: o[1], vt: 1 });
+    });
+    return { snap: mpSnap(), n: hexes.length };
+  });
+  assert.ok(built.n >= 6, `the constructed fixture needs six real hexes, found ${built.n}`);
+  assert.equal(built.snap.ifx.length, built.n, 'the constructed impact marks did not all reach the wire');
+
+  const rebuilt = await guest.evaluate(snap => {
+    mpApply(snap);
+    const off = (m, i) => { const c = centers[snap.ifx[i].h]; return c ? Math.hypot(m.x - c.x, m.y - c.y) / HEXR : -1; };
+    return {
+      n: hitFx.length,
+      exact: hitFx.every((m, i) => {
+        const w = snap.ifx[i], c = centers[w.h];
+        return !!c && m.h === w.h && m.x === c.x + w.ox * HEXR && m.y === c.y + w.oy * HEXR;
+      }),
+      maxOff: Math.max(...hitFx.map(off)),
+      distinctHexes: new Set(hitFx.map(m => m.h)).size
+    };
+  }, built.snap);
 
   await guest.close();
   await gctx.close();
@@ -109,7 +162,8 @@ const SILENCE = `TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;`;   /* standing 
 
   assert.equal(applied.hitN, host.snap.ifx.length, 'guest must rebuild every impact mark');
   assert.equal(applied.ckN, host.snap.ckfx.length, 'guest must rebuild every core-kill streak');
-  assert.ok(applied.hitNear, 'impact marks must land on their own hex, not at the host pixel');
+  assert.ok(applied.hitAnchored, 'every impact mark must name a hex the guest actually has -- h:-1 rebuilds at the origin');
+  assert.ok(applied.hitExact, 'impact marks must rebuild exactly on their own hex, not at the host pixel');
   assert.ok(applied.ckExact, 'core-kill streaks are hex centres and must rebuild exactly');
   assert.ok(applied.bmSeed, 'boom seed is a function of the hex and must survive the wire');
   assert.ok(applied.hitAlive, 'hitFx lifetimes must be rebased onto the guest clock');
@@ -119,7 +173,16 @@ const SILENCE = `TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;`;   /* standing 
   assert.ok(applied.cues.length > 0, 'a guest must hear the fight');
   assert.deepEqual(replay, [], 're-applying the same snapshot must be silent (identity dedupe, not a time watermark)');
 
+  /* the constructed set: every mark rebuilt exactly, and it really does contain the
+     far-offset case -- without this the check could be passing on nothing but zeroes */
+  assert.equal(rebuilt.n, built.n, 'guest must rebuild every constructed impact mark');
+  assert.equal(rebuilt.distinctHexes, built.n, 'the constructed marks must sit on six distinct hexes');
+  assert.ok(rebuilt.exact, 'constructed impact marks must rebuild exactly on the guest board');
+  assert.ok(rebuilt.maxOff > 1.8,
+    `the fixture must include a mark further than the old 1.8*HEXR tolerance, max was ${rebuilt.maxOff.toFixed(2)}`);
+
   console.log(`PASS mp guest parity — host HEXR ${host.HEXR.toFixed(2)} vs guest ${applied.HEXR.toFixed(2)} · ` +
     `${applied.hitN} impacts, ${applied.ckN} core streaks, ${applied.pfN} plates, ${applied.bmN} booms rebuilt on the guest board · ` +
-    `${applied.cues.length} audio cues fired, 0 on replay · feed ${applied.feedN} lines · no Infinity on the wire`);
+    `${applied.cues.length} audio cues fired, 0 on replay · feed ${applied.feedN} lines · no Infinity on the wire · ` +
+    `constructed ${rebuilt.n} marks rebuilt exactly, furthest ${rebuilt.maxOff.toFixed(2)} HEXR off centre (live max ${applied.hitOffsetMax.toFixed(2)})`);
 }))().catch(e => { console.error(e); process.exit(1); });

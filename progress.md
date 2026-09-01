@@ -6378,3 +6378,52 @@ and uploading it to TestFlight (`processingState: VALID`).
 Canonical build number updated to 354 via `npm run release:set -- 354`.
 `fastlane ios ship_submit` attached build 354, uploaded metadata and screenshots, and submitted
 version 1.0.2 for App Store Review (state: `WAITING_FOR_REVIEW`).
+## Tests: three flaky gates made deterministic (2026-09-01)
+
+The game has no seeded RNG, so `newGame()` rolls a fresh map on every trial and three browser
+regressions were really running a lottery on that roll. None of them was a regression — the same
+failure appeared and disappeared on unmodified HEAD, which is the worst kind of red gate, because
+what it teaches is to stop reading the gate.
+
+**The trap underneath all three: `settings.walls='none'` does not clear walls.** The generator
+only reads that setting to pick a *density* (.08 sparse / .24 dense / .16 everything else), so
+`'none'` lands on medium and still leaves ~55 walls, plus per-team bunkers, corridors and three
+unconditional hard walls two hexes off centre. Clearing has to be field-by-field, too:
+`c.wall=false; c.hard=false` leaves the rim shards (`wsh`), the core (`wcore`) and the break mask
+(`wbrk`) behind, and leaves `_wallGen` stale so every LOS/reach memo keyed on it keeps serving the
+old map. `tools/lib/board-fixture.js` mirrors `clearWall()`'s field set, bumps the generations,
+and then *verifies* the board is empty so a cell field added later fails loudly here instead of
+quietly reintroducing the lottery. It installs before `goto` so it survives reloads.
+
+`test-class-movement.js` measured the burst bishop before it cleared the board. Over 200 rolls, 5%
+wall all six neighbours of `hexAt(0,0)` — `tbClassReach` comes back empty and "the bishop should
+reach somewhere on an empty open floor" fires for reasons unrelated to the code under test. The
+clear is hoisted above the measurement, all five partial clears in the file now go through the
+helper, and `> 0` became the number the dial actually describes: six diagonals of `clsBishop`
+steps plus six king-step neighbours. `> 0` passed on a board that had walled five diagonals away,
+which is how the bad roll used to look like a pass on the other 95% of runs.
+
+`test-mp-guest-parity.js` asserted impact marks land "within 1.8 × HEXR" of their hex centre.
+That conflates the property under test — did the guest anchor the mark on its own hex — with a
+property of the sim: in march mode the impact point is solved against a unit's *interpolated*
+render position, which diverges ~1.5 HEXR from `centers[u.hex]`. Measured over 151 real marks the
+spread ran p50 0.29, p95 0.93, max 1.84, so about one snapshot in eight carried a perfectly
+correct mark that tripped the tolerance. It now asserts the reconstruction formula exactly —
+rebuilt x is the guest's own hex centre plus the wire offset in the guest's own HEXR — which is
+strictly stronger than any tolerance and which a host pixel cannot satisfy. A constructed set of
+marks follows the live match, with offsets out to 2.6 HEXR: a 90-second AI brawl is a poor witness
+for geometry, and a snapshot that happened to catch only wall and arrival marks (`ox`/`oy` both 0)
+would satisfy the formula without testing anything.
+
+`test-ring-collapse.js` had the same root cause and no longer passed at all. A Wreck match to 3
+points ends at wave 1 after 282 ticks — fourteen virtual seconds — long before the wave clock
+reaches a cascade. Seeding `Math.random` does not fix it either: `unitKnownToTeam` memoises on
+`performance.now()`, so the AI sees a different board depending on how fast the headless run is,
+and two runs of the identical seed failed on two *different* assertions. Scenario A now constructs
+its precondition the way C and D already did — run the wave clock out on demand
+(`rt.phaseMs = waveMs()-100`), four times, with `wreckTarget` lifted so the match cannot score
+itself to an end underneath the collapse, and one trooper held on the doomed ring so lethality is
+reachable without waiting on the AI to loiter. That trooper is flagged `parked` and excluded from
+the fairness figures: it did not choose its hex, we put it there. Termination is a real property
+and keeps its assertion — it just moved to A2, where it is the thing being measured rather than a
+precondition being hoped for.

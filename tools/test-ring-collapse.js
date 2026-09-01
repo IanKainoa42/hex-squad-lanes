@@ -20,16 +20,27 @@ function assert(value, message) {
 
 (async () => withGamePage({ viewport: { width: 1280, height: 800 } }, async ({ page, errors }) => {
 
+  /* ---- SCENARIO A: the collapse mechanics, on a FORCED wave clock ----
+     This block used to drive a natural AI-vs-AI match and hope it lived long enough to
+     see the ring fall. It does not. Measured on this tree: a Wreck match to 3 points ends
+     at wave 1 after 282 ticks -- fourteen virtual seconds -- long before the wave clock
+     ever reaches a cascade, so the whole block was a lottery on the map roll. Seeding
+     Math.random does not make it repeatable either: unitKnownToTeam memoises on
+     performance.now(), so the AI sees a different board depending on how fast the headless
+     run happens to be, and two runs of the identical seed 20260817 failed on two
+     DIFFERENT assertions. The precondition is therefore constructed, exactly the way
+     scenarios C and D already construct theirs -- run the wave clock out on demand
+     (rt.phaseMs = waveMs()-100) and lift wreckTarget so the match cannot score itself to
+     an end underneath the collapse. Termination is a real property and keeps its own
+     assertion; it just gets a block where it is the thing being measured (A2). */
   const r = await page.evaluate(() => {
-    /* deterministic RNG so a rerun is comparable */
+    /* deterministic RNG so a rerun is comparable. NOT sufficient on its own -- see above. */
     let seed = 20260817;
     Math.random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 
     setPro(true);
-    TUNE.wreckTarget = 3;   /* a Wreck match to the shipped 21 points needs ~25 rounds; measured, 2000 virtual
-                               seconds only reaches 7. Lowering the TARGET (not the lethality) is what makes the
-                               real termination path reachable in a test -- see the match-length memo: measure
-                               points-per-round before blaming the target. */
+    TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;   /* standing rule: silence any scripted run */
+    TUNE.wreckTarget = 999;   /* the match must OUTLIVE the collapses being measured */
     settings.objective = 'tdm'; settings.mode = 'teleport'; settings.board = 7;
     settings.players = 2; settings.seats = [false, false, true, true, true, true];  /* both seats AI */
     mp.active = false;
@@ -49,6 +60,7 @@ function assert(value, message) {
       roundResets: 0,              /* Wreck round resets (shrink back to 0) */
       cascadeRuns: 0,              /* rt.cascading false->true transitions */
       cascadeEnds: 0,              /* true->false */
+      forcedCollapses: 0,          /* wave clocks we ran out on purpose that produced one */
       ringKills: 0,                /* captureUnit calls with shooterIndex -1 */
       ringKillEvents: 0,           /* those that reached the event feed */
       regroupTicks: 0,             /* ticks spent in the regroup phase (must be 0 for TDM) */
@@ -56,9 +68,14 @@ function assert(value, message) {
       standingOnFallen: 0,         /* worst case: living units on a fallen hex after a tick */
       warnRingDarkDuringCascade: 0,/* ticks mid-collapse with NO hex blinking (the lost-warning bug) */
       warnLitTicks: 0,
-      maxWave: 0, ticks: 0, over: false, winner: null,
+      maxWave: 0, ticks: 0, endedEarly: false,
       shrinkFloorReached: false
     };
+
+    /* the one trooper we deliberately hold on the doomed ring, so lethality does not
+       depend on whether the AI happens to loiter. Its kill is flagged and excluded from
+       the fairness figures, which are only meaningful for a trooper that chose its hex. */
+    let parkedIdx = -1;
 
     /* count ring kills at the source: shooterIndex -1 is "the board did it" */
     const realCapture = window.captureUnit;
@@ -76,18 +93,18 @@ function assert(value, message) {
       const evBefore = (typeof eventLog !== 'undefined' && eventLog) ? eventLog.length : 0;
       realCapture(vi, si, msg, quiet);
       if (before && units[vi] && !units[vi].alive && !units[si]) {
+        const parked = vi === parkedIdx;
         out.ringKills++;
-        out.kills.push({ escapeHexes: esc, warnedMs: warned, moveCooldownMs: mcd });
-        if (esc > 0) out.killsWithAnEscape++;
-        if (warned >= 3000) out.killsWarned3s++;
+        out.kills.push({ escapeHexes: esc, warnedMs: warned, moveCooldownMs: mcd, parked });
+        if (!parked && esc > 0) out.killsWithAnEscape++;
+        if (!parked && warned >= 3000) out.killsWarned3s++;
         if ((typeof eventLog !== 'undefined' && eventLog) && eventLog.length > evBefore) out.ringKillEvents++;
       }
     };
 
-    const DT = 50, MAX = 40000;    /* 40k ticks * 50ms = 2000 virtual seconds */
+    const DT = 50;
     let lastShrink = rt.shrink || 0, lastCasc = !!rt.cascading;
-
-    for (let t = 0; t < MAX && !S.over; t++) {
+    const tick = () => {
       const shrinkAtTickStart = rt.shrink || 0, wreckAtTickStart = rt.wreckRound || 1;
       GT += DT;                     /* THE TRAP: updateSim does not advance the virtual clock */
       updateSim(DT);
@@ -126,13 +143,31 @@ function assert(value, message) {
       }
       for (const u of units) { if (u.alive && fallenRing(u.hex)) out.standingOnFallen++;
         if (u.alive && warnRing(u.hex)) u._warnMs = (u._warnMs || 0) + DT; else u._warnMs = 0; }
-    }
+    };
 
-    out.over = !!S.over; out.winner = S.over ? S.winner : null;
+    const COLLAPSES = 4;
+    for (let n = 0; n < COLLAPSES && !S.over; n++) {
+      rt.phaseMs = waveMs() - 100;                       /* run the wave clock out on demand */
+      for (let t = 0; t < 400 && !rt.cascading && !S.over; t++) tick();
+      if (!rt.cascading) break;
+      out.forcedCollapses++;
+      for (let t = 0; t < 4000 && rt.cascading && !S.over; t++) {
+        /* hold one trooper on a hex that has not fallen yet, so the collapse must eat it:
+           this is what makes lethality reachable without waiting on AI loitering */
+        if (n === 0) {
+          if (parkedIdx < 0 || !units[parkedIdx] || !units[parkedIdx].alive) parkedIdx = units.findIndex(u => u.alive);
+          if (parkedIdx >= 0) {
+            const doomed = doomList().filter(k => !fallenRing(k) && !cells[k].wall && canStand(k, parkedIdx));
+            if (doomed.length) { units[parkedIdx].hex = doomed[0]; occTouch(); }
+          }
+        }
+        tick();
+      }
+    }
+    out.endedEarly = !!S.over;
     out.finalShrink = rt.shrink || 0;
     out.finalCascading = !!rt.cascading;
     out.snapHasCascade = (() => { const s = mpSnap(); return s && s.rt && 'cascading' in s.rt && 'cascMs' in s.rt; })();
-    out.snapHasCascade2 = out.snapHasCascade;
     /* state hygiene across matches: whatever the collapse was doing, a new match must not inherit it */
     rt.cascading = true; rt.cascMs = 1234; rt.cascDone = 5;
     newGame();
@@ -145,7 +180,9 @@ function assert(value, message) {
   console.log(JSON.stringify(r, null, 2));
 
   assertNoPageErrors(errors);
-  assert(r.cascadeRuns > 0, 'the ring never started collapsing in a full TDM match');
+  assert(r.endedEarly === false, 'the match ended under the forced collapses -- wreckTarget is not holding it open');
+  assert(r.forcedCollapses === 4, `only ${r.forcedCollapses} of 4 forced wave expiries produced a collapse`);
+  assert(r.cascadeRuns >= 4, `the ring started collapsing ${r.cascadeRuns} times for 4 forced wave expiries`);
   assert(r.shrinkIncs > 0, 'rt.shrink never advanced -- the same ring would cascade forever');
   assert(r.endsUnexplained === 0,
     `${r.endsUnexplained} collapse(s) ended without committing a shrink and without a round reset -- doomedRingR() never advances and the same ring cascades forever`);
@@ -158,9 +195,11 @@ function assert(value, message) {
   assert(r.ringKills > 0, 'no trooper was ever killed by the ring -- lethality is not reachable');
   assert(r.ringKillEvents === r.ringKills, `ring kills must all reach the event feed: ${r.ringKillEvents}/${r.ringKills}`);
   /* Reported, deliberately NOT asserted: these are Ian's feel numbers, not correctness. Printed so a
-     future change that makes the ring unfair (nobody ever had an out) is visible instead of silent. */
-  console.log(`  fairness: ${r.killsWithAnEscape}/${r.ringKills} ring kills had an open inward hex, `
-    + `${r.killsWarned3s}/${r.ringKills} had 3s+ of orange warning underfoot`);
+     future change that makes the ring unfair (nobody ever had an out) is visible instead of silent.
+     The parked trooper is excluded -- it did not choose its hex, we put it there. */
+  const natural = r.kills.filter(k => !k.parked).length;
+  console.log(`  fairness (${natural} unparked of ${r.ringKills} ring kills): ${r.killsWithAnEscape} had an open inward hex, `
+    + `${r.killsWarned3s} had 3s+ of orange warning underfoot`);
   console.log('  per-kill: ' + JSON.stringify(r.kills));
   assert(r.standingOnFallen === 0, `${r.standingOnFallen} unit-ticks spent alive on a fallen hex`);
   assert(r.warnLitTicks > 0, 'the orange warning ring was never lit during a collapse');
@@ -173,7 +212,39 @@ function assert(value, message) {
     'rt.cascading survived newGame() -- a fresh match would start eating its outer ring');
   assert(r.snapHasCascade, 'mpSnap does not carry the collapse clock -- guests would see a different board');
   assert(r.snapFinite, 'mpSnap collapse fields are not finite/boolean (BinaryPack would throw)');
-  assert(r.over, `match never terminated in ${r.ticks} ticks (wave ${r.maxWave}, shrink ${r.finalShrink})`);
+
+  /* ---- SCENARIO A2: the match still terminates on its own ----
+     Split out of A because the two want opposite fixtures: A needs a match that CANNOT end
+     while four collapses are driven through it, this needs one that does end. wreckTarget is
+     the dial that separates them -- lowering the TARGET (never the lethality) is what makes
+     the real termination path reachable inside a test run; measure points-per-round before
+     blaming the target. */
+  const term = await page.evaluate(() => {
+    let seed = 20260817;
+    Math.random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    setPro(true);
+    TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;
+    TUNE.wreckTarget = 3;
+    settings.objective = 'tdm'; settings.mode = 'teleport'; settings.board = 7;
+    settings.players = 2; settings.seats = [false, false, true, true, true, true];
+    mp.active = false;
+    newGame(); cullLobbyDummies(); setScreen('battle');
+    S.ai[0] = true; S.ai[1] = true;
+    startWave(); rt.running = true; rt.countdownMs = 0;
+    const o = { ticks: 0, maxWave: 0, regroupTicks: 0, pausedTicks: 0 };
+    for (let t = 0; t < 40000 && !S.over; t++) {
+      GT += 50; updateSim(50); o.ticks++;
+      if (rt.phase === 'regroup') o.regroupTicks++;
+      if (rt.phase === 'combat' && !rt.running && !(rt.countdownMs > 0)) o.pausedTicks++;
+      if ((rt.wave || 0) > o.maxWave) o.maxWave = rt.wave || 0;
+    }
+    o.over = !!S.over; o.winner = S.over ? S.winner : null;
+    return o;
+  });
+  console.log('A2 ' + JSON.stringify(term));
+  assert(term.over, `match never terminated in ${term.ticks} ticks (wave ${term.maxWave})`);
+  assert(term.regroupTicks === 0, `TDM entered the regroup phase for ${term.regroupTicks} ticks`);
+  assert(term.pausedTicks === 0, `combat stopped running for ${term.pausedTicks} ticks mid-match`);
 
 
   /* ---- SCENARIO B: the objectives that KEEP their regroup must be untouched ----
@@ -304,7 +375,7 @@ function assert(value, message) {
   console.log('  migration mid-collapse: nobody died, ring reads whole, shrink uncommitted');
 
   console.log('\nPASS  live lethal ring collapse: '
-    + `${r.cascadeRuns} collapses, shrink ${r.shrinkSteps.join('->')}, ${r.ringKills} ring kills, `
-    + `0 regroup ticks, 0 paused ticks, match ended wave ${r.maxWave} winner ${r.winner}`);
+    + `${r.cascadeRuns} forced collapses, shrink ${r.shrinkSteps.join('->')}, ${r.ringKills} ring kills, `
+    + `0 regroup ticks, 0 paused ticks · match terminates on its own at wave ${term.maxWave} winner ${term.winner}`);
   assertNoPageErrors(errors);
 }))().catch(err => { console.error('FAIL ' + err.message); process.exit(1); });

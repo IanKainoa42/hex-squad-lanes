@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { createRequire } = require('node:module');
+const { installBoardFixture } = require('./board-fixture');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const requireFromApp = createRequire(path.join(repoRoot, 'app', 'package.json'));
@@ -81,6 +82,10 @@ async function withGamePage({ viewport, url } = {}, callback) {
       if (message.type() === 'error') errors.push(`console: ${message.text()}`);
     });
     page.on('pageerror', error => errors.push(`page: ${error.message}`));
+    /* before goto so it survives reloads: __hslClearBoard(), the field-by-field
+       wall clear that stops a randomly generated map deciding whether a fixture
+       is valid. Defining it costs nothing; only a test that calls it is affected. */
+    await installBoardFixture(page);
     await page.goto(pageUrl, { waitUntil: 'load' });
     return await callback({ page, errors, url: pageUrl });
   } catch (error) {

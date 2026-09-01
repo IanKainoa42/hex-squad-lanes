@@ -65,7 +65,10 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     for (let j = 0; j < units.length; j++) if (j !== mine) units[j].alive = false;
     const u = units[mine];
     u.moveCooldown = 0; u.hex = centre; u.order = []; u.suppressing = false; u.pinnedMs = 0;
-    for (const c of cells) { c.wall = false; c.hard = false; }   // a clean floor: walls are tested separately by the knight case
+    __hslClearBoard();   /* a clean floor: walls are tested separately by the knight case. Field-by-field and
+                            _wallGen-bumping -- `c.wall=false` alone leaves the rim shards, the core and a stale
+                            memo generation behind, and settings.walls='none' does not clear anything at all
+                            (the generator only reads it to pick a density). */
     occTouch(); S.sel = mine; refreshReach();
     const start = u.hex;
     /* TWO SURFACES, MEASURED SEPARATELY AND ON PURPOSE. pathReach is the
@@ -160,7 +163,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     for (let j = 0; j < units.length; j++) if (j !== mine) units[j].alive = false;
     const u = units[mine];
     u.moveCooldown = 0; u.hex = centre; u.order = []; u.suppressing = false; u.pinnedMs = 0;
-    for (const c of cells) { c.wall = false; c.hard = false; }
+    __hslClearBoard();
     const start = u.hex;
     // wall off every neighbour: nothing can be reached on foot, only jumped
     for (const k of adj[start]) { cells[k].wall = true; cells[k].hard = true; }
@@ -193,7 +196,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     rt.running = false; S.over = false; busy = false;
     for (let j = 0; j < units.length; j++) if (j !== mine && j !== foe) units[j].alive = false;
     const centre = hexAt(0,0);
-    for (const c of cells) { c.wall = false; c.hard = false; }
+    __hslClearBoard();
     const u = units[mine], e = units[foe];
     u.moveCooldown = 0; u.hex = centre; u.order = []; u.suppressing = false; u.pinnedMs = 0;
     e.hex = hexShift(centre, 0, 2);                       // two hexes down axis 0, well inside sniper reach
@@ -235,6 +238,13 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     settings.seats = [false, true, true, true, true, true];
     mp.active = false; mp.isHost = false; mp.myTeam = 0;
     newGame(); cullLobbyDummies(); tbStart(); setScreen('battle');
+    /* CLEAR THE BOARD BEFORE ANYTHING IS MEASURED, not just before the shield block.
+       Both classes below are measured from hexAt(0,0) on what the assertions call "an
+       empty open floor", and newGame() rolls a fresh map every run: measured over 200
+       rolls, 5% of them wall all six neighbours of the centre, which empties
+       tbClassReach and fired the bishop assertion for reasons that had nothing to do
+       with the code under test. */
+    __hslClearBoard();
     const measure = type => {
       const k = units.findIndex(u => u.team === 0 && u.type === type);
       if (k < 0) return null;
@@ -247,10 +257,10 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       return out;
     };
     const burst = measure('burst');   /* the bishop is the one class whose stored path comes from shortestSubPath rather than its own step count, so it is the only place a raised dial can push a route past tbValidNetworkMovePath's cap */
+    const wallsLeft = cells.filter(c => c && c.wall).length;
     const mine = units.findIndex(u => u.alive && u.team === 0 && u.type === 'shield');
     for (let j = 0; j < units.length; j++) if (j !== mine) units[j].alive = false;
     const centre = hexAt(0,0);
-    for (const c of cells) { c.wall = false; c.hard = false; }
     units[mine].hex = centre; occTouch();
     const reach = tbClassReach(mine);
     const adjacent = (adj[centre] || []);
@@ -262,7 +272,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       firstHexAlwaysStart: [...reach.values()].every(pth => pth[0] === centre),
       longest: Math.max(...[...reach.values()].map(pth => pth.length)),
       moveRangeCap: tbMoveRange(units[mine]),
-      burst,
+      burst, wallsLeft, clsBishop: TUNE.clsBishop,
     };
   });
   assert.equal(tb5.adjTotal, 6, `TB shield on an open floor should reach all 6 neighbours, got ${tb5.adjTotal}`);
@@ -272,7 +282,14 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(tb5.set.length, 18, `TB shield should reach 18 hexes within 2 on an open floor, got ${tb5.set.length}`);
   assert.ok(tb5.longest - 1 <= tb5.moveRangeCap,
     `a stored TB shield path of ${tb5.longest - 1} steps exceeds tbMoveRange's ${tb5.moveRangeCap} cap — tbValidNetworkMovePath would reject the game's own route`);
-  assert.ok(tb5.burst && tb5.burst.longest > 0, 'fixture is wrong: the burst bishop should reach somewhere on an empty open floor');
+  assert.equal(tb5.wallsLeft, 0, 'fixture is wrong: the board was not cleared before the classes were measured');
+  /* Pinned to the lattice the dial describes rather than `> 0`: six diagonals walked
+     clsBishop steps each, plus the six king-step neighbours tbClassReach adds. `> 0`
+     passes on a board that has walled five of the six diagonals away, which is exactly
+     how a bad roll used to slip through as a pass on the other 95% of runs. */
+  assert.ok(tb5.burst, 'no burst trooper in the fixture squad');
+  assert.equal(tb5.burst.size, 6 * tb5.clsBishop + 6,
+    `TB bishop on an open floor should reach ${6 * tb5.clsBishop + 6} hexes (6 diagonals x ${tb5.clsBishop} + 6 neighbours), got ${tb5.burst.size}`);
   assert.ok(tb5.burst.longest - 1 <= tb5.burst.cap,
     `a stored TB bishop path of ${tb5.burst.longest - 1} steps exceeds tbMoveRange's ${tb5.burst.cap} cap — the bishop routes through shortestSubPath, so a raised clsBishop can outrun the network validator`);
 
@@ -311,7 +328,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       const alive = units.map(u => u.alive);
       units.forEach((u, j) => { u.alive = (j === mine); });
       units[mine].hex = hexAt(0, 0); units[mine].order = []; units[mine].moveCooldown = 0;
-      for (const c of cells) { c.wall = false; c.hard = false; }
+      __hslClearBoard();
       for (const z of units) z.seen = new Set();
       _knowMemo.t = 0; _knowMemo.map.clear(); occTouch();
       const lat = pathReach(mine), from = units[mine].hex;
