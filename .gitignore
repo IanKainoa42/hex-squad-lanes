@@ -17,3 +17,6 @@ My Workspace/
 .worktrees/
 artifacts/tests/
 __pycache__/
+app/fastlane/README.md
+app/fastlane/report.xml
+app/ios/App/App.xcodeproj/xcshareddata/xcodecloud/

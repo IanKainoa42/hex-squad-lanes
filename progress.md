@@ -6035,3 +6035,24 @@ payload problem, not a bug, and wants its own measured pass. `test-mp-guest-pari
 flaky in two independent ways (a 90s wait on emergent host FX, and impact anchors that go stale
 if a resize rebuilds `centers[]` between apply and assert); it passes in-suite here, but the
 flakiness is real and belongs to that test, not to this change.
+
+## 1.0.1 — version bump and real release notes
+
+1.0 has been READY_FOR_SALE since 2026-08-29 on build 323. Everything since is fixes, not
+features — TB fire honouring walls and keeping a hand aim, the guest's aim reaching the host,
+guest impact FX/sound/feed, signal marks reaching every ally, refused orders saying so, the
+guest camera and off-turn look, the interpolated-position LOS check, and the three guest-side
+MP defects in `864b8ed`. That is a patch release: **1.0.1**, not 1.1.
+
+`MARKETING_VERSION` moves 1.0 → 1.0.1 in both configs (and `package.json`/`package-lock.json`
+follow it, because `ci_post_clone.sh` runs `npm ci` and a lockfile whose root version disagrees
+is a build-time argument nobody wants to have in Xcode Cloud). **No existing build can carry
+this update**: every uploaded build 324–341 is tagged `appVersion 1.0`, and ASC will only offer
+a 1.0.1 version record a binary whose `CFBundleShortVersionString` is 1.0.1. So the submission
+needs a fresh Xcode Cloud run off this commit.
+
+Release notes were the other half. `store/build-metadata.py` hard-coded
+`"release_notes.txt": "First release."` — correct exactly once, and silently wrong for every
+update after it, since `deliver` pushes whatever that file says. It now reads
+`## Release Notes (What's New, 4000 char max)` out of `store/listing.md` like every other
+field, with the same 4000-char limit enforced. Rewrite that section per submission.

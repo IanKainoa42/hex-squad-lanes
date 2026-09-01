@@ -1,4 +1,4 @@
-# Hex Squad — App Store listing (v1.0)
+# Hex Squad — App Store listing (v1.0.1)
 
 Copy/paste into App Store Connect. Character limits noted.
 
@@ -35,6 +35,20 @@ FEATURES
 Point your squad, hold the angles, and win the ground.
 
 ---
+
+## Release Notes (What's New, 4000 char max)
+Multiplayer polish, mostly for the player joining a room.
+
+• Guests see the same impacts, sound and kill feed the host does
+• Your aim carries to the host — what you point at is what you fire at
+• Free camera while you wait, and looking around turns your trooper
+• Signal marks now reach every ally, not just the host
+• An order that can't be carried out says so instead of doing nothing
+• Turn-based fire respects walls and keeps the aim you set
+• Line of sight now checks where a trooper actually is mid-move
+> Per-version "What's New" text. `build-metadata.py` writes this to
+> `metadata/en-US/release_notes.txt`; it used to be the hard-coded string "First release.",
+> which is wrong for every update after 1.0. Rewrite this for each submission.
 
 ## Review notes (App Review Information → Notes)
 ```
@@ -123,7 +137,7 @@ Minimum sets for a universal iPhone/iPad app:
 Aim for 4–6 each: a real-time firefight, the cone/fog board, the regroup/wave moment, class select/setup, turn-based. (Capture from the simulator — separate step.)
 
 ## Version
-Set **Version = 1.0** and attach the **current** TestFlight build (the local pbxproj/Info.plist have lied before — the "build 62" that used to be written here is stale; the code is well past it). **Verify the live build number first with `fastlane ios asc_build_status` in `app/ios/App`**, then submit. Submit the Pro IAP (`hexsquad_pro_unlock`) in the same review.
+Set **Version = 1.0.1** (1.0 is LIVE since 2026-08-29) and attach the **current** TestFlight build (the local pbxproj/Info.plist have lied before — the "build 62" that used to be written here is stale; the code is well past it). **Verify the live build number first with `fastlane ios asc_build_status` in `app/ios/App`**, then submit. Submit the Pro IAP (`hexsquad_pro_unlock`) in the same review.
 
 ---
 

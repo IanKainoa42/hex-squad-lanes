@@ -29,6 +29,7 @@ LIMITS = {
     "promotional_text.txt": 170,
     "keywords.txt": 100,
     "description.txt": 4000,
+    "release_notes.txt": 4000,
 }
 
 SUPPORT_URL = "https://iankainoa42.github.io/cascadeian/support.html"
@@ -117,7 +118,7 @@ def generate(output):
         "description.txt": block(listing, "Description (4000 char max)"),
         "support_url.txt": SUPPORT_URL,
         "privacy_url.txt": PRIVACY_URL,
-        "release_notes.txt": "First release.",
+        "release_notes.txt": block(listing, "Release Notes (What's New, 4000 char max)"),
     }
 
     problems = []
