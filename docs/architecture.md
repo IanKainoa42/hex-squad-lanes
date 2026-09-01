@@ -99,6 +99,8 @@ that committed deployment tree:
 )
 ```
 
+Every fastlane lane must be invoked with `LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8`; Ruby fixes its default external encoding at startup, so non-ASCII metadata raises `invalid byte sequence in US-ASCII` under the default locale.
+
 The configured `cascadelanes` remote is a non-serving legacy remote. It is
 not the web deployment target. Do not remove it or rewrite historical records
 because of that status.

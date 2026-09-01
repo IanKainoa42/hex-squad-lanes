@@ -6056,3 +6056,29 @@ Release notes were the other half. `store/build-metadata.py` hard-coded
 update after it, since `deliver` pushes whatever that file says. It now reads
 `## Release Notes (What's New, 4000 char max)` out of `store/listing.md` like every other
 field, with the same 4000-char limit enforced. Rewrite that section per submission.
+
+## 1.0.1 (342) submitted
+
+Xcode Cloud run #342 built `9297f2e`, uploaded as build 342 — the first binary whose
+`CFBundleShortVersionString` is 1.0.1, which is why the update needed a fresh run at all rather
+than any of 324–341. Version record created via `app.ensure_version!` (the Fastfile's
+`select_exact_version` raises on a missing record and will not create one; a TestFlight upload
+only ever makes a *prerelease* version). `ship_submit` then attached 342 and submitted.
+`hexsquad_pro_unlock` is already APPROVED and rides along untouched.
+
+`ship_submit` failed once first, and the cause is worth keeping: `invalid byte sequence in
+US-ASCII` out of `deliver`'s `upload_metadata`. Ruby fixes `Encoding.default_external` from the
+shell locale at startup, so the fix has to be in the invocation — `LC_ALL=en_US.UTF-8
+LANG=en_US.UTF-8 fastlane ...` — and cannot live inside the Fastfile. It had never fired before
+because the only non-ASCII metadata that mattered was in fields 1.0 also carried; the new
+release notes' `•` and `—` are what tripped it. Nothing partial was submitted; the retry
+uploaded metadata, all ten screenshots, selected 342 and submitted cleanly.
+
+Canonical `build-info.js` moves 338 → 342 to match. `release:set` rolled itself back on the
+first attempt with "Generated public payload differs for index.html" — the local gitignored
+`app/ios/App/App/public` was a stale `cap sync` copy from an older commit. Refreshing it the way
+`ci_post_clone.sh` does (`rm -rf` + `cp -R app/www`) cleared it; `ios:sync` would also have
+worked but reverts `CapApp-SPM/Package.swift` to the upstream URL, which is exactly what breaks
+an Xcode Cloud run.
+
+Web build published alongside, stamped 342 (`cascadeian` `2a54a15`).
