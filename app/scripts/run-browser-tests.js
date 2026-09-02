@@ -12,6 +12,7 @@ const tests = [
   'test-tb-stun-turnlock.js',
   'test-muzzle-port-wall.js',
   'test-tb-fire-mode.js',
+  'test-tb-settle.js',
   'test-chat-viewports.js',
   'test-class-movement.js',
   'test-training-lessons.js',

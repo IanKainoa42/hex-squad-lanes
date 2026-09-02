@@ -111,7 +111,13 @@ const rings = () => {
   for (let i = 0; i < units.length; i++) if (i !== si && i !== ti) units[i].alive = false;
   for (const c of cells) { c.wall = false; c.hard = false; c.wsh = null; c.wbrk = 0; c.wcore = 0; }
   const mid = centers.reduce((b, c, i) => { const d = Math.hypot(c.x - cx, c.y - cy); return d < b.d ? { d, i } : b; }, { d: 1e9, i: 0 }).i;
-  let eh = mid; for (let k = 0; k < 3; k++) eh = hexShift(eh, 0);
+  /* FIVE HEXES OUT, NOT THREE. Measured: at three, the vision cone and the window in which
+     the lane still ends in his body are the same width -- he leaves both at the same degree,
+     so there is no aim at which he is visible and off-lane, and any "did the board change"
+     comparison is answering about FOG. His body shrinks with range while the cone does not,
+     so at five there is a real gap (12 degrees: lane misses, still plainly visible) and the
+     question becomes the one Ian actually asked. */
+  let eh = mid; for (let k = 0; k < 5; k++) eh = hexShift(eh, 0);
   s.hex = mid; t.hex = eh; occTouch(); _wallGen++;
   const c0 = centers[mid], ce = centers[eh], line = Math.atan2(ce.y - c0.y, ce.x - c0.x);
   S.sel = si; tb.seat = s.team; s.tbAp = 2; s.tbActivated = false; tb.busy = false;
@@ -134,11 +140,28 @@ const rings = () => {
   const CRIMSON = 'rgba(255,64,104,0.95)';
   const onTargetBody = (r) => { const p = unitRenderPos(t); return Math.hypot(r.x - p.x, r.y - p.y) < 2 && Math.abs(r.r - HEXR * .82) < 1; };
   const locks = (r) => r.arcs.filter(a => onTargetBody(a) && a.col === CRIMSON);
+  /* THE REAL PROPERTY IS "IDENTICAL", NOT "NOT CRIMSON". Asserting the absence of one
+     colour only outlaws the ring we happened to delete; the rule Ian gave is that the
+     board must not change AT ALL as the lane crosses him. So fingerprint every arc drawn
+     on his body -- radius, colour, dash -- and require the aimed and aimed-away frames to
+     produce the same string. Any future tell that keys off the aim breaks this, whatever
+     it is drawn in. */
+  const bodySig = (r) => JSON.stringify(r.arcs.filter(onTargetBody)
+    .map(a => `${a.r.toFixed(2)}|${a.col}|${a.dash ? a.dash.join(',') : 'solid'}`).sort());
 
   aimAt(line); const onAim = spy(() => drawWorld());
   const lockOn = aimImpactUnit(si);
   aimAt(line + Math.PI / 2); const offAim = spy(() => drawWorld());
   const lockOff = aimImpactUnit(si);
+
+  /* THE NEAR MISS IS THE ONE THAT PROVES IT. A 90-degree turn also swings the vision cone
+     off him, so his hex leaves the fog set and EVERYTHING stops drawing on him -- comparing
+     that frame to the aimed one would fail on fog and tell us nothing about the aim. Nudge
+     just far enough that the lane no longer ends in his body while he stays plainly visible:
+     that is exactly the sweep a player makes hunting for the tell, and across it the board
+     must not flicker. */
+  aimAt(line + 12 * Math.PI / 180); const nearMiss = spy(() => drawWorld());
+  const lockNear = aimImpactUnit(si);
 
   aimAt(line); s.slingArm = true; _draggingSlingshot = true;
   const sc = unitRenderPos(s);
@@ -146,7 +169,9 @@ const rings = () => {
   const pull = spy(() => drawWorld());   /* through drawWorld: the band draws inside it, and drawWorld is what refreshes _lastVis -- the fog set the lock ring is gated on */
   _draggingSlingshot = false; _slingshotStart = null; s.slingArm = false;
 
-  return { err: [onAim.err, offAim.err, pull.err], lockOn, lockOff, onAimLocks: locks(onAim), offAimLocks: locks(offAim), pullLocks: locks(pull) };
+  return { err: [onAim.err, offAim.err, pull.err], lockOn, lockOff,
+    onAimLocks: locks(onAim), offAimLocks: locks(offAim), pullLocks: locks(pull), nearLocks: locks(nearMiss),
+    lockNear, onAimSig: bodySig(onAim), offAimSig: bodySig(offAim), pullSig: bodySig(pull), nearSig: bodySig(nearMiss) };
 };
 
 (async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors }) => {
@@ -181,12 +206,21 @@ const rings = () => {
   }
 
   assert.deepEqual(r.err, [null, null, null], 'no draw stage may throw');
-  assert.ok(r.lockOn >= 0 && r.lockOff === -1, 'the lock must follow the lane, not the selection');
-  assert.equal(r.onAimLocks.length > 0, true, 'a lane that reaches him wears the solid crimson lock ring');
+  /* FIRE MODE TELLS YOU NOTHING (Ian 2026-09-01: "it shows the user when the laser lines up
+     with the target by changing the ring.... IT SHOULD SHOW NOTHING"). aimImpactUnit must
+     keep answering correctly -- the round resolves through it and tbExecuteShoot reads it for
+     a held aim -- but NOTHING the player can see may move when its answer changes. These four
+     assertions are the inversion of the 08-29 pair above them: the predicate still tracks the
+     lane, the board no longer admits that it does. */
+  assert.ok(r.lockOn >= 0 && r.lockOff === -1, 'the predicate must still follow the lane, not the selection');
+  assert.equal(r.onAimLocks.length, 0, 'a lane that reaches him must NOT light a crimson lock ring');
   assert.equal(r.offAimLocks.length, 0, 'a lane pointed away wears no lock ring');
-  assert.ok(r.pullLocks.length > 0, 'the slingshot pull draws the lock ring on the body it will hit');
-  for (const k of r.onAimLocks.concat(r.pullLocks))
-    assert.equal(k.dash, null, 'the lock ring must be SOLID — ctx.save() restores a dash pattern but never clears one, so this inherits whatever the last stroke left');
+  assert.equal(r.pullLocks.length, 0, 'the slingshot pull must draw no lock ring on the body it would hit');
+  assert.equal(r.lockNear, -1, 'the near-miss aim must actually miss him, or this proves nothing');
+  assert.ok(r.onAimSig !== '[]', 'he must be visible and wearing his candidacy ring while aimed at, or the comparison below is vacuous');
+  assert.equal(r.nearLocks.length, 0, 'nudging the lane off him must not light a ring either');
+  assert.equal(r.nearSig, r.onAimSig, `his body must render identically with the lane ON him and nudged OFF him -- on:${r.onAimSig} near:${r.nearSig}`);
+  assert.equal(r.pullSig, r.onAimSig, 'pulling the band may not add a mark to his body either');
 
-  console.log('PASS tb fire mode — manual FIRE stops in every wall · a hand aim that reaches him survives the tap · the lock ring is solid, honest and fog-gated');
+  console.log('PASS tb fire mode — manual FIRE stops in every wall · a hand aim that reaches him survives the tap · the board says nothing when the lane lands on him');
 }))();
