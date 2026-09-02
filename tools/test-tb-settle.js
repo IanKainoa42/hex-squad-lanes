@@ -58,9 +58,34 @@ const scenario = () => {
   const seq = []; for (let r = 0; r < cap + 1; r++) { tb.busy = false; tbBeginTurn(seat); seq.push({ idle: s.tbIdleTurns, mul: +tbSettleMul(s).toFixed(4) }); }
   out.afterMove = seq;
 
-  /* and the jitter actually widens: same shooter, same precision, wide vs settled */
-  const spread = (idle) => { s.tbIdleTurns = idle; let m = 0; for (let k = 0; k < 4000; k++) m = Math.max(m, Math.abs(aimJitter(0.5, s, tbSettleMul(s)))); return m; };
-  out.widestJustMoved = spread(0); out.widestSettled = spread(cap);
+  /* THE ASSERTION THAT PROVES THE FEATURE, and the one a hand-written aimJitter call cannot
+     make. aimJitter's sigma is aimSpreadDeg*(1-acc)*spreadMul, so on a precision of 1 the sigma
+     is ZERO -- and multiplying zero by 2.2 is still zero. tbTargets hands every candidate
+     info:{chance:1,precision:1}; today that info only ever reaches tbOutcome, which runs
+     deterministic=true and never calls aimJitter, while tbExecuteShoot recomputes a real
+     coverageInfo (precision:chance, .05..<1). If that ever changes -- if the executor starts
+     passing the candidacy info straight through -- the dial, the ladder, the sentinel and the
+     wire field all go silently inert IN GAME, and a probe that supplies its own precision still
+     passes green. So fire real shots down the real path and read the jitter the ray was
+     actually built with. */
+  const rec = []; const _origSpec = lineFireSpec;
+  window.lineFireSpec = function () { const r = _origSpec.apply(this, arguments); if (r && Number.isFinite(r.jitter)) rec.push(Math.abs(r.jitter)); return r; };
+  const ei = units.findIndex(u => u.alive && allyOf(u.team) !== allyOf(s.team)), e = units[ei];
+  const foe = (() => { for (let h = 0; h < cells.length; h++) if (!cells[h].wall && !fallenRing(h) && hexDistance(s.hex, h) === 3 && !units.some(v => v.alive && v.hex === h)) return h; return -1; })();
+  const volley = (idle, n) => {
+    const at = rec.length; let fired = 0;
+    for (let k = 0; k < n; k++) {
+      tb.busy = false; s.tbAp = 1; s.tbActivated = false; s.aimA = null; s.focusSource = null;
+      e.alive = true; e.hex = foe; occTouch();
+      const gv = tbIntel && tbIntel.vis.get(allyOf(s.team)); if (gv) gv.add(foe);
+      s.tbIdleTurns = idle; if (tbExecuteShoot(si, ei)) fired++;
+    }
+    const j = rec.slice(at);
+    return { fired, shots: j.length, meanDeg: j.length ? j.reduce((a, b) => a + b, 0) / j.length * 180 / Math.PI : 0 };
+  };
+  out.foe = foe;
+  out.firedJustMoved = volley(0, 200); out.firedSettled = volley(cap, 200);
+  window.lineFireSpec = _origSpec;
   return out;
 };
 
@@ -93,8 +118,12 @@ const scenario = () => {
   for (let k = 1; k < r.afterMove.length; k++) assert.ok(r.afterMove[k].mul < r.afterMove[k - 1].mul, `turn ${k} after the move must be tighter than turn ${k - 1}`);
   assert.equal(r.afterMove[r.afterMove.length - 1].mul, +r.tight.toFixed(4), 'and it arrives at the tight cone after exactly the dialled number of turns');
 
-  assert.ok(Number.isFinite(r.widestJustMoved) && r.widestJustMoved > 0, 'the jitter must be a real finite angle');
-  assert.ok(r.widestJustMoved > r.widestSettled * 1.5, `the cone must MEASURABLY widen, not just multiply on paper — just-moved ${r.widestJustMoved} vs settled ${r.widestSettled}`);
+  assert.ok(r.foe >= 0, 'the end-to-end volley needs a clear hex 3 away, or the shots below prove nothing');
+  assert.equal(r.firedJustMoved.fired, 200, 'every just-moved shot must actually execute');
+  assert.equal(r.firedSettled.fired, 200, 'and so must every settled one');
+  assert.ok(r.firedJustMoved.shots > 0 && r.firedSettled.shots > 0, 'the real fire path must reach lineFireSpec');
+  assert.ok(r.firedJustMoved.meanDeg > 0, 'A PRECISION OF 1 GIVES SIGMA 0: a mean deflection of exactly zero means the executor is handing lineFireSpec candidacy info, and the whole mechanic is inert in game');
+  assert.ok(r.firedJustMoved.meanDeg > r.firedSettled.meanDeg * 1.5, `real shots must MEASURABLY widen after a move — just-moved ${r.firedJustMoved.meanDeg.toFixed(3)}° vs settled ${r.firedSettled.meanDeg.toFixed(3)}°`);
 
   assertNoPageErrors(errors);
   console.log('PASS tb settle — a move costs the stance, the next turn is the worst one, and every turn planted walks it back to the tight cone');

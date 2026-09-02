@@ -144,8 +144,10 @@ const rings = () => {
      colour only outlaws the ring we happened to delete; the rule Ian gave is that the
      board must not change AT ALL as the lane crosses him. So fingerprint every arc drawn
      on his body -- radius, colour, dash -- and require the aimed and aimed-away frames to
-     produce the same string. Any future tell that keys off the aim breaks this, whatever
-     it is drawn in. */
+     produce the same string. Know what this does NOT cover: the spy hooks ctx.arc + ctx.stroke
+     only, so a tell painted as fillText, a filled shape, a Path2D or a colour change on the
+     body itself sails straight through green. It outlaws the whole family of RING tells --
+     which is the family the deleted one belonged to -- not every possible tell. */
   const bodySig = (r) => JSON.stringify(r.arcs.filter(onTargetBody)
     .map(a => `${a.r.toFixed(2)}|${a.col}|${a.dash ? a.dash.join(',') : 'solid'}`).sort());
 
