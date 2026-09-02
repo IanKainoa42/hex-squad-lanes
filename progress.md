@@ -6370,3 +6370,11 @@ here. zomboids puts `allyOf(1)` at 0, so a third body flipped to team 1, placed 
 on the far side and holding a real contact on me, is friendly-but-not-mine. Mutation-checked:
 swapping the page's own `seersOfSel` for the team-equality version fails exactly that
 assertion and nothing else.
+
+## 1.0.2 (354) submitted for App Store review
+
+Xcode Cloud run #354 built off `c1b86d9` with `MARKETING_VERSION = 1.0.2`, producing build 354
+and uploading it to TestFlight (`processingState: VALID`).
+Canonical build number updated to 354 via `npm run release:set -- 354`.
+`fastlane ios ship_submit` attached build 354, uploaded metadata and screenshots, and submitted
+version 1.0.2 for App Store Review (state: `WAITING_FOR_REVIEW`).
