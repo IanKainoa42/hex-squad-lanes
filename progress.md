@@ -6209,3 +6209,20 @@ frame (the exact trap in the perf rules).
 guard — my own facing is byte-identical between the mutual and blind cases, so a ring
 accidentally wired to *my* vis set would return the same string twice and pass everything
 else in the file. Local only; not on TestFlight.
+
+**Follow-up, same day: the unaware ring was cut. One state is drawn, not two.**
+The first cut drew a dim dashed ring (`rgba(150,172,205,.26)`) on every visible enemy that
+could *not* see you. Rendered on a crowded 4-way board and looked at, it was invisible —
+indistinguishable from a body's own armour plates at normal zoom, while still costing a
+stroke per visible foe. It communicated nothing and added ambiguity ("ring, or plate?").
+
+Now: **amber ring = he has eyes on you; bare body = he does not.** Absence already carried
+the read Ian was asking for ("if I shoot them, they'd be shocked"), and a single sparse
+outline is the quieter board the visual language calls for. The loop iterates `sm.seers`
+instead of `sm.foes`, so unaware foes cost nothing at all.
+
+The test's `blind` case now expects `[]` rather than a dim ring. `blind` and `fogged` both
+end in `[]`, so they would collapse into one case — what separates them is `vis`: `blind` is
+an enemy I *can* see who cannot see me (`vis:true, sees:false`), `fogged` is one I cannot see
+at all (`vis:false`). The fog precondition pinning `blind.vis === true` is what keeps that
+assertion non-vacuous.

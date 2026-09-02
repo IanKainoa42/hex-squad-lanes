@@ -17,6 +17,9 @@
         is deliberately NOT gated on slingLaserOff -- while the .82 candidacy ring
         one line above it still goes dark. Both halves are asserted here, because
         "shows nothing in fire mode" and "shows this one thing" are one rule.
+     2b. ONE state is drawn, not two. A dim dashed ring on unaware foes shipped first and
+        measured invisible against a body's own armour plates, so it was cut: amber means
+        he is watching you, a bare body means he is not. Absence is the ambush read.
      3. It must not leak fog. A ring on an enemy I cannot see would hand me its
         position -- strictly worse than the tell that got the candidacy ring
         blacked out in the first place. */
@@ -76,7 +79,7 @@ const scenario = () => {
 
   /* A. I see him and he sees me -- both facing down the same line. */
   face(s, toE); face(e, toS); const mutual = shot('mutual');
-  /* B. I still see him; he is turned away. Only HIS facing changed. */
+  /* B. I still see him; he is turned away. Only HIS facing changed, and his ring must vanish. */
   face(s, toE); face(e, toE); const blind = shot('blind');
   /* C. Fire mode, him facing me: the sight ring stays, the candidacy ring goes. */
   face(s, toE); face(e, toS); s.slingArm = true; const armed = shot('armed'); s.slingArm = false;
@@ -91,7 +94,7 @@ const scenario = () => {
   assertNoPageErrors(errors);
   for (const k of ['mutual', 'blind', 'armed', 'fogged']) assert.equal(r[k].err, null, `${k}: drawWorld threw -- ${r[k].err}`);
 
-  const AMBER = '"rgba(255,184,92,0.72)|solid"', DIM = '"rgba(150,172,205,0.26)|3,5"';
+  const AMBER = '"rgba(255,184,92,0.72)|solid"';
 
   /* The fog precondition. Without it every "he has a ring" assertion below is vacuous:
      an enemy that was never drawn also carries no ring, and the test would pass on a
@@ -105,8 +108,11 @@ const scenario = () => {
      A ring driven off MY vis set instead of his would return the same string twice
      here and sail through every other assertion in this file. */
   assert.equal(r.blind.sees, false, 'turned away at four hexes, he must NOT see me');
-  assert.equal(r.blind.ring, `[${DIM}]`, `he is unaware: the dim dashed ring, got ${r.blind.ring}`);
+  assert.equal(r.blind.ring, '[]', `he is unaware: bare body, no ring at all, got ${r.blind.ring}`);
   assert.notEqual(r.mutual.ring, r.blind.ring, 'the ring must change when HIS facing changes and mine does not');
+  /* B and D both end in '[]', so they would collapse into one case without this: B is an enemy
+     I CAN see who cannot see me (vis true), D is one I cannot see at all (vis false). The fog
+     precondition above pins r.blind.vis true, which is what keeps this assertion non-vacuous. */
 
   /* Ian's carve-out, both halves. */
   assert.equal(r.armed.ring, `[${AMBER}]`, `FIRE armed: the sight ring is the one ring that stays, got ${r.armed.ring}`);
