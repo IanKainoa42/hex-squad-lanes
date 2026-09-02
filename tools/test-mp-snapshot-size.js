@@ -24,6 +24,14 @@
    the index-keyed _aimPred map and tbSeen are all RAW INDICES into units[].
    Shrinking keeps every index valid; culling would silently retarget all of them.
 
+   SCOPE IS HORDE-ONLY, DELIBERATELY. The wire predicate is `!u.alive && u.horde`,
+   so a dead TROOPER in any other objective still ships the full record -- correct,
+   because a trooper slot is a persistent identity a player selects, scores and
+   respawns, while a horde slot is anonymous and recycled by zSeatUnit. The slim
+   assertions below therefore only ever see horde bodies; a passing run is NOT
+   evidence that all corpses ship slim. Widening the predicate needs its own
+   coverage here first.
+
    Assertions are RELATIVE and STRUCTURAL on purpose -- newGame() rerolls the map
    per trial, so any absolute byte figure for cells is a wall-density lottery. */
 const assert = require('node:assert/strict');
