@@ -139,6 +139,12 @@ const rings = () => {
   };
   const CRIMSON = 'rgba(255,64,104,0.95)';
   const onTargetBody = (r) => { const p = unitRenderPos(t); return Math.hypot(r.x - p.x, r.y - p.y) < 2 && Math.abs(r.r - HEXR * .82) < 1; };
+  /* THE .82 IS LOAD-BEARING, NOT INCIDENTAL. Since 2026-09-02 a second ring lives on the
+     same body at .98 HEXR -- the "do they see me" ring, which Ian carved out as the one
+     marker allowed to stay lit in fire mode. This filter deliberately excludes it, so the
+     "no ring" assertions below mean "no CANDIDACY ring", not "nothing is drawn on him".
+     If you ever widen this radius test, those assertions start failing for a correct build.
+     tools/test-tb-sight-ring.js owns the .98 ring and asserts it survives arming. */
   const locks = (r) => r.arcs.filter(a => onTargetBody(a) && a.col === CRIMSON);
   /* THE REAL PROPERTY IS "IDENTICAL", NOT "NOT CRIMSON". Asserting the absence of one
      colour only outlaws the ring we happened to delete; the rule Ian gave is that the
@@ -244,8 +250,8 @@ const rings = () => {
   assert.ok(r.onAimSig !== '[]', 'NOT armed, he must be visible and wearing his candidacy ring -- otherwise the armed assertions below are vacuous and prove nothing');
   assert.equal(r.nearSig, r.onAimSig, `not armed, his body must render identically with the lane ON him and nudged OFF him -- on:${r.onAimSig} near:${r.nearSig}`);
   assert.equal(r.armedLocks.length, 0, 'arming may not light a lock ring on him');
-  assert.equal(r.armedSig, '[]', `FIRE armed: his body must carry no ring at all, candidacy included -- got ${r.armedSig}`);
-  assert.equal(r.pullSig, '[]', `pulling the band: his body must carry no ring at all -- got ${r.pullSig}`);
+  assert.equal(r.armedSig, '[]', `FIRE armed: no candidacy ring at .82 -- got ${r.armedSig} (the .98 sight ring is a separate, sanctioned marker; see test-tb-sight-ring.js)`);
+  assert.equal(r.pullSig, '[]', `pulling the band: no candidacy ring at .82 -- got ${r.pullSig}`);
 
   console.log('PASS tb fire mode — manual FIRE stops in every wall · a hand aim that reaches him survives the tap · the board says nothing when the lane lands on him');
 }))();

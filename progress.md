@@ -6170,3 +6170,42 @@ armed, the body must carry nothing at all (`armedSig === pullSig === '[]'`). Add
 armed-but-not-pulling frame the file never covered — `slingLaserOff` is `slingArm || slingPulling`
 and only the second was ever exercised, yet tapping FIRE and *then* studying the board is the pause
 where a target list would help most.
+
+## 2026-09-02 — the "do they see me" ring (TB)
+
+Ian: *"Why is there no 'Do they see me?' ring? There should be. It's like the pink
+dashed line—if I shoot them, they'd be shocked."* He picked per-enemy placement over a
+single ring on his own trooper.
+
+**Why it didn't exist: no missing sim.** `tbUpdateIntel()` has always built a vis set for
+*every* alliance group via `tbGroupVis(g)` — the enemy's included. Every read of it just
+happened to pass the player's own group (fog, last-seen ghosts, AI targeting). The reverse
+question was never asked. So this was a query + render job, not new sim.
+
+**Shipped (TB only):** `tbSeersOf(si)` returns `{g,foes,seers}` — per-enemy, testing that
+foe's own `sightRadius(u.hex, 1+braced)` ∪ `laneHexes(u)` against the selected trooper's
+hex, i.e. exactly the two calls `tbGroupVis` unions, un-unioned. Amber solid ring at
+`.98 HEXR` = he has eyes on you; dim dashed = unaware. Memoized on the `_visMemo`
+HARD/SOFT pattern (`_seeMeMemo`), since it runs inside `draw()`.
+
+Three things that are deliberate, not incidental:
+- **Not gated on `slingLaserOff`.** This is the one ring Ian carved out as always-legal,
+  fire mode included. The `.82` candidacy ring one line above still goes dark. Two radii so
+  they never collide, and so the fire-mode test's `.82` filter keeps meaning what it says —
+  its "no ring at all" assertions were reworded to "no candidacy ring", because they can no
+  longer claim the body is bare.
+- **Fog first** (`vis.has(e.hex)`). A ring on an unseen enemy would leak its position —
+  strictly worse than the tell that blacked out the candidacy ring. The test's `fogged`
+  case proves this with `sees:true, vis:false, ring:[]`.
+- **Amber marks the SEER, not the easy target.** Amber is the eyes hue everywhere in this
+  file, so the lit state is the dangerous one; absence is the ambush. Marking the threat
+  rather than the soft target is why this isn't a targeting aid.
+
+**RT does not have this and is separate work.** `visibleHexSet()` computes only
+`viewerGroupSet()`, and `_visMemo` is a single slot — a second group would thrash it every
+frame (the exact trap in the perf rules).
+
+`tools/test-tb-sight-ring.js` (added to smoke): the load-bearing assertion is the inversion
+guard — my own facing is byte-identical between the mutual and blind cases, so a ring
+accidentally wired to *my* vis set would return the same string twice and pass everything
+else in the file. Local only; not on TestFlight.
