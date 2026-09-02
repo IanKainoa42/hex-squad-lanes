@@ -60,10 +60,17 @@ const scenario = () => {
   const spy = (fn) => {
     const arcs = []; let err = null, pend = null;
     const realArc = ctx.arc.bind(ctx), realStroke = ctx.stroke.bind(ctx);
+    const realBegin = ctx.beginPath.bind(ctx), realFill = ctx.fill.bind(ctx);
+    /* beginPath and fill MUST clear `pend`. A spy that only pairs arc->stroke attributes a
+       FILLED arc to whatever strokes next: drawZomboid fills a little eye disc and then
+       strokes its lobe triangles, and the pair reported a phantom #12300e circle at the
+       ring's exact radius. Two hours went into a paint-order question that did not exist. */
+    ctx.beginPath = function (...a) { pend = null; return realBegin(...a); };
+    ctx.fill = function (...a) { pend = null; return realFill(...a); };
     ctx.arc = function (x, y, r, ...a) { pend = { x, y, r }; return realArc(x, y, r, ...a); };
     ctx.stroke = function (...a) { if (pend) { arcs.push({ ...pend, col: String(ctx.strokeStyle).replace(/\s/g, '') }); pend = null; } return realStroke(...a); };
     try { fn(); } catch (er) { err = String(er && er.message || er); }
-    ctx.arc = realArc; ctx.stroke = realStroke;
+    ctx.arc = realArc; ctx.stroke = realStroke; ctx.beginPath = realBegin; ctx.fill = realFill;
     return { arcs, err };
   };
   const sig = (res) => { const p = unitRenderPos(e); return JSON.stringify(res.arcs
@@ -119,8 +126,14 @@ const scenarioZ = () => {
   const zi = units.findIndex(u => u.alive && u.horde);
   if (si < 0) throw new Error('zomboids match has no living trooper on team 0');
   if (zi < 0) throw new Error('startWave spawned no horde -- zLive ' + zLive());
-  const s = units[si], z = units[zi];
-  for (let i = 0; i < units.length; i++) if (i !== si && i !== zi) units[i].alive = false;
+  /* A third body, kept alive to stand in as an ALLY. zomboids puts allyOf(1) at 0, so a
+     trooper flipped to team 1 here is friendly-but-not-mine -- the one arrangement that
+     separates the correct hostile test (allyOf(e.team) !== myG) from the wrong one
+     (e.team !== units[si].team), which passes every other case in this file. */
+  const ai = units.findIndex((u, i) => u.alive && u.horde !== true && u.team === 0 && i !== si);
+  if (ai < 0) throw new Error('need a second team-0 body to stand in as the ally');
+  const s = units[si], z = units[zi], ally = units[ai];
+  for (let i = 0; i < units.length; i++) if (i !== si && i !== zi && i !== ai) units[i].alive = false;
   for (const c of cells) { c.wall = false; c.hard = false; c.wsh = null; c.wbrk = 0; c.wcore = 0; c.dmg = 0; }
 
   /* TWO hexes, not four like the tdm pass, and the difference is load-bearing. Zomboids
@@ -132,7 +145,13 @@ const scenarioZ = () => {
   const mid = centers.reduce((b, c, i) => { const d = Math.hypot(c.x - cx, c.y - cy); return d < b.d ? { d, i } : b; }, { d: 1e9, i: 0 }).i;
   let far = mid; for (let k = 0; k < 2; k++) { const n = hexShift(far, 0); if (n < 0) break; far = n; }
   if (hexDistance(mid, far) !== 2) throw new Error('need two hexes exactly two apart on a clear board');
-  s.hex = mid; z.hex = far; s.spawnT = 0; z.spawnT = 0; occTouch();
+  /* The ally goes the OTHER way, same distance: inside r360 like the zomboid, so its
+     silence is a decision and not a fog accident. It carries a real contact on me, which
+     is what a broken hostile test would light up. */
+  let opp = mid; for (let k = 0; k < 2; k++) { const n = hexShift(opp, 3); if (n < 0) break; opp = n; }
+  if (hexDistance(mid, opp) !== 2) throw new Error('need an ally hex exactly two away on the far side');
+  s.hex = mid; z.hex = far; ally.hex = opp; s.spawnT = 0; z.spawnT = 0; ally.spawnT = 0;
+  ally.team = 1; ally.seen = new Set([si]); ally.horde = false; occTouch();
 
   const cs = centers[mid], ce = centers[far];
   const toZ = Math.atan2(ce.y - cs.y, ce.x - cs.x);
@@ -142,31 +161,43 @@ const scenarioZ = () => {
      tryNotice will not even populate for it. */
   face(s, toZ); face(z, toZ); z.seen = new Set(); z.spotAcc = {};
 
-  /* A shambler strokes its own body at .98 HEXR too (#12300e), so "is there an arc on it"
-     cannot be the assertion -- the colour set has to be diffed against the SAME body with
-     the flag off. Deduped because under EXP.glRender the shim replays a stroke and the spy
-     legitimately sees each arc twice; identity is what is under test, not submission count. */
+  /* Diffed against the SAME body with the flag off rather than asserted as "there is an
+     arc on it": a shambler's own art is busy, and the control is what proves the amber
+     belongs to the horde branch. Deduped because under EXP.glRender the shim replays a
+     stroke and the spy can see one arc twice; identity is under test, not submission
+     count -- but `order` below keeps the raw sequence, because a body stroke landing at
+     this radius AFTER the ring would hide it while every colour assertion still passed. */
   const shotZ = () => {
     _wallGen++; _bgDirty = true; S.sel = si;
     const arcs = []; let err = null, pend = null;
     const realArc = ctx.arc.bind(ctx), realStroke = ctx.stroke.bind(ctx);
+    const realBegin = ctx.beginPath.bind(ctx), realFill = ctx.fill.bind(ctx);
+    ctx.beginPath = function (...a) { pend = null; return realBegin(...a); };
+    ctx.fill = function (...a) { pend = null; return realFill(...a); };
     ctx.arc = function (x, y, r, ...a) { pend = { x, y, r }; return realArc(x, y, r, ...a); };
     ctx.stroke = function (...a) { if (pend) { arcs.push({ ...pend, col: String(ctx.strokeStyle).replace(/\s/g, '') }); pend = null; } return realStroke(...a); };
     try { drawWorld(); } catch (er) { err = String(er && er.message || er); }
-    ctx.arc = realArc; ctx.stroke = realStroke;
+    ctx.arc = realArc; ctx.stroke = realStroke; ctx.beginPath = realBegin; ctx.fill = realFill;
     const p = unitRenderPos(z);
-    return { err, ring: JSON.stringify([...new Set(arcs
-      .filter(a => Math.hypot(a.x - p.x, a.y - p.y) < 2 && Math.abs(a.r - HEXR * .98) < 1).map(a => a.col))].sort()),
-      vis: _lastVis.has(z.hex) };
+    const on = arcs.filter(a => Math.hypot(a.x - p.x, a.y - p.y) < 2 && Math.abs(a.r - HEXR * .98) < 1).map(a => a.col);
+    /* `on` keeps SUBMISSION order on purpose -- the deduped set below cannot answer paint
+       order, and paint order is the whole question when two strokes share a radius. */
+    return { err, ring: JSON.stringify([...new Set(on)].sort()), order: on, arcs,
+      vis: _lastVis.has(z.hex), vis2: _lastVis.has(ally.hex) };
   };
   const lit = shotZ();
   z.horde = false;   /* the control: same body, same hex, same empty seen set, flag off */
   const bare = shotZ();
   z.horde = true;
 
-  return { err: lit.err || bare.err, ring: lit.ring, bare: bare.ring, objective: settings.objective,
+  const p = unitRenderPos(ally);
+  const allyRing = JSON.stringify([...new Set(lit.arcs
+    .filter(a => Math.hypot(a.x - p.x, a.y - p.y) < 2 && Math.abs(a.r - HEXR * .98) < 1).map(a => a.col))].sort());
+  return { err: lit.err || bare.err, ring: lit.ring, bare: bare.ring, order: lit.order, objective: settings.objective,
     zLive: zLive(), horde: !!z.horde, seen: !!(z.seen && z.seen.size),
-    vis: lit.vis, bareVis: bare.vis, mine: !!tbMineView(units[si]) };
+    vis: lit.vis, bareVis: bare.vis, mine: !!tbMineView(units[si]),
+    allyRing, allyVis: lit.vis2, allySees: ally.seen.has(si),
+    allied: allyOf(ally.team) === allyOf(units[si].team), allyMine: !!isMyTeam(ally.team) };
 };
 
 /* F. The wire. A guest never runs updateSim, so every contact it renders came off the
@@ -219,10 +250,13 @@ const guestDraw = (arg) => {
   S.sel = arg.si; _wallGen++; _bgDirty = true;
   const arcs = []; let err = null, pend = null;
   const realArc = ctx.arc.bind(ctx), realStroke = ctx.stroke.bind(ctx);
+  const realBegin = ctx.beginPath.bind(ctx), realFill = ctx.fill.bind(ctx);
+  ctx.beginPath = function (...a) { pend = null; return realBegin(...a); };
+  ctx.fill = function (...a) { pend = null; return realFill(...a); };
   ctx.arc = function (x, y, r, ...a) { pend = { x, y, r }; return realArc(x, y, r, ...a); };
   ctx.stroke = function (...a) { if (pend) { arcs.push({ ...pend, col: String(ctx.strokeStyle).replace(/\s/g, '') }); pend = null; } return realStroke(...a); };
   try { drawWorld(); } catch (er) { err = String(er && er.message || er); }
-  ctx.arc = realArc; ctx.stroke = realStroke;
+  ctx.arc = realArc; ctx.stroke = realStroke; ctx.beginPath = realBegin; ctx.fill = realFill;
   const ringOn = (fi) => { const p = unitRenderPos(units[fi]); return [...new Set(arcs
     .filter(a => Math.hypot(a.x - p.x, a.y - p.y) < 2 && Math.abs(a.r - HEXR * .98) < 1).map(a => a.col))].sort(); };
   return { err, HEXR, mine: !!tbMineView(units[arg.si]),
@@ -278,6 +312,20 @@ const guestDraw = (arg) => {
      ring pass on a technicality. */
   assert.ok(!JSON.parse(z.bare).includes(JSON.parse(AMBER)), `flag off, the amber must go with it, got ${z.bare}`);
   assert.notEqual(z.ring, z.bare, 'the ring must follow the horde flag and nothing else');
+  /* PAINT ORDER, not just presence. Two strokes can share a radius, and the later one wins;
+     a ring that is submitted and then covered passes every colour assertion above while the
+     player sees nothing. Measured today: amber is the only thing drawn at .98 HEXR on a
+     shambler, so this is a guard against a future body flourish, not a live defect. */
+  assert.equal(z.order[z.order.length - 1], JSON.parse(AMBER), `the ring must be the LAST stroke at .98 HEXR on a shambler or its own art covers it -- order ${JSON.stringify(z.order)}`);
+
+  /* An ALLY must never ring. Correct as written (allyOf(e.team) !== myG), but an edit to
+     e.team !== units[si].team passes every other assertion in this file -- and that exact
+     substitution has shipped wrong three times here, invisible outside co-op and FFA. */
+  assert.equal(z.allied, true, 'the stand-in must be ALLIED to me, or this is just another enemy case');
+  assert.equal(z.allyMine, false, 'the ally must not be one of mine -- an isMyTeam test would pass on its own');
+  assert.equal(z.allySees, true, 'the ally must actually hold a contact on me, or it has nothing to ring about');
+  assert.ok(z.allyVis, 'the ally must be inside my fog, or "no ring" is vacuous');
+  assert.ok(!JSON.parse(z.allyRing).includes(JSON.parse(AMBER)), `an ally who sees me must stay bare, got ${z.allyRing}`);
 
   /* F: the wire. */
   const host = await page.evaluate(`(${scenarioW.toString()})()`);

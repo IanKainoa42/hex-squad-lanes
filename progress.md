@@ -6349,3 +6349,24 @@ Apple requires any subsequent submission to carry a higher `CFBundleShortVersion
 Release configs); `package.json` and `package-lock.json` follow. `store/listing.md` updated
 with 1.0.2 release notes covering the amber sight ring, turn-based settle-after-move, fire-mode
 ring hiding, and lobby chimes.
+
+
+### the phantom circle, and the ally that must stay bare (2026-09-02)
+
+Chasing a paint-order worry on the horde ring found a defect in the TEST, not the game. The
+arc spy in both sight-ring files paired `ctx.arc` with the next `ctx.stroke` -- so a FILLED
+arc was attributed to whatever stroked afterwards. `drawZomboid` fills a small eye disc and
+then strokes its lobe triangles, and the pair reported a `#12300e` circle at exactly `.98
+HEXR`, the ring's own radius, looking for all the world like a body outline painting over
+the amber. It does not exist: with `beginPath`/`fill` clearing the pending record, the only
+stroke at that radius on a shambler is the ring itself, at `globalAlpha` 1. Both files now
+clear on `beginPath` and `fill`, and case E keeps the raw submission order and asserts amber
+is the LAST stroke there -- the question was worth asking, it just had a different answer.
+
+Case E also grew an ALLY. `seersOfSel` filters with `allyOf(e.team) !== myG`, which is
+correct, but an edit to `e.team !== units[si].team` passes every other assertion in the file
+and is invisible outside co-op and FFA -- the substitution that has shipped wrong three times
+here. zomboids puts `allyOf(1)` at 0, so a third body flipped to team 1, placed at distance 2
+on the far side and holding a real contact on me, is friendly-but-not-mine. Mutation-checked:
+swapping the page's own `seersOfSel` for the team-equality version fails exactly that
+assertion and nothing else.

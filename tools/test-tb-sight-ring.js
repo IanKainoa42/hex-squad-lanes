@@ -59,11 +59,17 @@ const scenario = () => {
   const spy = (fn) => {
     const arcs = []; let err = null, dash = null, pend = null;
     const realArc = ctx.arc.bind(ctx), realStroke = ctx.stroke.bind(ctx), realDash = ctx.setLineDash.bind(ctx);
+    const realBegin = ctx.beginPath.bind(ctx), realFill = ctx.fill.bind(ctx);
+    /* beginPath and fill MUST clear `pend`, or a FILLED arc is attributed to whatever
+       strokes next -- that pairing invented a phantom body circle at the ring's exact
+       radius in the real-time file and cost an afternoon. */
+    ctx.beginPath = function (...a) { pend = null; return realBegin(...a); };
+    ctx.fill = function (...a) { pend = null; return realFill(...a); };
     ctx.arc = function (x, y, r, ...a) { pend = { x, y, r }; return realArc(x, y, r, ...a); };
     ctx.setLineDash = function (d) { dash = d && d.length ? d.slice() : null; return realDash(d); };
     ctx.stroke = function (...a) { if (pend) { arcs.push({ ...pend, col: String(ctx.strokeStyle).replace(/\s/g, ''), dash }); pend = null; } return realStroke(...a); };
     try { fn(); } catch (er) { err = String(er && er.message || er); }
-    ctx.arc = realArc; ctx.stroke = realStroke; ctx.setLineDash = realDash;
+    ctx.arc = realArc; ctx.stroke = realStroke; ctx.setLineDash = realDash; ctx.beginPath = realBegin; ctx.fill = realFill;
     return { arcs, err };
   };
   /* Two radii, two different questions. .98 is the sight ring under test; .82 is the
