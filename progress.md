@@ -6378,3 +6378,74 @@ and uploading it to TestFlight (`processingState: VALID`).
 Canonical build number updated to 354 via `npm run release:set -- 354`.
 `fastlane ios ship_submit` attached build 354, uploaded metadata and screenshots, and submitted
 version 1.0.2 for App Store Review (state: `WAITING_FOR_REVIEW`).
+
+## 2026-09-01 — Guest MP: the stuck-bright core, the Ready buttons, and a parity test that stopped lying
+
+Three guest-side reports, plus the flaky test that was hiding one of them.
+
+**The white circle on a guest.** Dumped every unit field the ARC REACTOR priority
+chain reads, host against guest, over a live snapshot. Exactly one diverged:
+`supActiveMs` — host 6000, guest *missing*. The PIN bloom's phase is
+`sp = 1 - supActiveMs/SUPPRESS_DUR`, so an absent field clamps to `sp = 1` and the
+core sits pinned at its opening alpha (.8, with the `lighter` core ring composited
+on top) for the whole 10s×PACE burn instead of fading out. `sua` and `rh` (`rgHold`,
+which sits directly above suppress in the same chain) now ride `mpSnap`. **Honest
+limit: that bloom is RING_GUN orange, not white.** A static pixel scan of `#cv`
+found no white disc, so this is a confirmed guest-only stuck-bright core, not a
+proven match for what Ian saw. If a white circle survives this, it is something
+else.
+
+**"Really small, fail without telling us why, or don't work"** — three separate
+causes, all real:
+- `#regroupReadyBtn` and `#lobbyReadyBtn` were the only small controls missing from
+  the invisible 44px hit-extension list. They pressed at their drawn size.
+- The regroup toast's Ready listened for `click` alone while `#readyBtn` had had the
+  deduped click+pointerup pair since 07-21 — and it lives inside a
+  `pointer-events:none` container with `pointer-events:auto` on the button, the
+  likeliest place for iOS to drop a synthesized click. The lobby's Ready was
+  click-only too.
+- The host dispatched `action==='ready'` straight into `markReady()`, whose
+  `rt.phase!=='regroup'` early return is **silent**. It was the one input with no
+  `mpRefuse` path, so a Ready a beat early got no toggle and no reason.
+
+All three Ready buttons now go through one `tapOn(el, fn)` helper instead of three
+hand-rolled copies — three copies is precisely how two of them stayed on click-only.
+Writing it surfaced a fourth defect: the dedupe window seeded its last-fire stamp at
+`0`, so it measured from page load and **every Ready button was dead for the first
+400ms of the document's life**. Seeded `-1e9` now. A finger never gets there; a
+resumed WKWebView and every scripted tap do.
+
+And the regroup Ready pill read `S.current` — the *host's* seat on a guest, since
+`mpApply` assigns it from the snapshot and only `ensureSelection()` walks it back,
+which it cannot once the squad is down and `S.sel` goes null. You tapped, nothing
+about the button moved. Now `mp.active ? mp.myTeam : S.current`.
+
+**`tools/test-mp-guest-parity.js` was flaky in two ways, neither a game defect.**
+It waited up to 90s for `hitFx` *and* `coreKillFx` *and* a ring `plateFx` to all
+emerge from one AI-vs-AI match; `newGame()` rerolls the map and nothing is seeded, so
+whether a given 90s produced a core kill was a coin toss. The fixture is stamped now
+— through the game's own `hfa()`/`boom()` producers, same call as
+`test-mp-guest-identity.js` — and the only emergent wait left is two live bodies on
+opposing teams.
+
+The second mode was the test being **wrong about the data**. It asserted every
+impact mark lands within `1.8 * HEXR` of its own hex centre. `hfa()` anchors an
+impact to the *victim's* hex while `x/y` is the interpolated point along the ray: a
+measured live round sat **2.598 hex radii** from its anchor — on the host as well as
+the guest, which had reconstructed the offset perfectly. Instrumentation ruled out
+both standing theories (`_geoGen` stable 3→3, `centers.length` 217→217, HEXR
+unchanged — no resize) before the limit itself came under suspicion. Replaced with an
+exact host↔guest hex-relative offset equality to the wire's own 3-decimal precision.
+Strictly stronger: copying the host's absolute pixel passed the old 1.8 check
+whenever the two boards happened to line up, and now misses by 14.6 HEXR (measured
+against a deliberately bugged guest). The host-side gate also tightened from
+`Number.isInteger(m.h)` — which `hfa()`'s unanchored `h:-1` passes — to a real index
+range, and the guest asserts `_geoGen` did not move across `mpApply`.
+
+**`hitFx` rotation-stranding: measured, not user-visible.** `compactFx` gives a mark
+900ms of *game* time and a guest rebuilds `hitFx` from current `centers[]` on every
+snapshot (~11Hz), so a rotation strands marks for one snapshot interval at most. Not
+worth carrying `ox`/`oy` through `mpApply` for.
+
+Local only — nothing shipped. `npm run check` green (fail 0); parity ran 5× with
+byte-identical output.

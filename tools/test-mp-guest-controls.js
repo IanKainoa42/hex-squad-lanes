@@ -78,6 +78,25 @@ const START = `${SILENCE}
     mpHostReceive(conn,{t:'input',team:1,action:'rematch'});
     out.rematchRan=(S&&S.over===false);
     out.rematchSynced=sent.slice(n2).some(m=>m.t==='state'&&m.snap);
+    /* READY was the ONE input that dispatched straight into markReady(), whose
+       rt.phase!=='regroup' early return is silent. A guest tapping Ready a beat
+       early or a beat late got no toggle and no reason -- indistinguishable from
+       a dead button, which is exactly how it was reported. */
+    S.ai[0]=false;S.ai[1]=false;S.over=false;
+    rt.phase='combat';conn._lastNote=null;
+    mpHostReceive(conn,{t:'input',team:1,action:'ready'});
+    out.readyInCombat=notes().slice(-1)[0];
+    rt.phase='setup';conn._lastNote=null;
+    mpHostReceive(conn,{t:'input',team:1,action:'ready'});
+    out.readyInSetup=notes().slice(-1)[0];
+    /* ...and in the phase where it IS legal it must toggle and say nothing */
+    rt.phase='regroup';conn._lastNote=null;rt.ready.clear();
+    const n3=sent.length;
+    mpHostReceive(conn,{t:'input',team:1,action:'ready'});
+    out.readyTook=rt.ready.has(1);
+    out.readySilent=!sent.slice(n3).some(m=>m.t==='note');
+    rt.phase='combat';
+
     out.allNotes=notes();
     return out;
   })()`);
@@ -91,6 +110,27 @@ const START = `${SILENCE}
   assert.equal(host.rematchLive, 'The match is still running.', 'a rematch during a live match must say why not');
   assert.ok(host.rematchRan, 'a guest rematch must actually restart the match');
   assert.ok(host.rematchSynced, 'the fresh board must be broadcast in the same call, not left to the next tick');
+  assert.equal(host.readyInCombat, 'The wave is still running — Ready opens at the regroup.', 'a Ready during combat must be named, not swallowed by markReady\'s silent early return');
+  assert.equal(host.readyInSetup, 'Still deploying — Ready opens at the regroup.', 'a Ready during deployment must say when Ready actually opens');
+  assert.ok(host.readyTook, 'a Ready at the regroup must still toggle the seat');
+  assert.ok(host.readySilent, 'a Ready that WORKED must not also send a refusal');
+
+  /* A TAP IN THE DOCUMENT'S FIRST 400ms MUST LAND. The click/pointerup dedupe
+     window used to seed its last-fire stamp at 0, so it measured from page load
+     and every Ready button was silently dead for the first 400ms of the page's
+     life. A finger never gets there that fast; a resumed WKWebView and every
+     scripted tap does, and a swallowed tap is indistinguishable from a dead
+     button -- which is the exact complaint being fixed here. performance.now()
+     is stubbed rather than raced so this cannot pass by being slow. */
+  const early = await page.evaluate(`(()=>{
+    rt.phase='regroup';S.over=false;S.current=mp.myTeam;rt.ready.clear();
+    const real=performance.now.bind(performance);
+    performance.now=()=>50;   /* 50ms into the document */
+    try{document.getElementById('readyBtn').click();}finally{performance.now=real;}
+    const took=rt.ready.has(S.current);rt.ready.clear();rt.phase='combat';
+    return{took};
+  })()`);
+  assert.ok(early.took, 'a Ready tap 50ms into the page must register -- a dedupe window seeded at 0 measures from page load and eats it');
 
   /* ---------- GUEST: asks, never applies ---------- */
   const gctx = await page.context().browser().newContext({ viewport: { width: 620, height: 1180 } });
@@ -136,6 +176,42 @@ const START = `${SILENCE}
     (function(){const s=snap;if(s.lastEvent!==mp._hostEvent){mp._hostEvent=s.lastEvent;if(!(mp._noteUntil>performance.now()))lastEvent=s.lastEvent;}})();
     out.noteNotReplaced=(lastEvent==='NOTE FROM HOST');
 
+    /* THE READY PILL READS THIS DEVICE'S SEAT. mpApply assigns S.current from the
+       snapshot and only ensureSelection() walks it back to our own team -- which it
+       cannot do once our squad is down and S.sel goes null. The pill then rendered
+       the HOST'S readiness on the guest's screen: you tap, the host's state has not
+       moved, so nothing about the button changes and it reads as dead. */
+    rt.phase='regroup';rt.phaseMs=0;S.over=false;S.ai[0]=false;S.ai[1]=false;
+    S.current=0;rt.ready=new Set([1]);
+    updatePhaseUI();
+    out.readyLabelMine=document.getElementById('readyBtn').textContent;
+    rt.ready=new Set([0]);updatePhaseUI();
+    out.readyLabelTheirs=document.getElementById('readyBtn').textContent;
+
+    /* BOTH ready buttons must carry the invisible 44px hit extension. The regroup
+       toast's own Ready -- the one a player actually taps between waves -- was the
+       only small control left off that list, so it pressed at its drawn size. */
+    const px=(el,pe)=>{const v=getComputedStyle(el,pe);return{w:v.width,h:v.height};};
+    out.hit={};
+    for(const id of ['readyBtn','regroupReadyBtn','lobbyReadyBtn']){
+      const el=document.getElementById(id);
+      out.hit[id]=el?px(el,'::before'):null;
+    }
+
+    /* ...and both must fire on pointerup, not click alone. #readyBtn got the
+       click+pointerup pair in 2026-07; the regroup toast's Ready never did, and it
+       sits inside a pointer-events:none container, which is the shape of "the
+       button does nothing" on a device. */
+    const rr=document.getElementById('regroupReadyBtn');
+    const n4=sent.length;
+    rr.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+    out.regroupPointerSent=sent.slice(n4).some(m=>m.t==='input'&&m.action==='ready');
+    /* the SAME tap arriving twice (pointerup then the synthesized click) must send once */
+    const n5=sent.length;
+    rr.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    out.regroupDeduped=(sent.slice(n5).filter(m=>m.t==='input'&&m.action==='ready').length===0);
+    rt.phase='combat';
+
     /* the menu shows a guest the same rows it shows the host */
     openMenu();
     out.menuSetup=document.getElementById('mSetup').style.display!=='none';
@@ -156,9 +232,25 @@ const START = `${SILENCE}
   assert.ok(g.clickBlocked, 'a read-only sheet must swallow wizard clicks in the capture phase');
   assert.ok(g.noteHeld, 'a refusal note must survive the next snapshot');
   assert.ok(g.noteNotReplaced, 'the held host line must not replay once the hold expires');
+  assert.ok(/Ready ✓/.test(g.readyLabelMine),
+    `the regroup Ready pill must render THIS device's seat, not the host's: got "${g.readyLabelMine}" with seat 1 ready and S.current=0`);
+  assert.ok(!/Ready ✓/.test(g.readyLabelTheirs),
+    `...and must not claim we are ready when it is the OTHER seat that is: got "${g.readyLabelTheirs}"`);
+  for (const id of ['readyBtn', 'regroupReadyBtn', 'lobbyReadyBtn']) {
+    const box = g.hit[id];
+    assert.ok(box, `#${id} is missing`);
+    /* An off-screen button has no layout, so `max(100%,44px)` comes back unresolved
+       rather than in px -- which still proves the rule matched it, and is the only
+       thing this can assert about #lobbyReadyBtn while the lobby screen is closed. */
+    const ok = (parseFloat(box.w) >= 44 && parseFloat(box.h) >= 44) || (/44px/.test(box.w) && /44px/.test(box.h));
+    assert.ok(ok, `#${id} must press like a 44px control: its ::before measures ${box.w} x ${box.h}`);
+  }
+  assert.ok(g.regroupPointerSent, "the regroup toast's Ready must fire on pointerup, not click alone -- it lives inside a pointer-events:none container and a device can drop the synthesized click");
+  assert.ok(g.regroupDeduped, 'pointerup followed by the synthesized click is ONE tap and must send once');
   assert.ok(g.menuSetup && g.menuRematch, 'the battle menu shows a guest the same rows');
 
   console.log(`PASS mp guest controls — ${host.allNotes.length} refusals named (throttled, seat-checked) · ` +
     `guest run/pause routes to host and never applies locally · rematch restarts + rebroadcasts in one call · ` +
-    `setup sheet opens read-only · note survives the next snapshot`);
+    `setup sheet opens read-only · note survives the next snapshot · ` +
+    `both Ready buttons press at 44px, fire on pointerup, dedupe the click, land 50ms into the page, and render this device's seat`);
 }))().catch(e => { console.error(e); process.exit(1); });
