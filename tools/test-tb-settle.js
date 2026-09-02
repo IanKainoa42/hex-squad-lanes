@@ -68,20 +68,47 @@ const scenario = () => {
      wire field all go silently inert IN GAME, and a probe that supplies its own precision still
      passes green. So fire real shots down the real path and read the jitter the ray was
      actually built with. */
-  const rec = []; const _origSpec = lineFireSpec;
-  window.lineFireSpec = function () { const r = _origSpec.apply(this, arguments); if (r && Number.isFinite(r.jitter)) rec.push(Math.abs(r.jitter)); return r; };
+  const rec = [], precs = []; const _origSpec = lineFireSpec;
+  window.lineFireSpec = function () { const inf = arguments[2]; const r = _origSpec.apply(this, arguments); if (r && Number.isFinite(r.jitter)) { rec.push(Math.abs(r.jitter)); precs.push(inf ? (inf.precision ?? inf.chance) : null); } return r; };
   const ei = units.findIndex(u => u.alive && allyOf(u.team) !== allyOf(s.team)), e = units[ei];
-  const foe = (() => { for (let h = 0; h < cells.length; h++) if (!cells[h].wall && !fallenRing(h) && hexDistance(s.hex, h) === 3 && !units.some(v => v.alive && v.hex === h)) return h; return -1; })();
+  const shootOnce = (idle) => {
+    tb.busy = false; s.tbAp = 1; s.tbActivated = false; s.aimA = null; s.focusSource = null;
+    e.alive = true; occTouch();
+    const gv = tbIntel && tbIntel.vis.get(allyOf(s.team)); if (gv) gv.add(e.hex);
+    s.tbIdleTurns = idle; return tbExecuteShoot(si, ei);
+  };
+  /* THE MAP IS REROLLED EVERY RUN (newGame has no seeded RNG), so "a clear hex 3 away" is not
+     the same scenario twice. tbExecuteShoot falls back to {chance:1,precision:1} whenever
+     coverageInfo comes back null -- blocked line, walled hex, out of cone -- and precision 1 is
+     sigma 0, i.e. a straight shot with no cone for the settle to widen. That is real shipping
+     behaviour, not a bug (there is no firing solution to degrade), but it makes an unfiltered
+     hex pick a lottery that reports the mechanic dead on some maps and alive on others.
+
+     Do NOT approximate the executor's view to filter it. Reproducing the call as
+     coverageInfo(s, h, dirToward(s.hex, h)) reported a healthy 0.836 on a map where every
+     fired shot still came out at precision 1: coverageInfo measures from losHex(s), not s.hex,
+     and those two disagree while a trooper is mid-move -- which this one is, having just been
+     driven through tbExecuteMove above. So ask the executor itself. Fire one probe shot per
+     candidate and read the precision lineFireSpec was actually handed. */
+  const foe = (() => {
+    const back = e.hex;
+    for (const d of [3, 2, 4, 1]) for (let h = 0; h < cells.length; h++) {
+      if (cells[h].wall || fallenRing(h) || hexDistance(losHex(s), h) !== d) continue;
+      if (units.some(v => v.alive && v !== e && v.hex === h)) continue;
+      e.hex = h; occTouch();
+      const at = precs.length;
+      if (!shootOnce(0)) continue;
+      const p = precs.slice(at).find(x => x != null);
+      if (p != null && p < 1) { out.shotPrecision = p; return h; }
+    }
+    e.hex = back; occTouch(); return -1;
+  })();
   const volley = (idle, n) => {
     const at = rec.length; let fired = 0;
-    for (let k = 0; k < n; k++) {
-      tb.busy = false; s.tbAp = 1; s.tbActivated = false; s.aimA = null; s.focusSource = null;
-      e.alive = true; e.hex = foe; occTouch();
-      const gv = tbIntel && tbIntel.vis.get(allyOf(s.team)); if (gv) gv.add(foe);
-      s.tbIdleTurns = idle; if (tbExecuteShoot(si, ei)) fired++;
-    }
-    const j = rec.slice(at);
-    return { fired, shots: j.length, meanDeg: j.length ? j.reduce((a, b) => a + b, 0) / j.length * 180 / Math.PI : 0 };
+    for (let k = 0; k < n; k++) { e.hex = foe; if (shootOnce(idle)) fired++; }
+    const j = rec.slice(at), q = precs.slice(at).filter(x => x != null);
+    return { fired, shots: j.length, meanDeg: j.length ? j.reduce((a, b) => a + b, 0) / j.length * 180 / Math.PI : 0,
+      worstPrecision: q.length ? Math.max(...q) : null };
   };
   out.foe = foe;
   out.firedJustMoved = volley(0, 200); out.firedSettled = volley(cap, 200);
@@ -118,7 +145,10 @@ const scenario = () => {
   for (let k = 1; k < r.afterMove.length; k++) assert.ok(r.afterMove[k].mul < r.afterMove[k - 1].mul, `turn ${k} after the move must be tighter than turn ${k - 1}`);
   assert.equal(r.afterMove[r.afterMove.length - 1].mul, +r.tight.toFixed(4), 'and it arrives at the tight cone after exactly the dialled number of turns');
 
-  assert.ok(r.foe >= 0, 'the end-to-end volley needs a clear hex 3 away, or the shots below prove nothing');
+  assert.ok(r.foe >= 0, 'the end-to-end volley needs a hex where coverageInfo yields a real firing solution — on a map with none, the shots below would prove nothing');
+  assert.ok(r.shotPrecision > 0 && r.shotPrecision < 1, `the shot must see a real precision, not the {precision:1} fallback — saw ${r.shotPrecision}`);
+  assert.ok(r.firedJustMoved.worstPrecision < 1, `every measured shot must carry a real cone — worst precision ${r.firedJustMoved.worstPrecision}`);
+  assert.ok(r.firedSettled.worstPrecision < 1, `and so must every settled one — worst precision ${r.firedSettled.worstPrecision}`);
   assert.equal(r.firedJustMoved.fired, 200, 'every just-moved shot must actually execute');
   assert.equal(r.firedSettled.fired, 200, 'and so must every settled one');
   assert.ok(r.firedJustMoved.shots > 0 && r.firedSettled.shots > 0, 'the real fire path must reach lineFireSpec');
