@@ -6226,3 +6226,40 @@ end in `[]`, so they would collapse into one case — what separates them is `vi
 an enemy I *can* see who cannot see me (`vis:true, sees:false`), `fogged` is one I cannot see
 at all (`vis:false`). The fog precondition pinning `blind.vis === true` is what keeps that
 assertion non-vacuous.
+
+## 2026-09-02 — the "do they see me" ring, real-time half
+
+Ian: *"real time should have equivalent."* It now has one, and it is the same ring — same
+amber `rgba(255,184,92,.72)`, same `.98 HEXR`, same one-state rule (lit = he has eyes on
+you, bare = he does not). What changed is where the answer comes from.
+
+`seersOfSel()` picks the source per mode. Turn-based has to **ask** geometrically —
+`tbSeersOf` re-runs each foe's own `sightRadius` ∪ `laneHexes`, because TB sight is
+instantaneous by design and no per-tick contact state exists. Real-time already **knows**:
+`u.seen` is the set `tryNotice` maintains for every non-dummy unit, it is what the AI
+itself fires on, and it rides the wire as `sn`, so a guest reads its own correct answer.
+The old comment claiming real-time couldn't have this ("`visibleHexSet` only builds the
+viewer's group, `_visMemo` is a single slot") was true and irrelevant — real-time never
+needed a group vis set at all.
+
+Do not unify the two onto one geometric probe. A probe lights the instant a cone crosses
+you while the sim still owes ~693ms of acquisition, so the ring would promise a shot that
+cannot come yet. The asymmetry is the two modes, not an inconsistency.
+
+**Flicker was measured before any smoothing was written, and none was needed.** Two 20s
+live all-AI matches: 0.28 and 0.04 seen-membership edges per second per foe, median
+contact 0.6–5.5s, median dropout 3.7–10.2s. Those are long dropouts, not oscillation — so
+the ring draws bare. No fade, no hold, no new constant, no dial.
+
+Two behaviours worth writing down, both measured while building the test:
+
+- **Horde always rings.** `tryNotice` returns early on `u.horde` and `hordeTick` homes with
+  `zHunterField`, a flow field to the nearest prey with no sight gate anywhere in it. An
+  empty `seen` on a zomboid is a different sensor, not ignorance; leaving it bare would
+  paint "he hasn't noticed you" over the one enemy that never has to.
+- **At range, turning away does not make a foe forget you.** The forget branch fires on
+  `blindSet`, and `blindSet` is a near-body diamond — measured 8 hexes, none past distance
+  2. So only walls, spawn protection, or closing to knife range drop a contact. `tools/
+  test-rt-sight-ring.js` therefore tests *acquisition*, not forgetting: facing me he lands
+  in 120ms, facing away he never accumulates at all (`spotAcc` still 0 after 8s). My own
+  facing is byte-identical across both cases, which is the inversion guard.
