@@ -6263,3 +6263,46 @@ Two behaviours worth writing down, both measured while building the test:
   test-rt-sight-ring.js` therefore tests *acquisition*, not forgetting: facing me he lands
   in 120ms, facing away he never accumulates at all (`spotAcc` still 0 after 8s). My own
   facing is byte-identical across both cases, which is the inversion guard.
+## MP: halve the zomboids snapshot (the "and slow" half of the guest report)
+
+Ian's "Zomboids gameplay online for guest is glitchy and slow" had two causes. The glitchy half
+was body identity (`864b8ed`, render state carried by array index across a recycled horde slot).
+This is the slow half. Measured on a 120s host run at MP_TICK_MS=90: **231.7 KB/s per guest** at
+19 wire units / 14 dead horde. Now **115.7 KB/s — exactly half.**
+
+Two payers, both constant and both pure waste:
+
+- **Dead horde bodies.** 14 of 19 wire units were corpses at ~660 B each, 11 times a second. There
+  is no corpse rendering and no `deathT` in this game — every draw and sim loop, and the `_occ`
+  index, already gate on `u.alive`, so the guest discards every one. A dead horde body now ships
+  as `{uid,team,type,hex,alive,hd,order}` — 73 B, 9x smaller. 9349 B → 1025 B a tick.
+- **`cells`.** All 217 hexes rode every tick as a 7-tuple: a constant ~4.1 KB, about a fifth of a
+  quiet tick, re-sent when nothing about the board had changed. An all-default hex now ships as
+  the scalar `0` (the same falsy-when-idle idiom as `brc`/`ifx`/`pfx`/`bfx`). 4097 B → 1731 B.
+
+**Shrink, not cull, and that is the whole design.** `u.focus`, `flag.carrier`, raid token
+carriers, `shotFx.shooter/target`, `plateFx.vi`, the index-keyed `_aimPred` map and `tbSeen` are
+all RAW INDICES into `units[]`. Dropping entries shifts every one of them and silently retargets
+them — the exact failure class `864b8ed` had just fixed, and it would have forced a uid migration
+across seven call sites first. Keeping the array positionally stable and only emptying the record
+buys the same bytes and touches no index semantics at all.
+
+The rule that makes it safe: **slim on the wire, full shape on the guest object.** `mpApply`'s
+mapper now defaults every key it reads, so no reader downstream can meet an `undefined` or breed
+a NaN. `hp`/`maxHp` and `faceAngle` are the two that bite — `u.hp/u.maxHp` and the per-frame
+facing ease both run over `units[]` and corrupt in silence. Keys are OMITTED, never set
+`undefined`: BinaryPack throws on a raw undefined and kills MP without a word.
+
+Neither change touches snapshot **self-sufficiency** — deliberately not a dirty-flag delta, so
+the join path can still hand a single `mpSnap()` to a brand-new peer with no resync story. An
+already-shipped OLD guest also survives a new host: `(0)[0]` is `undefined`, not a throw, so its
+`cells.map` and `wallSigWire` both read a default hex, and `order:[]` rides the slim record
+because `a.order.slice()` is the one field whose absence would throw over there.
+
+`tools/test-mp-snapshot-size.js` guards it, registered in the smoke list (now 17). Assertions are
+relative and structural on purpose — `newGame()` rerolls the map per trial, so any absolute
+`cells` figure is a wall-density lottery. It also **renders** the slim roster on a second-viewport
+guest and asserts no page error and no NaN on any unit, which neither existing MP test does.
+`npm run check` green: 52/52 unit, 17/17 browser.
+
+Local only. Not shipped to TestFlight, web build not published.
