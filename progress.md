@@ -6082,3 +6082,67 @@ worked but reverts `CapApp-SPM/Package.swift` to the upstream URL, which is exac
 an Xcode Cloud run.
 
 Web build published alongside, stamped 342 (`cascadeian` `2a54a15`).
+
+---
+
+## 2026-09-01 — FIRE mode says nothing, turn-based settles after moving, lobby chime
+
+Three of Ian's asks, all in `app/www/index.html` (`85dd88a`, mirrors `abd3f0a`). Local only —
+nothing shipped to TestFlight and no web publish; the standing rule is accumulate.
+
+**The FIRE-mode tell is gone.** Ian: *"the fire mode for long press menu, still cheats. it shows
+the user when the laser lines up with the target by changing the ring…. IT SHOULD SHOW NOTHING."*
+This reverses the 08-29 decision in `d3ae524`, which added a solid crimson lock ring off
+`aimImpactUnit` at two draw sites — the slingshot pull and the turn-based target pass — reasoning
+that it says strictly less than a laser. That reasoning was wrong and the flag was in the word
+*when*: a mark that appears the instant the lane lands **is** the laser, sampled. Sweep the band
+slowly and the ring paints the enemy's edges for you. Both rings removed, along with the
+per-frame raycast that fed the turn-based one. `aimImpactUnit` itself stays — the round resolves
+through it and `tbExecuteShoot` reads it for a held aim.
+
+The **dashed** candidacy ring stays, and this was checked rather than assumed: `tbTargets` is
+seen + in-range only, no ray and no facing, so it cannot move with the aim.
+
+Proving that took correcting the probe twice, which is the durable lesson. The first assertion
+("his body renders identically aimed at and aimed away") failed — at **three hexes the vision
+cone and the window in which the lane still ends in his body are the same width**, so a 90°
+turn removes him from the fog set entirely and the comparison is answering about fog, not aim.
+His body shrinks with range while the cone does not, so at **five** hexes there is a real gap:
+at 12° the lane misses and he is still plainly visible. `test-tb-fire-mode.js` now fingerprints
+every arc drawn on his body (radius, colour, dash) and requires the on-lane and nudged-off
+frames to produce the same string — any future tell keyed off the aim breaks it, whatever it is
+drawn in.
+
+**Turn-based settle-after-move.** Ian: *"if you move your player and then the next turn, if you
+make that person shoot, it should be wildly inaccurate, and then it should, for every turn that
+passes, get more and more accurate."* `lineFireSpec` was passing turn-based a flat `spreadMul`
+of 1, so repositioning cost nothing. New `tbSettleMul(u)` lerps the same `aimTightMul`/
+`aimLooseMul` dials real time uses, over turns instead of seconds, with a new `tbSettleTurns`
+dial (default 3). Counter is `u.tbIdleTurns`, incremented in `tbBeginTurn` (per the trooper's
+OWN turns, so a 4-seat match doesn't settle four times faster than a duel) and spent by
+`tbExecuteMove` and the wall shove.
+
+Two traps worth keeping. **Moving writes `-1`, not `0`** — `tbBeginTurn` increments before
+anyone shoots, so the sentinel lands on 0 (fully loose) on the next turn, which is the turn Ian
+described. Zero would have arrived as 1 and bought a step of settling the trooper never stood
+still for; an innocent `Math.max(0,…)` on the read path deletes that step and nothing throws.
+And **the dial-off path returns a flat 1, not `undefined`** — `undefined` would fall through
+`aimJitter`'s `spreadMul??` to `aimSpreadMul`, which reads `u.steadyMs`, a field turn-based never
+ticks (`aimStanceTick` runs out of `updateSim`, which turn-based does not run), so `aimStress`
+would read a flat 1 and turning the feature OFF would pin every turn-based shot to the LOOSE
+cone. Measured ladder at the shipped dials: 2.2 → 1.667 → 1.133 → 0.6, and the jitter really
+widens (±21° just-moved vs ±6° settled). Covered by new `tools/test-tb-settle.js`, in smoke.
+
+**Lobby join/leave chime.** `playLobbyChime(entering)` — D5→A5 rising on an arrival, the same
+two notes falling on a departure, gated on `sfxMaster()` so mute and the SFX dial own it, and
+debounced per direction (a rejoin reaps the stale connection before seating the new one, so on
+one shared cooldown the arrival would be swallowed and coming back would sound like walking out).
+
+Building the guest side turned up a real latent bug: **`mpSnap` has carried `pres:mpSeatStatus()`
+since the lobby shipped and `mpApply` never assigned it.** On a guest, every other guest's seat
+fell through `mpSeatStatus`'s `base=mp.pres||[]` to `{st: ai|open}` — a second human read as an
+empty seat, a departure was invisible, the lobby's "host is gone" text could never fire, and
+`mpLeave`'s `_lossPres` electorate for host migration froze undefined. One assignment, with a
+receive-side whitelist on `st` (same rule as names/chat). The chime then diffs presence *class*
+(connection exists vs not), so `live→lag→away` wifi hiccups stay silent, and seeds silently on
+the first snapshot so joining a busy room doesn't fire a chime per occupant.
