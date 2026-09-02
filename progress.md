@@ -6449,3 +6449,45 @@ worth carrying `ox`/`oy` through `mpApply` for.
 
 Local only — nothing shipped. `npm run check` green (fail 0); parity ran 5× with
 byte-identical output.
+
+### 2026-09-01 (later) — the parity test's clock gap had quietly gone to zero
+
+Follow-up to the entry above. De-flaking the parity test removed its 90s wait,
+and the wait was doing a second job nobody had written down: it was the only
+reason the host and guest pages disagreed about `gnow()`. With the fixture
+stamped instead of fished for, the two clocks sat 324ms apart — and at that gap
+`hitAlive` / `ckAlive` pass no matter what `mpApply` does with `+clockOffset`.
+Three assertions about the clock rebase, all vacuous, all green.
+
+Fixed three ways:
+
+- The host pushes `GT` forward five minutes before it stamps anything, so a host
+  timestamp lands far in the guest's past exactly like a real join. Deliberate,
+  not emergent.
+- A `clockGap` assertion fails the fixture if the two pages ever agree again.
+  It is what surfaced this — it failed the moment it was added.
+- `pfAlive`, the missing third stream. `hitFx` and `coreKillFx` had lifetime
+  checks; `plateFx` had only a count and a frag-shape check. That gap mattered
+  more than the other two: the shatter branch fills **pure white at .98 alpha**
+  for its first 90ms, so a `plateFx.t0` that never got rebased pins `age`
+  negative and leaves a solid white disc that never expires. `plateFx.t0` *is*
+  rebased today and always has been — but nothing was holding it there.
+
+All three verified by mutation: dropping `+clockOffset` from each of the three
+streams now fails with that stream's own message. Before the `GT` change, none
+of them failed.
+
+Also: the lobby's I'M READY was the third button rewired to the shared `tapOn`
+handler and the only one with no behavioural test — and the only toggle, so a
+swallowed duplicate could have turned a guest *un*-ready. It now has the same
+pointerup + dedupe pair the other two have, plus a check that the swallowed
+click did not flip it back.
+
+Still unexplained: Ian's white circle. The one confirmed guest-only stuck-bright
+core (`supActiveMs`) is fixed and is orange, not white. A differential pixel
+scan — host and guest at the same viewport, same snapshot, same forced camera,
+so any difference is a genuine divergence — finds no guest-only white disc on a
+trooper across repeated runs. What it does show is small guest-only near-white
+clusters at the board edges, unrelated to unit positions, plus fog/reveal
+differences from the guest's fresh `_vis` state. Neither is a circle on a body.
+Do not treat the suppress fix as having closed the report.

@@ -212,6 +212,22 @@ const START = `${SILENCE}
     out.regroupDeduped=(sent.slice(n5).filter(m=>m.t==='input'&&m.action==='ready').length===0);
     rt.phase='combat';
 
+    /* THE LOBBY READY IS THE THIRD ONE, and the only one that is a TOGGLE.
+       It went from a bare click listener to the shared tap handler, so it has to
+       answer a pointerup like the other two -- and the fast second tap that turns
+       ready back OFF must not be eaten as a duplicate of the first. */
+    const lb=document.getElementById('lobbyReadyBtn');
+    mp.lobbyReady={};
+    const n6=sent.length;
+    lb.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+    const lr1=sent.slice(n6).filter(m=>m.t==='input'&&m.action==='lobbyready');
+    out.lobbyPointerSent=lr1.length===1&&lr1[0].on===1;
+    out.lobbyFlipped=!!(mp.lobbyReady&&mp.lobbyReady[mp.myTeam]);
+    const n7=sent.length;
+    lb.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    out.lobbyDeduped=(sent.slice(n7).filter(m=>m.t==='input'&&m.action==='lobbyready').length===0);
+    out.lobbyStillOn=!!(mp.lobbyReady&&mp.lobbyReady[mp.myTeam]);   /* the swallowed duplicate must not have un-readied them either */
+
     /* the menu shows a guest the same rows it shows the host */
     openMenu();
     out.menuSetup=document.getElementById('mSetup').style.display!=='none';
@@ -247,10 +263,14 @@ const START = `${SILENCE}
   }
   assert.ok(g.regroupPointerSent, "the regroup toast's Ready must fire on pointerup, not click alone -- it lives inside a pointer-events:none container and a device can drop the synthesized click");
   assert.ok(g.regroupDeduped, 'pointerup followed by the synthesized click is ONE tap and must send once');
+  assert.ok(g.lobbyPointerSent, "the lobby's I'M READY must fire on pointerup too and send exactly one lobbyready");
+  assert.ok(g.lobbyFlipped, 'the lobby ready flips optimistically on the guest so the pill does not wait a round trip');
+  assert.ok(g.lobbyDeduped, 'pointerup plus the synthesized click is ONE lobby tap');
+  assert.ok(g.lobbyStillOn, 'and the swallowed duplicate must not toggle the guest back to not-ready');
   assert.ok(g.menuSetup && g.menuRematch, 'the battle menu shows a guest the same rows');
 
   console.log(`PASS mp guest controls — ${host.allNotes.length} refusals named (throttled, seat-checked) · ` +
     `guest run/pause routes to host and never applies locally · rematch restarts + rebroadcasts in one call · ` +
     `setup sheet opens read-only · note survives the next snapshot · ` +
-    `both Ready buttons press at 44px, fire on pointerup, dedupe the click, land 50ms into the page, and render this device's seat`);
+    `all three Ready buttons press at 44px, fire on pointerup, dedupe the click, land 50ms into the page, and render this device's seat`);
 }))().catch(e => { console.error(e); process.exit(1); });

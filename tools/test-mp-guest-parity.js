@@ -61,6 +61,15 @@ const SILENCE = `TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;`;   /* standing 
 
   const host = await page.evaluate(`(()=>{
     rt.running=false;
+    /* PUSH THIS PAGE'S VIRTUAL CLOCK FIVE MINUTES AHEAD, before anything is stamped.
+       The clock rebase is half of what this test covers, and it can only be tested
+       against a page that genuinely disagrees: a real guest joins a host that has
+       been up for minutes, so every host timestamp lands far in the guest's PAST and
+       an un-rebased age goes hugely negative. This used to come for free from the 90s
+       waitForFunction; stamping the fixture removed the wait and quietly took the gap
+       down to ~300ms with it, at which point hitAlive/ckAlive/pfAlive all passed no
+       matter what mpApply did. Five minutes, set deliberately, is the fixture. */
+    GT+=300000;
     const live=units.filter(u=>u.alive&&!u.dummy);
     const v=live[0],vi=units.indexOf(v),sh=live.find(u=>u.team!==v.team),shi=units.indexOf(sh);
     const vc=centers[v.hex],now=gnow();
@@ -160,8 +169,10 @@ const SILENCE = `TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;`;   /* standing 
       rel, anchored: hitFx.every(m => !!centers[m.h]),
       ckExact: coreKillFx.every(p => centers[p.h] && p.x === centers[p.h].x && p.y === centers[p.h].y),
       bmSeed: booms.every(b => b.seed === (b.h % 7) + 1),
+      clockGap: Math.round(gnow() - snap.now),   /* the two pages load minutes apart, so this is the thing +clockOffset has to cancel; without asserting it is large the three *Alive checks below can all pass by coincidence */
       hitAlive: hitFx.every(m => now - m.t < 900 && now - m.t > -900),
       ckAlive: coreKillFx.every(p => now - p.t0 < 700 && now - p.t0 > -700),
+      pfAlive: plateFx.every(p => now - p.t0 < 720 && now - p.t0 > -720),
       fragsOk: plateFx.filter(p => p.ring).every(p => Array.isArray(p.frags) && p.frags.every(g => typeof g.o === 'number' && typeof g.dr === 'number')),
       feedN: eventLog.length,
       sup: (() => {
@@ -204,9 +215,13 @@ const SILENCE = `TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;`;   /* standing 
   }
   assert.ok(applied.ckExact, 'core-kill streaks are hex centres and must rebuild exactly');
   assert.ok(applied.bmSeed, 'boom seed is a function of the hex and must survive the wire');
+  assert.ok(Math.abs(applied.clockGap) > 1000,
+    `fixture is broken -- the two pages must genuinely disagree about gnow() or the three lifetime checks below prove nothing (gap ${applied.clockGap}ms)`);
   assert.ok(applied.hitAlive, 'hitFx lifetimes must be rebased onto the guest clock');
   assert.ok(applied.ckAlive, 'coreKillFx t0 must be rebased onto the guest clock');
   assert.ok(applied.pfN > 0, 'plate breaks must ride the snapshot');
+  assert.ok(applied.pfAlive,
+    'plateFx t0 must be rebased onto the guest clock -- the shatter fills PURE WHITE at .98 alpha for its first 90ms, so a raw host stamp on a guest running behind pins age negative and leaves a solid white disc that never expires');
   assert.ok(applied.fragsOk, 'shatter splinters must rebuild as objects, not raw tuples');
   assert.ok(applied.sup, 'the suppressing trooper vanished on the guest');
   assert.ok(applied.sup.on, 'a suppressing trooper must still be suppressing on the guest');
