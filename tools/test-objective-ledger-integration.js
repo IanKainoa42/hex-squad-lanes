@@ -476,7 +476,7 @@ function assert(value, message) {
   assert(result.snapshot.inputUnchanged, 'mpApply mutated its snapshot input');
   assert(result.snapshot.roundTripEqual, 'mpSnap/mpApply changed objective ledger wire fields');
   const expectedWireShape = {
-    top: ['S', 'brc', 'cells', 'ctf', 'deploymentZones', 'flag', 'fx', 'homes', 'hostTeam', 'hv', 'lastEvent', 'lrdy', 'names', 'now', 'pal', 'pickups', 'pres', 'raid', 'rph', 'rr', 'rt', 'settings', 'shotFx', 'stage', 'tb', 'tn', 'units', 'warpFx'],
+    top: ['S', 'bfx', 'brc', 'cells', 'ckfx', 'ctf', 'deploymentZones', 'elog', 'eseq', 'flag', 'fx', 'homes', 'hostTeam', 'hv', 'ifx', 'lastEvent', 'lrdy', 'names', 'now', 'pal', 'pfx', 'pickups', 'pres', 'raid', 'rph', 'rr', 'rt', 'settings', 'shotFx', 'sig', 'stage', 'tb', 'tn', 'units', 'warpFx'],
     S: ['ai', 'current', 'kills', 'over', 'players', 'score', 'surv', 'winner'],
     ctf: ['captures', 'round', 'score', 'wrecks'],
     rr: ['conceded', 'crossings', 'offAlliances', 'round', 'roundMs', 'score'],
