@@ -6146,3 +6146,27 @@ empty seat, a departure was invisible, the lobby's "host is gone" text could nev
 receive-side whitelist on `st` (same rule as names/chat). The chime then diffs presence *class*
 (connection exists vs not), so `live→lag→away` wifi hiccups stay silent, and seeds silently on
 the first snapshot so joining a busy room doesn't fire a chime per occupant.
+
+**The candidacy ring goes dark in fire mode, and only in fire mode.** The 08-29 pass deleted the
+solid crimson lock ring that tracked `aimImpactUnit` — swinging the aim lit bodies up and out, so
+the flicker read the bearing out loud — but kept the dashed salmon candidacy ring on the argument
+that a marker computed from `tbTargets` (SEEN and IN RANGE, never your aim) is identical whichever
+way the trooper points, and so cannot leak the aim. Ian rejected that: *"Any other ring is going to
+tell that when I aim at them, it could hit them. It will hit them."* The argument reasoned from the
+ring's inputs when the tell is its **output** — the set it marks is exactly the set a shot can
+reach, so its presence promises the hit. The tell was the membership, not the flicker.
+
+Scoped the next morning to *"Just when you're in fire mode. Anytime else, it's fine."* — browsing
+who is shootable is not the same as being promised a hit. The gate is `!slingLaserOff(su)`, reused
+rather than reinvented: line 6464 already hides the aim laser and the vision cone behind that exact
+predicate for that exact trooper, so all three now go dark together and "fire mode" has one
+definition instead of three that can drift.
+
+`test-tb-fire-mode.js` had asserted `pullSig === onAimSig` — the ring must look the same armed as
+not — which is the precise opposite of the shipped rule and would pass a fire mode that shows
+everything. It now asserts the two properties separately: not armed, the body must render
+*identically* on and off the lane (`nearSig === onAimSig`, still non-vacuous via `onAimSig !== '[]'`);
+armed, the body must carry nothing at all (`armedSig === pullSig === '[]'`). Added the
+armed-but-not-pulling frame the file never covered — `slingLaserOff` is `slingArm || slingPulling`
+and only the second was ever exercised, yet tapping FIRE and *then* studying the board is the pause
+where a target list would help most.

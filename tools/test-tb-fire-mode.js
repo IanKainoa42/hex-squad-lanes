@@ -165,15 +165,24 @@ const rings = () => {
   aimAt(line + 12 * Math.PI / 180); const nearMiss = spy(() => drawWorld());
   const lockNear = aimImpactUnit(si);
 
+  /* ARMED BUT NOT YET PULLING IS ITS OWN FRAME, AND IT IS THE ONE A PLAYER SITS IN.
+     slingLaserOff(u) is `u.slingArm || slingPulling(u)` -- two ways into fire mode, and until
+     2026-09-02 this file only ever exercised the second. A player who taps FIRE and then studies
+     the board before touching the band is in `slingArm` alone, which is precisely the pause where
+     a candidacy ring would hand him the target list. Capture it separately. */
+  aimAt(line); s.slingArm = true;
+  const armed = spy(() => drawWorld());
+  s.slingArm = false;
+
   aimAt(line); s.slingArm = true; _draggingSlingshot = true;
   const sc = unitRenderPos(s);
   _slingshotStart = { x: sc.x, y: sc.y, hex: s.hex, ui: si, px: sc.x - Math.cos(line) * HEXR * 2.5, py: sc.y - Math.sin(line) * HEXR * 2.5 };
   const pull = spy(() => drawWorld());   /* through drawWorld: the band draws inside it, and drawWorld is what refreshes _lastVis -- the fog set the lock ring is gated on */
   _draggingSlingshot = false; _slingshotStart = null; s.slingArm = false;
 
-  return { err: [onAim.err, offAim.err, pull.err], lockOn, lockOff,
-    onAimLocks: locks(onAim), offAimLocks: locks(offAim), pullLocks: locks(pull), nearLocks: locks(nearMiss),
-    lockNear, onAimSig: bodySig(onAim), offAimSig: bodySig(offAim), pullSig: bodySig(pull), nearSig: bodySig(nearMiss) };
+  return { err: [onAim.err, offAim.err, armed.err, pull.err], lockOn, lockOff,
+    onAimLocks: locks(onAim), offAimLocks: locks(offAim), pullLocks: locks(pull), nearLocks: locks(nearMiss), armedLocks: locks(armed),
+    lockNear, onAimSig: bodySig(onAim), offAimSig: bodySig(offAim), pullSig: bodySig(pull), nearSig: bodySig(nearMiss), armedSig: bodySig(armed) };
 };
 
 (async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors }) => {
@@ -207,11 +216,11 @@ const rings = () => {
     else assert.ok(p.snappedToCentre, `wire=${p.wire}: with no usable angle on the wire the host must fall back to the hex-centre snap`);
   }
 
-  assert.deepEqual(r.err, [null, null, null], 'no draw stage may throw');
+  assert.deepEqual(r.err, [null, null, null, null], 'no draw stage may throw');
   /* FIRE MODE TELLS YOU NOTHING (Ian 2026-09-01: "it shows the user when the laser lines up
      with the target by changing the ring.... IT SHOULD SHOW NOTHING"). aimImpactUnit must
      keep answering correctly -- the round resolves through it and tbExecuteShoot reads it for
-     a held aim -- but NOTHING the player can see may move when its answer changes. These four
+     a held aim -- but NOTHING the player can see may move when its answer changes. These
      assertions are the inversion of the 08-29 pair above them: the predicate still tracks the
      lane, the board no longer admits that it does. */
   assert.ok(r.lockOn >= 0 && r.lockOff === -1, 'the predicate must still follow the lane, not the selection');
@@ -219,10 +228,24 @@ const rings = () => {
   assert.equal(r.offAimLocks.length, 0, 'a lane pointed away wears no lock ring');
   assert.equal(r.pullLocks.length, 0, 'the slingshot pull must draw no lock ring on the body it would hit');
   assert.equal(r.lockNear, -1, 'the near-miss aim must actually miss him, or this proves nothing');
-  assert.ok(r.onAimSig !== '[]', 'he must be visible and wearing his candidacy ring while aimed at, or the comparison below is vacuous');
   assert.equal(r.nearLocks.length, 0, 'nudging the lane off him must not light a ring either');
-  assert.equal(r.nearSig, r.onAimSig, `his body must render identically with the lane ON him and nudged OFF him -- on:${r.onAimSig} near:${r.nearSig}`);
-  assert.equal(r.pullSig, r.onAimSig, 'pulling the band may not add a mark to his body either');
+
+  /* OUTSIDE FIRE MODE THE BOARD MUST NOT FLICKER; INSIDE IT THE BODY MUST BE BARE.
+     Ian scoped the rule 2026-09-02 -- "Just when you're in fire mode. Anytime else, it's fine."
+     -- so these are two different properties and the two frames must NOT be compared to each
+     other. Not-armed: the candidacy ring is legitimate, and the requirement is only that it does
+     not CHANGE as the lane sweeps across him (nearSig === onAimSig). Armed: the ring itself is
+     the tell, because the set it marks is the set a shot can reach, so the body must carry
+     literally nothing (armedSig === pullSig === '[]').
+     onAimSig !== '[]' is what keeps the armed pair honest: same target, same aim, same fog, so a
+     bare body while armed is the gate firing and not the enemy having quietly gone invisible.
+     Until 2026-09-02 the last line here read `pullSig === onAimSig`, which asserted the exact
+     opposite of the shipped rule and would pass a fire mode that shows everything. */
+  assert.ok(r.onAimSig !== '[]', 'NOT armed, he must be visible and wearing his candidacy ring -- otherwise the armed assertions below are vacuous and prove nothing');
+  assert.equal(r.nearSig, r.onAimSig, `not armed, his body must render identically with the lane ON him and nudged OFF him -- on:${r.onAimSig} near:${r.nearSig}`);
+  assert.equal(r.armedLocks.length, 0, 'arming may not light a lock ring on him');
+  assert.equal(r.armedSig, '[]', `FIRE armed: his body must carry no ring at all, candidacy included -- got ${r.armedSig}`);
+  assert.equal(r.pullSig, '[]', `pulling the band: his body must carry no ring at all -- got ${r.pullSig}`);
 
   console.log('PASS tb fire mode — manual FIRE stops in every wall · a hand aim that reaches him survives the tap · the board says nothing when the lane lands on him');
 }))();
