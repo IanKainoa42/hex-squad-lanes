@@ -6306,3 +6306,46 @@ guest and asserts no page error and no NaN on any unit, which neither existing M
 `npm run check` green: 52/52 unit, 17/17 browser.
 
 Local only. Not shipped to TestFlight, web build not published.
+
+### the ring, hardened past the host's own board (2026-09-02)
+
+Three of the ring's claims were true but only *inspected*, so `tools/test-rt-sight-ring.js`
+now runs them.
+
+- **Zomboids reachability.** Case D flags a tdm body `horde=true`, which proves the branch
+  renders and nothing more. Case E runs a real `settings.objective='zomboids'` match against
+  real `zVariant` bodies -- and getting there found two traps worth writing down. `zSpawnWave`
+  only ever runs from `startWave()`; forcing `rt.phase='combat'` by hand leaves `zLive()` at
+  **0**, which would have made every assertion pass vacuously. And the case sits at **distance
+  2, not 4** like the tdm pass: zomboids seats its own squad preset, which can hand you a
+  **shotgun** -- `coneHalf` 0.216 rad, measured visible at 1-2 and dark at 3, 4 and 5 on a
+  cleared board. Distance 2 is inside `sightRadius`'s `r360`, so the fog precondition holds
+  whatever weapon the preset rolls.
+- **A shambler strokes its own body at `.98 HEXR`** (`#12300e`), the ring's exact radius, so
+  "is there an arc on it" cannot be the assertion. Case E is an A/B on the flag itself: same
+  body, same hex, same empty `seen`, `horde` off -> the amber goes and the body stroke stays.
+- **The wire.** A guest never runs `updateSim`, so `u.seen` exists on a joiner only because it
+  rides `mpSnap` as `sn` (and the horde flag as `hd`). Case F asserts the snapshot fields
+  directly, then applies the snapshot on a **second page at 620x1180** and re-draws: guest
+  `HEXR` 28.31 against the host's 21.80, three foes at distance 2 -- spotted rings, horde
+  rings, unaware stays bare. This is the one claim no host-side case can reach, and off the
+  wire format it reads as obviously fine.
+
+Also confirmed while probing: under `EXP.glRender` the shim replays a stroke, so a
+`ctx.arc`/`ctx.stroke` spy legitimately sees **each arc twice**. Not a double-draw -- dedupe
+the colour set rather than counting submissions.
+
+## 1.0.2 — version bump after 1.0.1 approved and closed
+
+1.0.1 (build 342) was approved and moved to `READY_FOR_SALE` on App Store Connect.
+When a push triggered Xcode Cloud run #350 under `MARKETING_VERSION = 1.0.1`,
+Apple rejected delivery:
+- ITMS-90186: Invalid Pre-Release Train - The train version '1.0.1' is closed for new build submissions
+- ITMS-90062: This bundle is invalid - The value for key CFBundleShortVersionString [1.0.1] in the Info.plist file must contain a higher version than that of the previously approved version [1.0.1].
+
+Once an App Store version is approved and ready for sale, its train is closed and
+Apple requires any subsequent submission to carry a higher `CFBundleShortVersionString`.
+`MARKETING_VERSION` moves 1.0.1 → 1.0.2 in `App.xcodeproj/project.pbxproj` (both Debug and
+Release configs); `package.json` and `package-lock.json` follow. `store/listing.md` updated
+with 1.0.2 release notes covering the amber sight ring, turn-based settle-after-move, fire-mode
+ring hiding, and lobby chimes.

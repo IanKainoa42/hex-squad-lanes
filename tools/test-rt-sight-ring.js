@@ -18,8 +18,16 @@
      3. Horde always rings. tryNotice returns early on u.horde and hordeTick homes with
         zHunterField, a sight-free flow field, so an empty seen set on a zomboid is a
         different sensor, not ignorance. Bare would read "he hasn't noticed you" over
-        the one enemy that never has to.
-     4. Same amber, same .98 HEXR as turn-based. One ring, one meaning, two sources. */
+        the one enemy that never has to. Asserted TWICE on purpose: case D hand-sets the
+        flag inside the tdm board (cheap, isolates the branch), and a second pass runs a
+        real settings.objective='zomboids' match with real zVariant bodies. D alone would
+        prove only that the branch renders -- not that it is reachable in the one mode it
+        was written for, where the fog, the spawner and the seat layout all differ.
+     4. Same amber, same .98 HEXR as turn-based. One ring, one meaning, two sources.
+     5. A GUEST gets the same answer. Only the host runs tryNotice, so u.seen exists on a
+        joiner solely because it rides mpSnap as `sn` (and the horde flag as `hd`). That is
+        the one claim here that no host-side case can prove: read off the wire format it
+        looks obviously fine, and it is exactly the shape of bug that ships silently. */
 const assert = require('node:assert/strict');
 const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
@@ -93,7 +101,138 @@ const scenario = () => {
   return { aware, unaware, fogged, horde, awareMs, unawareMs };
 };
 
-(async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors }) => {
+/* E. The same ring in a REAL zomboids match. Separate pass because it needs its own
+   newGame: zomboids is its own 3-seat format (teams 0+1 allied, team 2 the horde) and
+   the bodies come from zVariant, which only ever runs inside startWave -> zSpawnWave.
+   Forcing rt.phase='combat' by hand skips the spawner entirely and leaves zLive() 0,
+   which would make every assertion below vacuously true. */
+const scenarioZ = () => {
+  TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;
+  settings.objective = 'zomboids'; settings.squad = 'trio'; settings.mode = 'teleport'; settings.walls = 'none';
+  settings.seats = [false, true, true, true, true, true];
+  mp.active = false; mp.isHost = false; mp.myTeam = 0;
+  newGame(); cullLobbyDummies(); setScreen('battle');
+  startWave();   /* the only path that spawns a horde; zSpawnWave bursts immediately, no ticks needed */
+  rt.phase = 'combat'; rt.running = false; rt.visionGraceMs = 0;
+
+  const si = units.findIndex(u => u.alive && u.horde !== true && u.team === 0);
+  const zi = units.findIndex(u => u.alive && u.horde);
+  if (si < 0) throw new Error('zomboids match has no living trooper on team 0');
+  if (zi < 0) throw new Error('startWave spawned no horde -- zLive ' + zLive());
+  const s = units[si], z = units[zi];
+  for (let i = 0; i < units.length; i++) if (i !== si && i !== zi) units[i].alive = false;
+  for (const c of cells) { c.wall = false; c.hard = false; c.wsh = null; c.wbrk = 0; c.wcore = 0; c.dmg = 0; }
+
+  /* TWO hexes, not four like the tdm pass, and the difference is load-bearing. Zomboids
+     hands you its own squad preset, which can seat a SHOTGUN -- coneHalf 0.216 rad, too
+     narrow to hold a body at distance 3 (measured: visible at 1-2, dark at 3, 4 and 5 on
+     the same clear board). Distance 2 sits inside sightRadius's close-range r360, so this
+     case's fog precondition holds for any weapon the preset rolls. Case E is a
+     REACHABILITY test, not the inversion guard -- that lives in A/B above. */
+  const mid = centers.reduce((b, c, i) => { const d = Math.hypot(c.x - cx, c.y - cy); return d < b.d ? { d, i } : b; }, { d: 1e9, i: 0 }).i;
+  let far = mid; for (let k = 0; k < 2; k++) { const n = hexShift(far, 0); if (n < 0) break; far = n; }
+  if (hexDistance(mid, far) !== 2) throw new Error('need two hexes exactly two apart on a clear board');
+  s.hex = mid; z.hex = far; s.spawnT = 0; z.spawnT = 0; occTouch();
+
+  const cs = centers[mid], ce = centers[far];
+  const toZ = Math.atan2(ce.y - cs.y, ce.x - cs.x);
+  const face = (u, a) => { u.aimA = a; u.faceAngle = a; u.focusSource = 'user'; u.facing = aimDirFromVector(Math.cos(a), Math.sin(a)); };
+  /* I look at it; IT LOOKS AWAY, and its seen set is emptied. Both halves matter: a
+     zomboid must ring on the flow field alone, never on facing or on a contact set
+     tryNotice will not even populate for it. */
+  face(s, toZ); face(z, toZ); z.seen = new Set(); z.spotAcc = {};
+
+  /* A shambler strokes its own body at .98 HEXR too (#12300e), so "is there an arc on it"
+     cannot be the assertion -- the colour set has to be diffed against the SAME body with
+     the flag off. Deduped because under EXP.glRender the shim replays a stroke and the spy
+     legitimately sees each arc twice; identity is what is under test, not submission count. */
+  const shotZ = () => {
+    _wallGen++; _bgDirty = true; S.sel = si;
+    const arcs = []; let err = null, pend = null;
+    const realArc = ctx.arc.bind(ctx), realStroke = ctx.stroke.bind(ctx);
+    ctx.arc = function (x, y, r, ...a) { pend = { x, y, r }; return realArc(x, y, r, ...a); };
+    ctx.stroke = function (...a) { if (pend) { arcs.push({ ...pend, col: String(ctx.strokeStyle).replace(/\s/g, '') }); pend = null; } return realStroke(...a); };
+    try { drawWorld(); } catch (er) { err = String(er && er.message || er); }
+    ctx.arc = realArc; ctx.stroke = realStroke;
+    const p = unitRenderPos(z);
+    return { err, ring: JSON.stringify([...new Set(arcs
+      .filter(a => Math.hypot(a.x - p.x, a.y - p.y) < 2 && Math.abs(a.r - HEXR * .98) < 1).map(a => a.col))].sort()),
+      vis: _lastVis.has(z.hex) };
+  };
+  const lit = shotZ();
+  z.horde = false;   /* the control: same body, same hex, same empty seen set, flag off */
+  const bare = shotZ();
+  z.horde = true;
+
+  return { err: lit.err || bare.err, ring: lit.ring, bare: bare.ring, objective: settings.objective,
+    zLive: zLive(), horde: !!z.horde, seen: !!(z.seen && z.seen.size),
+    vis: lit.vis, bareVis: bare.vis, mine: !!tbMineView(units[si]) };
+};
+
+/* F. The wire. A guest never runs updateSim, so every contact it renders came off the
+   snapshot: `sn` for seen, `hd` for the horde flag. Three foes at distance 2, one per
+   condition, and the guest draws on a deliberately different viewport so its HEXR and
+   centers[] are its own -- a ring accidentally keyed to host pixels lands nowhere. */
+const scenarioW = () => {
+  TUNE.musicVol = 0; TUNE.sfxVol = 0; TUNE.voiceVol = 0;
+  settings.format = '3v3'; settings.squad = 'trio'; settings.objective = 'tdm';
+  settings.mode = 'teleport'; settings.walls = 'none';
+  settings.seats = [true, true, true, true, true, true];
+  mp.active = true; mp.isHost = true; mp.myTeam = 0;
+  newGame(); cullLobbyDummies(); setScreen('battle');
+  rt.phase = 'combat'; rt.running = false; rt.visionGraceMs = 0;
+
+  const si = units.findIndex(u => u && u.alive && u.team === 0);
+  const foes = []; for (let i = 0; i < units.length; i++) { const u = units[i]; if (u && u.alive && u.team === 1) foes.push(i); }
+  if (si < 0 || foes.length < 3) throw new Error('need one trooper and three foes, got ' + foes.length);
+  const [fSeen, fHorde, fBare] = foes;
+  for (let i = 0; i < units.length; i++) if (i !== si && !foes.slice(0, 3).includes(i)) units[i].alive = false;
+  for (const c of cells) { c.wall = false; c.hard = false; c.wsh = null; c.wbrk = 0; c.wcore = 0; c.dmg = 0; }
+
+  /* Distance 2 in three different directions: inside r360, so all three sit in my fog
+     whatever weapon the preset rolled, and the only thing separating them is their state. */
+  const mid = centers.reduce((b, c, i) => { const d = Math.hypot(c.x - cx, c.y - cy); return d < b.d ? { d, i } : b; }, { d: 1e9, i: 0 }).i;
+  const at = (dir) => { let h = mid; for (let k = 0; k < 2; k++) { const n = hexShift(h, dir); if (n < 0) return -1; h = n; } return h; };
+  const hexes = [at(0), at(2), at(4)];
+  if (hexes.some(h => h < 0 || hexDistance(mid, h) !== 2)) throw new Error('board too small for three foes at distance 2');
+  units[si].hex = mid; units[si].spawnT = 0;
+  [fSeen, fHorde, fBare].forEach((fi, k) => { const u = units[fi]; u.hex = hexes[k]; u.spawnT = 0; u.seen = new Set(); u.horde = false; });
+  occTouch();
+
+  units[fSeen].seen = new Set([si]);   /* the host's tryNotice answer, the thing `sn` carries */
+  units[fHorde].horde = true;          /* empty seen on purpose: the horde rings off `hd` alone */
+
+  const snap = mpSnap();
+  /* BinaryPack throws on a raw Infinity/undefined and kills MP silently, and JSON.stringify
+     hides both -- so walk the real object, same guard as test-mp-guest-parity. */
+  const bad = []; (function walk(v, pth) {
+    if (v === undefined) { bad.push(pth + ' = undefined'); return; }
+    if (typeof v === 'number' && !isFinite(v)) { bad.push(pth + ' = ' + v); return; }
+    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, pth + '[' + i + ']')); return; }
+    if (v && typeof v === 'object') { for (const k in v) walk(v[k], pth + '.' + k); }
+  })(snap, 'snap');
+  return { snap, bad, si, fSeen, fHorde, fBare, HEXR };
+};
+
+const guestDraw = (arg) => {
+  mpApply(arg.snap);
+  S.sel = arg.si; _wallGen++; _bgDirty = true;
+  const arcs = []; let err = null, pend = null;
+  const realArc = ctx.arc.bind(ctx), realStroke = ctx.stroke.bind(ctx);
+  ctx.arc = function (x, y, r, ...a) { pend = { x, y, r }; return realArc(x, y, r, ...a); };
+  ctx.stroke = function (...a) { if (pend) { arcs.push({ ...pend, col: String(ctx.strokeStyle).replace(/\s/g, '') }); pend = null; } return realStroke(...a); };
+  try { drawWorld(); } catch (er) { err = String(er && er.message || er); }
+  ctx.arc = realArc; ctx.stroke = realStroke;
+  const ringOn = (fi) => { const p = unitRenderPos(units[fi]); return [...new Set(arcs
+    .filter(a => Math.hypot(a.x - p.x, a.y - p.y) < 2 && Math.abs(a.r - HEXR * .98) < 1).map(a => a.col))].sort(); };
+  return { err, HEXR, mine: !!tbMineView(units[arg.si]),
+    seenLanded: !!(units[arg.fSeen].seen && units[arg.fSeen].seen.has(arg.si)),
+    hordeLanded: !!units[arg.fHorde].horde,
+    vis: [arg.fSeen, arg.fHorde, arg.fBare].map(fi => _lastVis.has(units[fi].hex)),
+    ring: { seen: ringOn(arg.fSeen), horde: ringOn(arg.fHorde), bare: ringOn(arg.fBare) } };
+};
+
+(async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors, url }) => {
   const r = await page.evaluate(`(${scenario.toString()})()`);
   assertNoPageErrors(errors);
   for (const k of ['aware', 'unaware', 'fogged', 'horde']) assert.equal(r[k].err, null, `${k}: drawWorld threw -- ${r[k].err}`);
@@ -123,5 +262,59 @@ const scenario = () => {
   assert.equal(r.horde.seen, false, 'the horde case is only meaningful with an EMPTY seen set');
   assert.equal(r.horde.ring, `[${AMBER}]`, `a zomboid hunts by flow field, so it always rings, got ${r.horde.ring}`);
 
-  console.log('rt sight ring OK', JSON.stringify(r));
+  /* E: the real mode. */
+  const z = await page.evaluate(`(${scenarioZ.toString()})()`);
+  assertNoPageErrors(errors);
+  assert.equal(z.err, null, `zomboids: drawWorld threw -- ${z.err}`);
+  assert.equal(z.objective, 'zomboids', 'case E must actually be running the zomboids objective');
+  assert.ok(z.zLive > 0, `startWave must have spawned a real horde, got zLive ${z.zLive}`);
+  assert.equal(z.horde, true, 'the ringed body must be a real zVariant horde unit, not a flagged trooper');
+  assert.equal(z.mine, true, 'the selected trooper must be mine to view, or the ring is gated off before it is drawn');
+  assert.equal(z.seen, false, 'a zomboid never populates seen -- tryNotice returns early on u.horde');
+  assert.ok(z.vis && z.bareVis, `case E needs the zomboid inside my fog in BOTH shots, or the diff is vacuous -- lit:${z.vis} bare:${z.bareVis}`);
+  assert.ok(JSON.parse(z.ring).includes(JSON.parse(AMBER)), `zomboids: a shambler must carry the amber ring in its own mode, got ${z.ring}`);
+  /* The control. Same body, same hex, same empty seen set -- only the horde flag moved.
+     Without this, the shambler's own #12300e body stroke at .98 HEXR would let a broken
+     ring pass on a technicality. */
+  assert.ok(!JSON.parse(z.bare).includes(JSON.parse(AMBER)), `flag off, the amber must go with it, got ${z.bare}`);
+  assert.notEqual(z.ring, z.bare, 'the ring must follow the horde flag and nothing else');
+
+  /* F: the wire. */
+  const host = await page.evaluate(`(${scenarioW.toString()})()`);
+  assert.deepEqual(host.bad, [], 'mpSnap must carry no Infinity/undefined -- BinaryPack throws and MP dies silently');
+  const sent = host.snap.u || host.snap.units;
+  assert.ok(Array.isArray(sent), 'mpSnap must carry a unit array for this assertion to mean anything');
+  assert.deepEqual(sent[host.fSeen].sn, [host.si], `the host's seen set must ride the wire as sn, got ${JSON.stringify(sent[host.fSeen].sn)}`);
+  assert.equal(sent[host.fHorde].hd, 1, 'the horde flag must ride the wire as hd');
+  assert.equal(sent[host.fHorde].sn, 0, 'a horde unit sends no seen set -- tryNotice never fills one');
+
+  const gctx = await page.context().browser().newContext({ viewport: { width: 620, height: 1180 } });
+  const guest = await gctx.newPage();
+  const gerr = [];
+  guest.on('console', m => { if (m.type() === 'error') gerr.push(`console: ${m.text()}`); });
+  guest.on('pageerror', e => gerr.push(`page: ${e.message}`));
+  await guest.goto(url, { waitUntil: 'load' });
+  await guest.evaluate(`(()=>{TUNE.musicVol=0;TUNE.sfxVol=0;TUNE.voiceVol=0;
+    settings.format='3v3';settings.squad='trio';settings.objective='tdm';settings.mode='teleport';settings.walls='none';
+    settings.seats=[true,true,true,true,true,true];
+    newGame();cullLobbyDummies();setScreen('battle');rt.phase='combat';rt.running=false;rt.visionGraceMs=0;
+    mp.active=true;mp.isHost=false;mp.myTeam=0;
+  })()`);
+  const g = await guest.evaluate(`(${guestDraw.toString()})(${JSON.stringify({ snap: host.snap, si: host.si, fSeen: host.fSeen, fHorde: host.fHorde, fBare: host.fBare })})`);
+  await guest.close();
+  await gctx.close();
+
+  assert.deepEqual(gerr, [], `guest page errors: ${gerr.join(' | ')}`);
+  assert.equal(g.err, null, `guest: drawWorld threw -- ${g.err}`);
+  assert.notEqual(g.HEXR.toFixed(2), host.HEXR.toFixed(2), 'the guest must lay the board out itself, or this proves nothing about geometry');
+  assert.equal(g.mine, true, 'the guest must own the view of the selected trooper');
+  assert.equal(g.seenLanded, true, 'sn must rebuild the seen set on the guest');
+  assert.equal(g.hordeLanded, true, 'hd must rebuild the horde flag on the guest');
+  assert.deepEqual(g.vis, [true, true, true], `all three foes must be in the guest's own fog -- got ${JSON.stringify(g.vis)}`);
+  assert.ok(g.ring.seen.includes(JSON.parse(AMBER)), `guest: a foe the host has spotted must ring, got ${JSON.stringify(g.ring.seen)}`);
+  assert.ok(g.ring.horde.includes(JSON.parse(AMBER)), `guest: a horde body must ring, got ${JSON.stringify(g.ring.horde)}`);
+  assert.ok(!g.ring.bare.includes(JSON.parse(AMBER)), `guest: an unaware foe must stay bare, got ${JSON.stringify(g.ring.bare)}`);
+
+  console.log('rt sight ring OK', JSON.stringify(r), 'zomboids', JSON.stringify(z),
+    `guest HEXR ${g.HEXR.toFixed(2)} vs host ${host.HEXR.toFixed(2)}`);
 }))().catch((e) => { console.error(e); process.exit(1); });
