@@ -1,4 +1,4 @@
-# Hex Squad — App Store listing (v1.0.2)
+# Hex Squad — App Store listing (v1.0.3)
 
 Copy/paste into App Store Connect. Character limits noted.
 
