@@ -435,12 +435,12 @@
   .wcards.three{display:flex;flex-wrap:wrap;justify-content:center}.wcards.three>.wcard{flex:0 0 calc(33.333% - 4px)}   /* Game: five modes on an auto-fit grid broke 4+1 and left ROVER stranded on its own row. Three across gives 3+2 with the short row centred, and the extra width is what lets FLAG RAID sit on one line. */
   .wcards.tight .wcard{padding:6px 2px}.wcards.tight .wcard b{font-size:12px}.wcards.tight .wcard span{font-size:9px}
   .wrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .wrow>label{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;min-width:70px}
+  .wrow>label,.wrow>.wrow-label{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;min-width:70px}
   .seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:9px;overflow:hidden;flex-wrap:wrap}
   .seg button{appearance:none;border:0;background:transparent;color:var(--muted);padding:7px 12px;font:inherit;font-size:12px;cursor:pointer}
   .seg button:active{background:rgba(255,255,255,.12)}   /* transparent base -- a brightness filter has nothing to grab onto, so this one's a background tint instead */
   .seg button+button{border-left:1px solid var(--line)}.seg button.active{background:linear-gradient(180deg,#243152,#1a2440);color:#fff;font-weight:700}
-  .wrow.disabled>label{color:#5f6a84}.seg.disabled{opacity:.48;filter:saturate(.4)}.seg.disabled button{cursor:not-allowed}.seg.disabled button.active{background:rgba(255,255,255,.04);color:var(--muted);font-weight:600}
+  .wrow.disabled>label,.wrow.disabled>.wrow-label{color:#5f6a84}.seg.disabled{opacity:.48;filter:saturate(.4)}.seg.disabled button{cursor:not-allowed}.seg.disabled button.active{background:rgba(255,255,255,.04);color:var(--muted);font-weight:600}
   .seat-row{display:flex;gap:6px;flex-wrap:wrap}
   .wadv{border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.02)}
   .wadv>summary{list-style:none;cursor:pointer;padding:9px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#9fb0d4;display:flex;align-items:center;gap:7px}
@@ -1300,7 +1300,7 @@ function portVolley(config){let black=portShotCount(config&&config.blackShots),g
 function bodyBolts(type){const ov=bodyPat(type)||BODY_ART[type+'|s'],has=(key)=>ov&&Object.prototype.hasOwnProperty.call(ov,key);if(has('blackShots')||has('grayShots')){const c=bodyPortConfig(type);return c.blackShots+c.grayShots;}const b=ov&&ov.b!=null?ov.b:null;return b!=null?Math.max(1,Math.min(8,b)):((WEAP[type]&&WEAP[type].pellets)||1);}
 function bodyFire2(type){return bodyPortConfig(type).grayFacet;}
 function bodyFireMode(type){return bodyPortConfig(type).release==='together'?'both':'alt';}
-function facetWallBlocked(hex,facet){const c=centers[hex];if(!c)return false;const f=((facet%12)+12)%12,ang=rimAngle(f),wallAt=a=>{const h=nearestHex(c.x+Math.cos(a)*HEXR*1.05,c.y+Math.sin(a)*HEXR*1.05);return h>=0&&h!==hex&&cells[h]&&cells[h].wall;};
+function facetWallBlocked(hex,facet){const c=centers[hex];if(!c)return false;const f=((facet%12)+12)%12,ang=rimAngle(f),wallAt=a=>{const px=c.x+Math.cos(a)*HEXR*1.05,py=c.y+Math.sin(a)*HEXR*1.05;let best=hex,bd=(c.x-px)**2+(c.y-py)**2;for(const nh of adj[hex]||[]){const nc=centers[nh];const d=(nc.x-px)**2+(nc.y-py)**2;if(d<bd||(d===bd&&nh<best)){bd=d;best=nh;}}return best>=0&&best!==hex&&cells[best]&&cells[best].wall;};
   if(f%2===1)return wallAt(ang);   /* an EDGE-MIDPOINT facet faces exactly one neighbour, so one sample answers it */
   return wallAt(ang-12*Math.PI/180)||wallAt(ang+12*Math.PI/180);}   /* A CORNER FACET TOUCHES TWO HEXES AND ONLY ONE WAS EVER TESTED (Ian 2026-08-08: "the muzzle port should slide to a position where it isn't pressed against a wall ... I think the shooting is causing the issue"). Even-numbered facets sit on a 3-way vertex; measured, all six of them touch two neighbours while the single 1.05x sample resolved to whichever one nearestHex happened to pick. So a port could be seated on a corner with a barricade hard against its other flank and be reported clear. Both halves of Ian's report are that one fact: the port parks against the wall, and then the round leaving it starts INSIDE that wall -- which lineFireSpec's adjacent-wall peek guard then waves through as "grazing your own cover", so it flies clean through the barricade. Sampling a few degrees either side of the vertex asks about both hexes; a corner is clear only when neither is a wall. */   /* is the hex sitting in this rim direction a wall -- used to steer a bent-barrel port off a blocked bend. Sampled just past the rim (1.05x) instead of exactly on it, since a corner facet sits exactly on a 3-way hex vertex and an exact-radius sample can tie back to the unit's own hex */
 function wallSlideTarget(mag,bezel){if(mag>=3)return bezel;if(mag===2)return Math.round(bezel/3);if(mag===1)return 0;return -bezel;}   /* IAN'S CURVE (grilled out 2026-08-08). Input is |wall bearing| in 30-degree steps from the trooper's FACING; output is where the port should sit, on the port's own side, as a signed count of facets. 3 steps (90deg, wall beside you) = leave it alone, that case was never broken -- "in a perfect world that would just stay there". 2 steps (60deg) = get off the wall fast. 1 step (30deg, just off your nose) = dead centre, because "if it wasn't, it would shoot straight into the wall, and that's frustrating" -- this is THE case he wanted fixed. 0 steps (wall dead ahead) = throw the barrel to the far side so there is still a shot past it. Scaling by the class bezel is what makes the bezel a TRAVEL BUDGET: a rifle (3) rides the whole curve and can take a wall to its nose; a bezel-1 class spends its one step by 60deg and fires from its limit. */
@@ -1651,7 +1651,7 @@ function renderDevSquadSheet(host){
   const n=(S&&S.players)||((FORMATS[settings.format]||FORMATS['1v1']).np)||2;
   for(let t=0;t<n;t++){
     const row=document.createElement('div');row.className='wrow';
-    const lab=document.createElement('label');lab.textContent=(COLORS[t]||{n:'Team '+t}).n;
+    const lab=document.createElement('span');lab.className='wrow-label';lab.textContent=(COLORS[t]||{n:'Team '+t}).n;
     lab.style.color=(COLORS[t]||{c:''}).c;lab.style.minWidth='58px';row.appendChild(lab);
     const seg=document.createElement('div');seg.className='seg';
     const cur=devSquadFor(t);
@@ -5544,19 +5544,19 @@ function renderWizard(){const st=WIZ[0];if(!st)return;wizStep=1;
         wrap.appendChild(b);});
       gBox.appendChild(wrap);
       body.appendChild(gBox);
-      if(key==='squad'&&settings.squad==='custom'){const row=document.createElement('div');row.className='wrow';const lab=document.createElement('label');lab.textContent='Loadout';lab.style.color=gCol;row.appendChild(lab);
+      if(key==='squad'&&settings.squad==='custom'){const row=document.createElement('div');row.className='wrow';const lab=document.createElement('span');lab.className='wrow-label';lab.textContent='Loadout';lab.style.color=gCol;row.appendChild(lab);
         const seg=document.createElement('div');seg.className='seg';const CYCLE=['rifle','sniper','shotgun','shield','burst'],MARK={sniper:'SN',rifle:'RF',shotgun:'MG',shield:'SH',burst:'BR'};
         settings.customSquad.forEach((ty,ix)=>{const b=document.createElement('button');b.type='button';b.className='active';b.style.color=gCol;b.textContent=MARK[ty]||'RF';b.title=WEAP[ty]?WEAP[ty].label:'Rifle';
           b.addEventListener('click',()=>{const nt=CYCLE[(CYCLE.indexOf(settings.customSquad[ix])+1)%CYCLE.length];settings.customSquad[ix]=nt;saveCustomSquad();applySetupChange();});seg.appendChild(b);});
         row.appendChild(seg);body.appendChild(row);}}   /* CUSTOM squad picker: six slot buttons, tap to cycle a slot through the 5 classes; the dimmed board behind the sheet re-deploys live on every tap */
-    else{const group=document.createElement('div');group.className='wrow'+(disabled?' disabled':'');const lab=document.createElement('label');lab.textContent=cfg.label;group.appendChild(lab);
+    else{const group=document.createElement('div');group.className='wrow'+(disabled?' disabled':'');const lab=document.createElement('span');lab.className='wrow-label';lab.textContent=cfg.label;group.appendChild(lab);
       const seg=document.createElement('div');seg.className='seg'+(disabled?' disabled':'');seg.dataset.group=key;
       cfg.options.forEach(([v,l])=>{const b=document.createElement('button');b.type='button';b.dataset.v=String(v);const lk=proLocked(key,v);b.textContent=l+(lk?' \u00b7 PRO':'');if(lk)b.style.opacity='.6';
         b.disabled=!!disabled;if(!disabled)b.addEventListener('click',()=>{if(proLocked(key,v)){openPaywall(key,v);return;}settings[key]=typeof v==='number'?v:String(v);if(key==='difficulty')saveDifficulty();applySetupChange();});seg.appendChild(b);});
       group.appendChild(seg);(cfg.adv?advSink():body).appendChild(group);}}
-  if(st.seats){const sr=document.createElement('div');sr.className='wrow';const lab=document.createElement('label');lab.textContent='Seats';sr.appendChild(lab);
+  if(st.seats){const sr=document.createElement('div');sr.className='wrow';const lab=document.createElement('span');lab.className='wrow-label';lab.textContent='Seats';sr.appendChild(lab);
     const row=document.createElement('div');row.className='seat-row';row.id='seats';sr.appendChild(row);body.appendChild(sr);renderSeats();
-    if(!mp.active){const cr=document.createElement('div');cr.className='wrow';const cl=document.createElement('label');cl.textContent='You are';cr.appendChild(cl);
+    if(!mp.active){const cr=document.createElement('div');cr.className='wrow';const cl=document.createElement('span');cl.className='wrow-label';cl.textContent='You are';cr.appendChild(cl);
       const cs=document.createElement('div');cs.className='seg';
       PALETTE.forEach((col,ix)=>{const b=document.createElement('button');b.type='button';b.title=col.n;
         b.textContent=col.n;b.style.color=col.c;b.style.borderColor=col.c;
@@ -6057,9 +6057,9 @@ function triWedgeSample(c,R,k){const a=triWedgeAngle(k);return{x:c.x+Math.cos(a)
 let _peekMemo=new Map();   // per-unit sightWedges cache -- keyed by unit index. drawPeekEdges runs once per SPOTTED unit each frame (not just the selected trooper), so a single-slot memo thrashed: in a 4-team FFA every one of ~12 units missed and re-swept the whole board's LOS every frame (~14ms draw). A Map memoizes each unit independently.
 function sightWedges(u,facing){const sHex=losHex(u),w=WEAP[u.type],a=centers[sHex];if(!u||!u.alive||!w||!a)return[];
   const aRaw=facing!=null?aimAngle(facing):null,_pui=units.indexOf(u),_ph=sHex+'|'+eyeConfigKey(u,aRaw)+'|'+_wallGen+'|'+(rt.shrink||0),_ps=facing+'|'+Math.round((u.faceAngle??0)*40)+'|'+coneFocusBucket(u)+'|'+Math.floor(simClock/180),_pm=_peekMemo.get(_pui),_pn=performance.now();if(_pm&&_pm.hard===_ph&&(_pm.soft===_ps||_pn-_pm.t<LANE_SOFT_MS))return _pm.out;   /* PERF: ray-samples 6 wedges of every in-range hex. Memoized PER UNIT (Map keyed by unit index) -- position/walls/eyes (hard) recompute immediately; facing/aim (soft) at most once per LANE_SOFT_MS, because a rotating faceAngle otherwise misses every frame (the aim-drag slowdown). N spotted units => N cache hits/frame, not N full-board LOS sweeps (the 4-team-FFA slowdown). */
-  const aimA=aimAngleOf(u,facing),half=coneHalf(u.type,isMoving(u),u),except=_pui,out=[];_peekMemo.set(_pui,{hard:_ph,soft:_ps,t:_pn,out});
+  const aimA=aimAngleOf(u,facing),half=coneHalf(u.type,isMoving(u),u),except=_pui,out=[],origins=eyeOrigins(u,aRaw);_peekMemo.set(_pui,{hard:_ph,soft:_ps,t:_pn,out});
   for(let h=0;h<cells.length;h++){if(h===sHex||cells[h].wall||fallenRing(h))continue;const dist=hexDistance(sHex,h);if(dist<=1||dist>w.range)continue;const c=centers[h],R=HEXR-3,lit=[];if(!c)continue;
-    for(let k=0;k<6;k++){const p=triWedgeSample(c,R,k),metric=bestEyeMetric(u,aRaw,origin=>{const diff=angleDelta(aimA,Math.atan2(p.y-origin.y,p.x-origin.x));return diff>half+.001||sightRayBlocked(origin.x,origin.y,p.x,p.y,sHex,h,except)?null:-diff;});if(metric==null)continue;lit.push({k,edge:-metric/half});}
+    for(let k=0;k<6;k++){const p=triWedgeSample(c,R,k);let metric=null;for(const origin of origins){const diff=angleDelta(aimA,Math.atan2(p.y-origin.y,p.x-origin.x));if(diff>half+.001||sightRayBlocked(origin.x,origin.y,p.x,p.y,sHex,h,except))continue;if(metric==null||-diff>metric)metric=-diff;}if(metric==null)continue;lit.push({k,edge:-metric/half});}
     if(lit.length&&lit.length<6)out.push({hex:h,dist,edge:lit.reduce((m,t)=>Math.max(m,t.edge),0),lit});}
   return out;}   // partial sight overlay: sample each sixth of a hex against the same cone + ray blockers as combat. Adjacent hexes are intentionally skipped so a trooper can still hug the blind side of a corner.
 function drawPeekEdges(u,facing){if(!u||!u.alive)return;const c=centers[u.hex];if(!c)return;const aimA=aimAngleOf(u,facing),aimN={x:Math.cos(aimA),y:Math.sin(aimA)},col=COLORS[u.team].c;
