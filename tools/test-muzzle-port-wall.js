@@ -50,7 +50,11 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
     // B. an enemy behind that wall, seen and in range, is still a legal shot
     const foe = units.findIndex(u => u.alive && u.team === 1);
-    const beyond = (adj[wallHex] || []).find(h => h >= 0 && h !== hex && !unitAt(h) && cells[h] && !cells[h].wall);
+    const beyondCands = (adj[wallHex] || []).filter(h => h >= 0 && h !== hex && !unitAt(h) && cells[h] && !cells[h].wall);
+    const beyond = beyondCands.slice().sort((a, b) => {
+      const ca = centers[a], cb = centers[b];
+      return Math.abs(Math.atan2(ca.y - c0.y, ca.x - c0.x) - aim) - Math.abs(Math.atan2(cb.y - c0.y, cb.x - c0.x) - aim);
+    })[0];
     units[foe].hex = beyond; occTouch();
     tbThreatDirty = true; tbUpdateIntel();
     const grp = allyOf(s.team);

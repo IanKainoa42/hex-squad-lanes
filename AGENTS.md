@@ -27,6 +27,17 @@ The generated iOS project is **SPM, not CocoaPods** — there is no `.xcworkspac
 
 The canonical build number lives in tracked `app/www/build-info.js`; `BUILD_ID` reads it at runtime. Since 2026-08-31 the shipped native number is stamped at build time instead — `ci_post_clone.sh` writes `public/build-info.js` from `CI_BUILD_NUMBER`, because Xcode Cloud numbers each build from its own run counter, starts a run on every push, and cancels the run in flight when a new push lands, so no tracked constant can keep up. Web publishes stamp their own via `HSL_WEB_BUILD`. The tracked value remains the local/dev fallback and the web build's starting point, so keep it roughly current. After checking the real App Store Connect maximum, update it only through `cd app && npm run release:set -- <new-build>`. The setter regenerates tracked mirrors and, when generated iOS exists, reconstructs both pbxproj values and `Info.plist` from that canonical number with rollback on failure.
 
+### App Store Version Train & Submission Protocol
+
+Once an App Store version is approved and ready for sale, its version train is permanently closed by Apple. Any subsequent binary upload or App Store submission requires a higher `CFBundleShortVersionString` (`MARKETING_VERSION`), even if fixing a minor release bug or submitting fresh metadata. Attempting to deliver against an approved version fails with `ITMS-90186` (closed train) and `ITMS-90062` (short version string must be higher).
+
+When bumping marketing version:
+1. Update `MARKETING_VERSION` in `app/ios/App/App.xcodeproj/project.pbxproj` (both Debug and Release configurations).
+2. Sync `version` in `app/package.json` and `app/package-lock.json`.
+3. Update `store/listing.md` What's New notes and version heading.
+4. Run `npm run ios:sync` to ensure generated iOS configs and project mirrors stay in sync.
+5. Do NOT confuse `MARKETING_VERSION` (app release version e.g. 1.0.2) with `CURRENT_PROJECT_VERSION` (`BUILD_ID` / build number e.g. 354), which is updated strictly via `npm run release:set -- <new-build>`.
+
 Tracked `app/fastlane/{Fastfile,Appfile,release_support.rb}` are the release source of truth. `ios:sync` installs byte-identical generated copies under ignored `app/ios/App/fastlane/`; TestFlight ships run there through `ship_upload`. The lane runs the full release payload checker after sync and against the exact `Hex Squad Tactics.app` archive before upload. Check generated files and provider state, but do not hand-edit the ignored copies as authority.
 
 ## Key Flags and Tuning Surface
