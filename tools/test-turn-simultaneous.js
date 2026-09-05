@@ -31,14 +31,31 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       };
       const out = {};
 
+      // Two complete turns for every seat, including a real second action and wire round-trip.
+      const pairFixture = boot();
+      const pairCallbacks = [];
+      gTimeout = callback => { pairCallbacks.push(callback); return pairCallbacks.length; };
+      const pairSeats = [];
+      for (let i = 0; i < 2; i++) {
+        const actor = pairFixture.team0;
+        if (!tbOrderMove(actor, oneStep(actor))) throw new Error('Same trooper could not act on consecutive turns');
+        pairCallbacks.shift()();
+        pairSeats.push([tb.seat, tb.teamTurn, tb.round]);
+      }
+      gTimeout = () => 0;
+      tbEndTurn(); pairSeats.push([tb.seat, tb.teamTurn, tb.round]);
+      const pairSnap = JSON.parse(JSON.stringify(mpSnap()));
+      tb.teamTurn = 1; mpApply(pairSnap);
+      out.twoTurns = { seats: pairSeats, restored: tb.teamTurn };
+
       // category: round-ap — READY maps to an explicit pass; each complete seat cycle restores AP.
       boot();
       const opening = { seat: tb.seat, round: tb.round, phase: tb.phase, plans: Object.hasOwn(tb, 'plans') };
       tbSimReady();
       const afterFirstPass = { seat: tb.seat, round: tb.round, phase: tb.phase };
-      tbSimReady();
+      tbSimReady(); tbSimReady(); tbSimReady();
       const afterRoundOne = { seat: tb.seat, round: tb.round, phase: tb.phase, ap: units.filter(unit => unit.alive && unit.team === 0).map(unit => unit.tbAp) };
-      tbSimReady(); tbSimReady();
+      tbSimReady(); tbSimReady(); tbSimReady(); tbSimReady();
       out.roundAp = { opening, afterFirstPass, afterRoundOne, afterRoundTwo: { seat: tb.seat, round: tb.round, ap: units.filter(unit => unit.alive && unit.team === 0).map(unit => unit.tbAp) } };
 
       // category: action-transition — a real move schedules and completes its own handoff callback.
@@ -51,7 +68,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
       if (moveCallbacks.length !== 1) throw new Error('Move did not schedule exactly one turn-handoff callback.');
       moveCallbacks[0].callback();
       const afterHandoff = { seat: tb.seat, round: tb.round, at: units[moveFixture.team0].hex };
-      tbSimReady();
+      tbSimReady(); tbSimReady(); tbSimReady();
       const afterFullCycle = { seat: tb.seat, round: tb.round };
       const secondPath = oneStep(moveFixture.team0), secondDestination = secondPath[1];
       const secondAccepted = tbOrderMove(moveFixture.team0, secondPath);
@@ -434,8 +451,9 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     }
   });
 
+  assert.deepEqual(results.twoTurns, { seats: [[0, 2, 1], [1, 1, 1], [1, 2, 1]], restored: 2 });
   assert.deepEqual(results.roundAp.opening, { seat: 0, round: 1, phase: 'active', plans: false });
-  assert.deepEqual(results.roundAp.afterFirstPass, { seat: 1, round: 1, phase: 'active' });
+  assert.deepEqual(results.roundAp.afterFirstPass, { seat: 0, round: 1, phase: 'active' });
   assert.deepEqual(results.roundAp.afterRoundOne, { seat: 0, round: 2, phase: 'active', ap: [1, 1, 1] });
   assert.deepEqual(results.roundAp.afterRoundTwo, { seat: 0, round: 3, ap: [1, 1, 1] });
   assert.equal(results.actionTransition.firstAction.accepted, true);
@@ -444,17 +462,17 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
   assert.equal(results.actionTransition.firstAction.callbacks, 1);
   assert.ok(results.actionTransition.firstAction.delay >= 260);
   assert.equal(results.actionTransition.afterHandoff.at, results.actionTransition.firstDestination);
-  assert.deepEqual(results.actionTransition.afterHandoff, { seat: 1, round: 1, at: results.actionTransition.firstDestination });
+  assert.deepEqual(results.actionTransition.afterHandoff, { seat: 0, round: 1, at: results.actionTransition.firstDestination });
   assert.deepEqual(results.actionTransition.afterFullCycle, { seat: 0, round: 2 });
   assert.equal(results.actionTransition.secondAccepted, true);
   assert.equal(results.actionTransition.secondAt, results.actionTransition.secondDestination);
   assert.equal(results.actionTransition.secondCallbacks, 1);
-  assert.deepEqual(results.actionTransition.afterSecondHandoff, { seat: 1, round: 2 });
+  assert.deepEqual(results.actionTransition.afterSecondHandoff, { seat: 0, round: 2 });
   assert.deepEqual(results.freeAim.before, { hex: results.freeAim.after.hex, seat: results.freeAim.after.seat, round: results.freeAim.after.round, busy: false });
   assert.equal(results.freeAim.after.focusSource, 'user');
   assert.equal(typeof results.freeAim.after.aimA, 'number');
   assert.deepEqual(results.timeout.before, results.timeout.after);
-  assert.equal(results.timeout.explicitPassSeat, 1);
+  assert.equal(results.timeout.explicitPassSeat, 0);
   assert.equal(results.hostAuthority.spoofAfter, results.hostAuthority.spoofBefore);
   assert.equal(results.hostAuthority.hostAt, results.hostAuthority.hostDestination);
   assert.equal(results.hostAuthority.busy, true);
@@ -482,7 +500,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     assert.equal(result.busy, true, `${action} positive control did not arm the handoff`);
     assert.ok(Object.values(result).some(value => value === true), `${action} positive control did not execute`);
   }
-  assert.deepEqual(results.remoteLegality.legal.tbpass, { before: { seat: 1, round: 1 }, after: { seat: 0, round: 2 } });
+  assert.deepEqual(results.remoteLegality.legal.tbpass, { before: { seat: 1, round: 1 }, after: { seat: 1, round: 1 } });
   assert.equal(results.remoteLegality.passRejected.wrongSeat.unchanged, true);
   assert.equal(results.remoteLegality.passRejected.busy.unchanged, true);
   assert.equal(results.legacyRemoteGate.legacyRealtime.breachAvailable, true);

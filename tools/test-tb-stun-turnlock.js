@@ -37,7 +37,7 @@ const SEAT_TIMEOUT = 6000;   // generous: the AI think delay is 420ms and an act
                                      enemy with zero AP, which is exactly what the melee-spin step picked
                                      before firing an unconditional return and stranding the seat. */
     const before = { seat: tb.seat, turn: tb.turn };
-    tbEndTurn();                  // hand play to the stunned AI seat through the real path
+    tbEndTurn(); tbEndTurn();                  // hand play to the stunned AI seat through the real path
     return { before, seatNow: tb.seat, stunned: tbIsStunned(units[foe]), aliveOnSeat: units.filter(u => u.alive && u.team === 1).length };
   });
   assert.equal(stunnedAi.seatNow, 1, 'the AI seat should have taken the turn');
@@ -50,7 +50,7 @@ const SEAT_TIMEOUT = 6000;   // generous: the AI think delay is 420ms and an act
   const wholeSquad = await page.evaluate(() => {
     for (const u of units) if (u.alive && u.team === 0) u.tbStunTurns = 1;
     const before = { seat: tb.seat, turn: tb.turn };
-    tbEndTurn();                    // to the AI...
+    tbEndTurn(); tbEndTurn();                    // to the AI...
     return before;
   });
   await page.waitForFunction(`tb && tb.turn > ${wholeSquad.turn + 1}`, null, { timeout: SEAT_TIMEOUT });
@@ -70,7 +70,7 @@ const SEAT_TIMEOUT = 6000;   // generous: the AI think delay is 420ms and an act
     units[foe].hex = spot; occTouch();
     units[foe].tbStunTurns = 1;
     const before = { turn: tb.turn };
-    tbEndTurn();
+    tbEndTurn(); tbEndTurn();
     return before;
   });
   await page.waitForFunction(`tb && tb.seat === 0 && tb.turn > ${ctf.turn + 1}`, null, { timeout: SEAT_TIMEOUT })

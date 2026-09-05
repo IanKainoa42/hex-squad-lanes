@@ -6491,3 +6491,16 @@ trooper across repeated runs. What it does show is small guest-only near-white
 clusters at the board edges, unrelated to unit positions, plus fog/reveal
 differences from the guest's fresh `_vis` state. Neither is a circle on a body.
 Do not treat the suppress fix as having closed the report.
+
+### 2026-09-05 — two consecutive turns per team
+
+Turn-based teams now take two full turns before the next seat acts. Each turn
+refreshes the existing unit action/status rules, so the same eligible trooper
+can act twice; PASS skips one turn. Eliminated seats forfeit their remaining
+turn, and the round/ring advances after the full seat cycle. The HUD, help,
+text API, and multiplayer snapshot carry the two-turn state. Synced all mirrors.
+
+Verified `npm run check`, focused turn lifecycle and AI/stun regressions, a
+six-seat 0,0,1,1,2,2,3,3,4,4,5,5 cycle, and browser PASS clicks with screenshots
+of turn 1/2 and 2/2. Local browser verification only; no TestFlight upload or
+live web publish.
