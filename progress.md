@@ -6514,3 +6514,9 @@ wire-field list, cleared the class-movement fixture through clearWall(), and
 made ring coverage explicit with a stranded trooper and a bounded wave test.
 Verified 52 unit tests, complete smoke suite, objective-ledger integration,
 ring-collapse completion, consistent release payload, and signed Release build.
+
+TestFlight delivery confirmed: 1.0.3 (367), ASC build
+8af35465-2aad-4a06-9239-4a9afc89b6d3 is VALID / IN_BETA_TESTING.
+Archive game MD5 adb9839979f7046f864c5fc07c87bf4f matches source commit e2815cf.
+Matching cascadeian deployment 7693e08 is live; all 78 runtime files compared
+byte-for-byte. No App Store review submission. Source and deployment pushed.
