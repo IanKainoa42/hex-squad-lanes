@@ -6504,3 +6504,13 @@ Verified `npm run check`, focused turn lifecycle and AI/stun regressions, a
 six-seat 0,0,1,1,2,2,3,3,4,4,5,5 cycle, and browser PASS clicks with screenshots
 of turn 1/2 and 2/2. Local browser verification only; no TestFlight upload or
 live web publish.
+
+### 2026-09-11 — TestFlight 367 preparation
+
+Prepared version 1.0.3 build 367 after checking ASC maximum 366. Release checks
+caught outgoing scoreboard arrays aliasing the snapshot cache; snapshots now
+copy kills, score, and survival arrays. Updated the objective test's existing
+wire-field list, cleared the class-movement fixture through clearWall(), and
+made ring coverage explicit with a stranded trooper and a bounded wave test.
+Verified 52 unit tests, complete smoke suite, objective-ledger integration,
+ring-collapse completion, consistent release payload, and signed Release build.

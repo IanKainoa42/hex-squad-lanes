@@ -38,6 +38,11 @@ function assert(value, message) {
 
     startWave();                    /* leave setup for real combat */
     rt.running = true; rt.countdownMs = 0;
+    rt.phaseMs = waveMs() - 1; /* Exercise collapse before combat can finish this fixture. */
+    const stranded = units.find(u => u.alive && u.team === 0);
+    stranded.hex = doomList()[0]; clearWall(stranded.hex);
+    stranded.stunMs = 1000000; stranded.moveCooldown = 1000000; stranded.order = [];
+    occTouch(); /* A stranded trooper makes ring lethality an explicit fixture, not an AI accident. */
 
     const out = {
       shrinkSteps: [],             /* rt.shrink value each time it changes */
@@ -189,7 +194,8 @@ function assert(value, message) {
       newGame(); cullLobbyDummies(); setScreen('battle'); S.ai[0] = true; S.ai[1] = true;
       startWave(); rt.running = true; rt.countdownMs = 0;
       let regroup = 0, casc = 0;
-      for (let t = 0; t < 9000 && !S.over; t++) {
+      const transitionTicks = Math.ceil((waveMs() + REGROUP_MS + 1000) / 50);
+      for (let t = 0; t < transitionTicks && !S.over; t++) {
         GT += 50; updateSim(50);
         if (rt.phase === 'regroup') regroup++;
         if (cascadeActive() || rt.cascading) casc++;

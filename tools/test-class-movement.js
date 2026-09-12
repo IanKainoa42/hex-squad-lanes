@@ -235,6 +235,7 @@ const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
     settings.seats = [false, true, true, true, true, true];
     mp.active = false; mp.isHost = false; mp.myTeam = 0;
     newGame(); cullLobbyDummies(); tbStart(); setScreen('battle');
+    cells.forEach((_, h) => clearWall(h)); /* walls='none' is not an empty-board setting. */
     const measure = type => {
       const k = units.findIndex(u => u.team === 0 && u.type === type);
       if (k < 0) return null;
