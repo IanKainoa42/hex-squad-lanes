@@ -22,14 +22,14 @@
     "release:check": "node scripts/check-release.mjs"
   },
   "dependencies": {
-    "@capacitor/core": "^8.3.4",
-    "@capacitor/ios": "^8.3.4",
-    "@revenuecat/purchases-capacitor": "^13.2.2",
+    "@capacitor/core": "8.4.1",
+    "@capacitor/ios": "8.4.1",
+    "@revenuecat/purchases-capacitor": "13.2.2",
     "peerjs": "1.5.4"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^8.3.4",
+    "@capacitor/cli": "8.4.1",
     "playwright": "1.61.1"
   },
   "overrides": {
