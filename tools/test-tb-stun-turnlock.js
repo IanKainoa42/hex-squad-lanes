@@ -11,7 +11,7 @@
 const assert = require('node:assert/strict');
 const { assertNoPageErrors, withGamePage } = require('./lib/browser-harness');
 
-const SEAT_TIMEOUT = 6000;   // generous: the AI think delay is 420ms and an action tail is under 2s
+const SEAT_TIMEOUT = 15000;  // two AI turns (420ms think + shot travel + ~450ms tail each) often run past 6s; the 8s stall backstop is per wedged seat, not a budget for a legal two-turn block
 
 (async () => withGamePage({ viewport: { width: 1280, height: 720 } }, async ({ page, errors }) => {
   const boot = objective => page.evaluate(obj => {
@@ -48,18 +48,22 @@ const SEAT_TIMEOUT = 6000;   // generous: the AI think delay is 420ms and an act
 
   // --- 2. a seat whose whole squad is stunned passes itself ---
   const wholeSquad = await page.evaluate(() => {
-    for (const u of units) if (u.alive && u.team === 0) u.tbStunTurns = 1;
     const before = { seat: tb.seat, turn: tb.turn };
     tbEndTurn(); tbEndTurn();                    // to the AI...
+    // Arm stun for the NEXT human seat, both of its consecutive turns.
+    // Applying this before those passes is consumed by the second human
+    // beginTurn on the way out, and the returning seat would be free to act.
+    for (const u of units) if (u.alive && u.team === 0) u.tbStunTurns = 2;
     return before;
   });
-  await page.waitForFunction(`tb && tb.turn > ${wholeSquad.turn + 1}`, null, { timeout: SEAT_TIMEOUT });
-  const passedItself = await page.evaluate(async () => {
-    const t0 = tb.turn;
-    await new Promise(r => setTimeout(r, 3000));   // my seat is stunned end to end: it must pass without a tap
-    return { advanced: tb.turn > t0, seat: tb.seat };
-  });
-  assert.equal(passedItself.advanced, true, 'a fully stunned human seat must pass itself instead of waiting for PASS');
+  await page.waitForFunction(`tb && tb.seat === 0 && tb.turn > ${wholeSquad.turn + 1}`, null, { timeout: SEAT_TIMEOUT })
+    .catch(() => { throw new Error('TB froze: after arming a stunned human squad, the AI seat never handed the turn back.'); });
+  const humanTurn = await page.evaluate(() => tb.turn);
+  // The returning human seat must auto-pass both stunned turns without a tap
+  // (900ms gTimeout each). A fixed 3s poll often expired while the AI was
+  // still resolving a legal action.
+  await page.waitForFunction(`tb && tb.seat !== 0 && tb.turn > ${humanTurn}`, null, { timeout: SEAT_TIMEOUT })
+    .catch(() => { throw new Error('a fully stunned human seat must pass itself instead of waiting for PASS'); });
 
   // --- 3. same shape under CTF, the mode Ian confirmed it in ---
   await boot('ctf');
